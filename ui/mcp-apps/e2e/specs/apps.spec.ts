@@ -15,7 +15,7 @@ test.afterEach(async ({ page }, info) => {
   await info.attach('host-log', { body: await page.locator('#log').textContent() ?? '', contentType: 'text/plain' });
 });
 
-for (const policy of ['forward', 'tool-declared']) {
+for (const policy of ['forward', 'tool-declared', 'no-app-only-call', 'ignore-visibility', 'cached-tools']) {
   test(`renders chart with ${policy} resource policy`, async ({ page }) => {
     await page.goto(`/?policy=${policy}`);
     await expect(page.locator('#log')).toContainText('initialized');
@@ -34,8 +34,21 @@ for (const policy of ['forward', 'tool-declared']) {
   });
 }
 
+test('app-only renderer tool returns text and opens no view under ignore-visibility', async ({ page }) => {
+  await page.goto('/?policy=ignore-visibility&tool=grafana_app_viz_renderer');
+  await expect(page.locator('#log')).toContainText('view-skipped');
+  const log = (await page.locator('#log').textContent())!;
+  const [result] = log.split('\n').filter(line => line.startsWith('go-result ')).map(line => JSON.parse(line.slice(10)));
+  expect(result.isError).not.toBe(true);
+  expect(result.content[0].text).toBe('The Grafana App reads its chart script from the UI resource of this tool. The tool returns no data.');
+  expect(log.split('\n').filter(line => line.startsWith('view-skipped ')).map(line => JSON.parse(line.slice(13))))
+    .toEqual([{ uri: expect.stringContaining('ui://grafana/viz-renderer-'), mimeType: 'text/javascript' }]);
+  expect(log).not.toContain('initialized');
+  expect(await page.locator('#app').getAttribute('src')).toBeNull();
+});
+
 test('refresh calls query tool and displays replacement title', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?policy=no-app-only-call');
   const app = page.frameLocator('#app').frameLocator('iframe');
   await expect(app.locator('canvas').first()).toBeVisible();
   await app.getByRole('button', { name: /Refresh/ }).click();

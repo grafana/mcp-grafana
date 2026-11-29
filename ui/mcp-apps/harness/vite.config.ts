@@ -91,15 +91,17 @@ export default defineConfig({
             let body = '';
             for await (const chunk of req) body += chunk;
             const call = JSON.parse(body);
-            // This development endpoint only exposes the fixture-backed visualization tool.
-            if (call.name !== 'render_grafana_app' || call.arguments?.toolName !== 'query_datasource') {
-              throw new Error('Only fixture query_datasource calls are supported');
+            // This development endpoint exposes the fixture-backed visualization tool, and the
+            // app-only Renderer declaration for the visibility-ignoring policy (#1662).
+            const fixtureQuery = call.name === 'render_grafana_app' && call.arguments?.toolName === 'query_datasource';
+            if (!fixtureQuery && call.name !== 'grafana_app_viz_renderer') {
+              throw new Error('Only fixture query_datasource and grafana_app_viz_renderer calls are supported');
             }
             const result = await client.callTool(call);
-            const uid = call.arguments.arguments.datasourceUid;
+            const uid = fixtureQuery ? call.arguments.arguments.datasourceUid : undefined;
             res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify({ result, requests: requests.filter(request =>
-              request.queries?.some(query => query.datasource?.uid === uid)) }));
+            res.end(JSON.stringify({ result, requests: fixtureQuery ? requests.filter(request =>
+              request.queries?.some(query => query.datasource?.uid === uid)) : [] }));
             return;
           }
           const result = url.pathname === '/mcp/tools'

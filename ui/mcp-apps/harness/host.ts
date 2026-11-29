@@ -17,47 +17,6 @@ const read = async (uri: string) => {
   if (!response.ok) throw new Error(await response.text());
   return response.json();
 };
-const catalog = await (await fetch('/mcp/tools')).json();
-const allowed = new Set(catalog.tools.map((tool: any) => tool._meta?.ui?.resourceUri));
-const uri = scenario.startsWith('panel') ? 'ui://mcp-grafana/panel-viewer.html' : 'ui://grafana/app.html';
-const resource = await read(uri);
-const content = resource.contents[0];
-const csp = content._meta?.ui?.csp;
-const permissions = content._meta?.ui?.permissions;
-// Upstream basic-host owns origin isolation, the inner iframe, and HTTP CSP.
-const strict = params.get('sandbox') === 'strict';
-frame.setAttribute('sandbox', strict ? 'allow-scripts' : 'allow-scripts allow-same-origin allow-forms');
-const proxyReady = strict ? Promise.resolve() : new Promise<void>(resolve => {
-  const listener = (event: MessageEvent) => {
-    if (event.source === frame.contentWindow && event.data?.method === 'ui/notifications/sandbox-proxy-ready') {
-      window.removeEventListener('message', listener); resolve();
-    }
-  };
-  window.addEventListener('message', listener);
-});
-const sandboxUrl = new URL(__MCP_SANDBOX_URL__);
-if (csp) sandboxUrl.searchParams.set('csp', JSON.stringify(csp));
-if (!strict) {
-  frame.src = sandboxUrl.href;
-  await proxyReady;
-}
-const bridge = new AppBridge(null, { name: 'browser-contract-host', version: '1.0.0' },
-  { serverResources: {}, serverTools: {}, openLinks: {}, updateModelContext: { text: {} } },
-  { hostContext: { theme: params.get('mode') === 'dark' ? 'dark' : 'light', locale: 'en-US', platform: 'web' } });
-bridge.onerror = error => record('bridge-error', error.message);
-bridge.onreadresource = async ({ uri }) => {
-  record('resource-request', uri);
-  if (params.get('policy') === 'tool-declared' && !allowed.has(uri)) {
-    record('resource-rejected', uri);
-    throw new Error('Resource unavailable: read_failed');
-  }
-  record('resource-forwarded', uri);
-  return read(uri);
-};
-bridge.onupdatemodelcontext = async value => { record('model-context', value); return {}; };
-bridge.onopenlink = async value => { record('open-link', value); return {}; };
-bridge.onmessage = async value => { record('message', value); return {}; };
-bridge.onsizechange = value => record('size-change', value);
 const callGo = async (value: { name: string; arguments?: Record<string, unknown> }) => {
   record('tool-call', value);
   const response = await fetch('/mcp/call', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
@@ -67,28 +26,120 @@ const callGo = async (value: { name: string; arguments?: Record<string, unknown>
   record('go-result', result);
   return result;
 };
-let refreshAttempts = 0;
-bridge.oncalltool = async value => {
-  if (scenario === 'go') return callGo(value);
-  record('tool-call', value);
-  if (params.get('refresh') === 'fail' || (params.get('refresh') === 'fail-once' && refreshAttempts++ === 0)) return { content: [{ type: 'text', text: 'The data source did not answer.' }], isError: true };
-  return refreshResult(value.name);
+const catalog = await (await fetch('/mcp/tools')).json();
+const policy = params.get('policy');
+// The tool list of the connection. The cached-tools policy enforces reads against this snapshot,
+// as the Code tab of Claude Desktop does even after a server restart (#1662).
+const initialAllowed = new Set(catalog.tools.map((tool: any) => tool._meta?.ui?.resourceUri));
+// Tools of the App alone: _meta.ui.visibility has "app" and not "model". A host of MCP Apps hides
+// them from the model (#1662).
+const appOnly = new Set(catalog.tools.filter((tool: any) => {
+  const visibility = tool._meta?.ui?.visibility ?? [];
+  return visibility.includes('app') && !visibility.includes('model');
+}).map((tool: any) => tool.name));
+// The tools this host offers the model. The ignore-visibility policy models Cursor, which offers
+// every tool of the catalog, app-only ones included (#1662).
+const modelTools = new Set((policy === 'ignore-visibility' ? catalog.tools
+  : catalog.tools.filter((tool: any) => !appOnly.has(tool.name))).map((tool: any) => tool.name));
+
+// Opens the sandbox/iframe view of a UI resource and returns its connected bridge.
+const openView = async (resource: Awaited<ReturnType<typeof read>>) => {
+  const content = resource.contents[0];
+  const csp = content._meta?.ui?.csp;
+  const permissions = content._meta?.ui?.permissions;
+  // Upstream basic-host owns origin isolation, the inner iframe, and HTTP CSP.
+  const strict = params.get('sandbox') === 'strict';
+  frame.setAttribute('sandbox', strict ? 'allow-scripts' : 'allow-scripts allow-same-origin allow-forms');
+  const proxyReady = strict ? Promise.resolve() : new Promise<void>(resolve => {
+    const listener = (event: MessageEvent) => {
+      if (event.source === frame.contentWindow && event.data?.method === 'ui/notifications/sandbox-proxy-ready') {
+        window.removeEventListener('message', listener); resolve();
+      }
+    };
+    window.addEventListener('message', listener);
+  });
+  const sandboxUrl = new URL(__MCP_SANDBOX_URL__);
+  if (csp) sandboxUrl.searchParams.set('csp', JSON.stringify(csp));
+  if (!strict) {
+    frame.src = sandboxUrl.href;
+    await proxyReady;
+  }
+  const bridge = new AppBridge(null, { name: 'browser-contract-host', version: '1.0.0' },
+    { serverResources: {}, serverTools: {}, openLinks: {}, updateModelContext: { text: {} } },
+    { hostContext: { theme: params.get('mode') === 'dark' ? 'dark' : 'light', locale: 'en-US', platform: 'web' } });
+  bridge.onerror = error => record('bridge-error', error.message);
+  bridge.onreadresource = async ({ uri }) => {
+    record('resource-request', uri);
+    if (policy === 'tool-declared' || policy === 'cached-tools') {
+      // Both let the App read only what a tool declares in _meta.ui.resourceUri: tool-declared
+      // against the live tool list of the server, cached-tools against the one of the connection (#1662).
+      const allowed = policy === 'tool-declared'
+        ? new Set((await (await fetch('/mcp/tools')).json()).tools.map((tool: any) => tool._meta?.ui?.resourceUri))
+        : initialAllowed;
+      if (!allowed.has(uri)) {
+        record('resource-rejected', uri);
+        throw new Error('Resource unavailable: read_failed');
+      }
+    }
+    record('resource-forwarded', uri);
+    return read(uri);
+  };
+  bridge.onupdatemodelcontext = async value => { record('model-context', value); return {}; };
+  bridge.onopenlink = async value => { record('open-link', value); return {}; };
+  bridge.onmessage = async value => { record('message', value); return {}; };
+  bridge.onsizechange = value => record('size-change', value);
+  let refreshAttempts = 0;
+  bridge.oncalltool = async value => {
+    if (policy === 'no-app-only-call' && appOnly.has(value.name)) {
+      // The Code tab of Claude Desktop refuses an App call to an app-only tool before the request
+      // reaches the server (#1662).
+      record('tool-call-rejected', value);
+      throw new Error('IPC not available for MCP tool call');
+    }
+    if (scenario === 'go') return callGo(value);
+    record('tool-call', value);
+    if (params.get('refresh') === 'fail' || (params.get('refresh') === 'fail-once' && refreshAttempts++ === 0)) return { content: [{ type: 'text', text: 'The data source did not answer.' }], isError: true };
+    return refreshResult(value.name);
+  };
+  const ready = new Promise<void>(resolve => { bridge.oninitialized = () => { record('initialized'); resolve(); }; });
+  // contentWindow is a WindowProxy whose identity survives navigation. Listen before
+  // loading the strict app so its initial handshake cannot arrive before the host is ready.
+  await bridge.connect(new PostMessageTransport(frame.contentWindow!, frame.contentWindow!));
+  if (strict) {
+    // basic-host's relay requires its own origin; opaque-origin Apps connect directly.
+    frame.src = '/mcp/strict-app';
+  } else {
+    await bridge.sendSandboxResourceReady({ html: content.text, csp, permissions });
+  }
+  await ready;
+  let dark = params.get('mode') === 'dark';
+  document.querySelector('#theme')!.addEventListener('click', () => {
+    dark = !dark; bridge.setHostContext({ theme: dark ? 'dark' : 'light' });
+  });
+  document.querySelector('#resize')!.addEventListener('click', () => { frame.style.width = '520px'; });
+  return bridge;
 };
-const ready = new Promise<void>(resolve => { bridge.oninitialized = () => { record('initialized'); resolve(); }; });
-// contentWindow is a WindowProxy whose identity survives navigation. Listen before
-// loading the strict app so its initial handshake cannot arrive before the host is ready.
-await bridge.connect(new PostMessageTransport(frame.contentWindow!, frame.contentWindow!));
-if (strict) {
-  // basic-host's relay requires its own origin; opaque-origin Apps connect directly.
-  frame.src = '/mcp/strict-app';
+
+const requestedTool = params.get('tool');
+if (requestedTool) {
+  // A model tool call, which only a visibility-ignoring host offers for an app-only tool (#1662).
+  // It runs before any view opens; no App loads unless the tool's UI resource is one.
+  if (!modelTools.has(requestedTool)) throw new Error(`Tool not offered to the model: ${requestedTool}`);
+  const result = await callGo({ name: requestedTool, arguments: {} });
+  const definition = catalog.tools.find((tool: any) => tool.name === requestedTool);
+  const resourceUri = definition?._meta?.ui?.resourceUri;
+  const resource = resourceUri ? await read(resourceUri) : undefined;
+  const mimeType = resource?.contents[0]?.mimeType;
+  if (mimeType === 'text/html;profile=mcp-app') {
+    // The UI resource of the tool is an App: open its view and deliver the result, as a host does.
+    const bridge = await openView(resource);
+    await bridge.sendToolResult(result);
+    record('result-delivered', requestedTool);
+  } else {
+    record('view-skipped', { uri: resourceUri, mimeType });
+  }
 } else {
-  await bridge.sendSandboxResourceReady({ html: content.text, csp, permissions });
+  const bridge = await openView(await read(scenario.startsWith('panel') ? 'ui://mcp-grafana/panel-viewer.html' : 'ui://grafana/app.html'));
+  await deliverScenario(bridge, params, callGo);
+  record('result-delivered', scenario);
 }
-await ready;
-let dark = params.get('mode') === 'dark';
-document.querySelector('#theme')!.addEventListener('click', () => {
-  dark = !dark; bridge.setHostContext({ theme: dark ? 'dark' : 'light' });
-});
-document.querySelector('#resize')!.addEventListener('click', () => { frame.style.width = '520px'; });
-await deliverScenario(bridge, params, callGo);
-record('result-delivered', scenario);
