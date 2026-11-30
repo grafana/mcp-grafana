@@ -1,6 +1,8 @@
 import type { App } from '@modelcontextprotocol/ext-apps';
 
-import type { RefreshRequest, RenderState } from '../renderer/renderer.js';
+import constants from '@grafana/viz-contract/registry/constants.json';
+
+import type { MessageRequest, RefreshRequest, RenderState } from '../renderer/renderer.js';
 import type { McpAppColorMode, McpAppFeedback } from '../src/McpAppShell';
 import type { ParsedMetrics } from '../src/metrics/pickViz';
 import type { TraceViewResult } from '../src/trace/types';
@@ -8,9 +10,19 @@ import { applyHostContext } from './hostContext';
 import { loadRenderer, type Renderer } from './loadRenderer';
 import { extractToolPayload, parsePrometheusResult } from './parsePrometheusResult';
 import { parseTraceResult } from './parseTraceResult';
+import { vizMessageText } from './vizMessage';
 import { vizFailureContext, vizModelContext } from './vizModelContext';
-import { runVizRefresh } from './vizRefresh';
-import { parseVizArgs, parseVizResult, type VizArgs, type VizNotice, type VizResult } from './vizSpec';
+import { runVizRefresh, withType } from './vizRefresh';
+import {
+  parseVizArgs,
+  parseVizResult,
+  shownChart,
+  vizCharts,
+  type VizArgs,
+  type VizNotice,
+  type VizResult,
+  type VizSpec,
+} from './vizSpec';
 
 // Attach handlers before connecting: hosts may deliver results before React's first commit.
 /** Source query inputs retained for refresh and range selection. */
@@ -35,6 +47,8 @@ export type AppHostSnapshot = {
   vizArgs?: VizArgs;
   /** The notices of the App for the viz spec of the last refresh only (spec.8, refresh.10). */
   vizNotices?: VizNotice[];
+  /** The user's pick (spec.2); undefined when the model or the Source chose the chart (refresh.8). */
+  vizChart?: string;
   colorMode: McpAppColorMode;
   /** The IANA time zone of the host context, if it gives one. */
   timeZone?: string;
@@ -45,6 +59,10 @@ export type AppHostSnapshot = {
   refreshing: boolean;
   /** The host passes tool calls to the server (serverTools), so the viz view can refresh. */
   serverTools: boolean;
+  /** The host takes text messages, or does not say (state.20), so the viz view can give Ask in chat. */
+  messages: boolean;
+  /** The last Ask in chat: not answered yet, or failed, with the text to copy if any (state.25 to state.27). */
+  vizMessage?: { sending: true } | { error: string; text?: string };
   /**
    * Bumped on each tool input, result and cancellation from the host, never on
    * refresh. Keys the view, so state the user set up for one response does not
@@ -70,6 +88,12 @@ export type AppHostState = {
   reportVizState: (state: RenderState, generation: number) => void;
   /** Takes the message of a Renderer that did not load or whose render threw, for the model context (state.14). */
   reportVizFailure: (message: string, generation: number) => void;
+  /** Sends a point of the chart to the conversation (state.21 to state.27). */
+  askVizPoint: (spec: VizSpec, request: MessageRequest) => void;
+  /** Closes the error and the text box of a failed Ask in chat (state.27). */
+  closeVizMessage: () => void;
+  /** Shows another chart of the result and tells the model (state.14). */
+  pickVizChart: (chart: string) => void;
   /** Hand a brushed window back to the agent as a question. */
   askAboutRange: (fromMs: number, toMs: number) => void;
   /** Ask the host to open a Grafana URL; the iframe cannot navigate itself. */
@@ -80,10 +104,19 @@ export type AppHostState = {
 };
 
 const WAITING = 'Waiting for query results…';
+const MESSAGE_FAILED = 'The chat did not take the message. Copy the text into the chat.';
+const MESSAGE_TOO_LONG = 'This point has too much text to send to the chat.';
 const UNAVAILABLE = 'Interactive view unavailable; data remains available in the tool output.';
 
 /** The fields that hold a view. A new call or a failure clears all of them, so no old view stays under the new one. */
-const NO_VIEW = { result: undefined, trace: undefined, viz: undefined, vizNotices: undefined } as const;
+const NO_VIEW = {
+  result: undefined,
+  trace: undefined,
+  viz: undefined,
+  vizNotices: undefined,
+  vizChart: undefined,
+  vizMessage: undefined,
+} as const;
 
 const error = (message: string): McpAppFeedback => ({ tone: 'error', message });
 
@@ -94,6 +127,7 @@ export function createAppHostState(app: App): AppHostState {
     isError: false,
     refreshing: false,
     serverTools: false,
+    messages: false,
     generation: 0,
   };
   const listeners = new Set<() => void>();
@@ -163,6 +197,8 @@ export function createAppHostState(app: App): AppHostState {
   // went to the model. Once one did, each new state replaces it, so the model never keeps an old one.
   let vizState: RenderState | undefined;
   let contextSent = false;
+  // The id of the last message to the chat. Only its answer counts (state.26, state.27).
+  let lastMessage = 0;
 
   const sendModelContext = (build: () => string) => {
     if (!app.getHostCapabilities()?.updateModelContext) return;
@@ -179,9 +215,9 @@ export function createAppHostState(app: App): AppHostState {
   };
 
   const sendVizContext = () => {
-    const { vizArgs, viz } = snapshot;
+    const { vizArgs, viz, vizChart } = snapshot;
     const state = vizState;
-    if (vizArgs && viz && state) sendModelContext(() => vizModelContext(vizArgs, viz, state));
+    if (vizArgs && viz && state) sendModelContext(() => vizModelContext(vizArgs, viz, state, vizChart));
   };
 
   // The old Renderer stays mounted until React commits the new call, so it can still report.
@@ -189,16 +225,27 @@ export function createAppHostState(app: App): AppHostState {
 
   const reportVizFailure = (message: string, generation: number) => {
     if (isStale(generation)) return;
-    const { vizArgs, viz } = snapshot;
+    const { vizArgs, viz, vizChart } = snapshot;
     vizState = undefined;
-    if (vizArgs && viz) sendModelContext(() => vizFailureContext(vizArgs, viz, message));
+    if (vizArgs && viz) sendModelContext(() => vizFailureContext(vizArgs, viz, message, vizChart));
+  };
+
+  const pickVizChart = (chart: string) => {
+    const { viz, vizChart } = snapshot;
+    if (!viz || !vizCharts(viz).includes(chart) || chart === shownChart(viz, vizChart)) return;
+    // App notices belong to one refresh (spec.8).
+    set({ vizChart: chart, vizNotices: undefined });
+    // Uses the last state; the Renderer reports again only on a change (state.12).
+    sendVizContext();
   };
 
   const reportVizState = (state: RenderState, generation: number) => {
     if (isStale(generation)) return;
     vizState = state;
-    // A first draw that is ready with no notices is what the model asked for (state.16).
-    if (state.state !== 'ready' || state.notices.length > 0 || contextSent) sendVizContext();
+    // Skip a first ready draw with no notices (state.16), unless the user picked another chart while it loaded.
+    const { viz, vizChart } = snapshot;
+    const picked = !!viz && shownChart(viz, vizChart) !== viz.chart;
+    if (state.state !== 'ready' || state.notices.length > 0 || contextSent || picked) sendVizContext();
   };
 
   /** A new tool call from the host supersedes any refresh still in flight, and starts a new model context. */
@@ -207,6 +254,8 @@ export function createAppHostState(app: App): AppHostState {
     if (contextSent) void app.updateModelContext({ content: [] }).catch(() => {});
     vizState = undefined;
     contextSent = false;
+    // The answer to a message about the last chart changes nothing.
+    lastMessage++;
     return { generation: snapshot.generation + 1, notice: undefined, refreshing: false };
   };
 
@@ -261,7 +310,10 @@ export function createAppHostState(app: App): AppHostState {
   const connected = app.connect();
   connected
     .then(() => {
-      if (app.getHostCapabilities()?.serverTools) set({ serverTools: true });
+      const capabilities = app.getHostCapabilities();
+      // A Host with no message capability can still take ui/message (state.20).
+      const messages = !capabilities?.message || !!capabilities.message.text;
+      set({ serverTools: !!capabilities?.serverTools, messages });
       // The host context arrives during the handshake; replay it once connected.
       const context = app.getHostContext();
       if (context) app.onhostcontextchanged?.(context);
@@ -302,8 +354,10 @@ export function createAppHostState(app: App): AppHostState {
   let lastRefresh: string | undefined;
 
   const refreshViz = async (request: RefreshRequest) => {
-    const { vizArgs, viz, generation } = snapshot;
+    const { vizArgs, viz, vizChart, generation } = snapshot;
     if (!vizArgs || !viz) return { error: 'There is no query to refresh.' };
+    // Ask for the picked chart, so it doesn't change under the user (refresh.9).
+    const asked = vizChart ? withType(vizArgs, vizChart) : vizArgs;
     lastRefresh = request.id;
     const stale = () => lastRefresh !== request.id || snapshot.generation !== generation;
     const orgId = snapshot.args?.orgId;
@@ -313,18 +367,57 @@ export function createAppHostState(app: App): AppHostState {
         arguments: { toolName: 'query_datasource', arguments: args, ...(orgId === undefined ? {} : { orgId }) },
       });
     try {
-      const outcome = await runVizRefresh(call, vizArgs, viz.chart, request, stale);
+      const outcome = await runVizRefresh(call, asked, shownChart(viz, vizChart), request, stale);
       if (stale()) return undefined;
       if ('error' in outcome) return outcome;
-      set({ vizArgs: outcome.args, viz: outcome.viz, vizNotices: outcome.notices });
-      // The model asked for another range, so it hears of the new one (state.14). The Renderer reports a state only
-      // when it changes, so this uses the last state; a change after the draw sends the context again.
-      if (request.cause === 'timeRange') sendVizContext();
+      // After type-mismatch the Source chose the chart (refresh.10); otherwise keep the model's type (refresh.8).
+      const keptPick = vizChart !== undefined && !outcome.mismatch;
+      // Keep a pick made during the refresh if the result has it, else this refresh's pick if the Source kept it.
+      const later = snapshot.vizChart;
+      const keptLater = later !== undefined && later !== vizChart && vizCharts(outcome.viz).includes(later);
+      const before = shownChart(snapshot.viz ?? viz, later);
+      set({
+        vizArgs: keptPick ? withType(outcome.args, vizArgs.type) : outcome.args,
+        viz: outcome.viz,
+        vizNotices: outcome.notices,
+        vizChart: keptLater ? later : keptPick ? vizChart : undefined,
+      });
+      // Tell the model of a new range (state.14), or of a new chart once it has a context. Uses the last state.
+      const changed = contextSent && shownChart(outcome.viz, snapshot.vizChart) !== before;
+      if (request.cause === 'timeRange' || changed) sendVizContext();
       return undefined;
     } catch (cause) {
       // A host may decline the call, or require an approval the user dismissed.
       return stale() ? undefined : { error: cause instanceof Error ? cause.message : String(cause) };
     }
+  };
+
+  const askVizPoint = (spec: VizSpec, request: MessageRequest) => {
+    if (snapshot.vizMessage && 'sending' in snapshot.vizMessage) return;
+    const text = vizMessageText(spec, request);
+    if (text === undefined) {
+      set({ vizMessage: { error: MESSAGE_TOO_LONG } });
+      return;
+    }
+    const id = ++lastMessage;
+    const answer = (failed: boolean) => {
+      clearTimeout(timeout);
+      // A late answer, or one about an older chart, changes nothing.
+      if (id !== lastMessage) return;
+      lastMessage++;
+      set({ vizMessage: failed ? { error: MESSAGE_FAILED, text } : undefined });
+    };
+    // With no answer, the Host can still have the message, so the App shows no error (state.27).
+    const timeout = setTimeout(() => answer(false), constants.messageTimeoutMs.value);
+    set({ vizMessage: { sending: true } });
+    app.sendMessage({ role: 'user', content: [{ type: 'text', text }] }).then(
+      (result) => answer(!!result.isError),
+      () => answer(true),
+    );
+  };
+
+  const closeVizMessage = () => {
+    if (snapshot.vizMessage && 'error' in snapshot.vizMessage) set({ vizMessage: undefined });
   };
 
   const askAboutRange = (fromMs: number, toMs: number) => {
@@ -366,6 +459,9 @@ export function createAppHostState(app: App): AppHostState {
     refreshViz,
     reportVizState,
     reportVizFailure,
+    askVizPoint,
+    closeVizMessage,
+    pickVizChart,
     askAboutRange,
     openInGrafana,
     // A host may deliver the result before the handshake ends; a failed handshake already shows its own error.

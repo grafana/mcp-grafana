@@ -28,8 +28,10 @@ type appNoter interface {
 	AppNotes() []string
 }
 
+// appText is the text line of the tool result, then the notes of the source (tool.28, tool.30). The view draws after
+// the result, so the line does not say that it drew (#1655).
 func appText(toolName string, content any) string {
-	text := fmt.Sprintf("Displayed %s result in the Grafana App.", toolName)
+	text := fmt.Sprintf("Sent the %s result to the Grafana App. The view draws after this result.", toolName)
 	noter, ok := content.(appNoter)
 	if !ok {
 		return text
@@ -59,7 +61,20 @@ func AddAppTool(s *mcp.Server, sources ...mcpgrafana.Tool) {
 	}
 	tool := newAppTool(sources...)
 	tool.Register(s)
+	if readsVizRenderer(sources) {
+		mcpgrafana.RegisterVizRendererTool(s)
+	}
 }
+
+// readsVizRenderer reports whether the App draws one of the sources with the viz Renderer. Only query_datasource
+// does, so only then does the server need the tool that declares the Renderer (#1654).
+func readsVizRenderer(sources []mcpgrafana.Tool) bool {
+	return slices.ContainsFunc(sources, func(source mcpgrafana.Tool) bool {
+		return source.Tool.Name == QueryDatasource.Tool.Name
+	})
+}
+
+const appToolName = "render_grafana_app"
 
 func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 	var names []any
@@ -88,7 +103,7 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 		}
 	}
 	tool := mcpgrafana.MustTool(
-		"render_grafana_app",
+		appToolName,
 		"Run a query tool and display its result in the interactive Grafana App. Use for an explicit visualization request; call the query tool directly for analysis. Supply the selected tool's inputs in arguments. The view is derived from the returned data.",
 		func(ctx context.Context, args renderAppParams) (*mcp.CallToolResult, error) {
 			for _, source := range sources {
@@ -145,7 +160,7 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 }
 
 // appsExtensionID is the client capability of MCP Apps (EXTENSION_ID of ext-apps).
-const appsExtensionID = "io.modelcontextprotocol/ui"
+const appsExtensionID = mcpgrafana.AppsExtensionID
 
 // requireAppHost refuses a call from a client that cannot show the App, before the query runs, so the view data
 // does not reach the model as the tool result. Unknown capabilities, as in a stateless request of an older

@@ -251,7 +251,7 @@ func assertAppDisplayResult(t *testing.T, source string, query, view *mcp.CallTo
 	require.Len(t, view.Content, 1)
 	text, ok := view.Content[0].(*mcp.TextContent)
 	require.True(t, ok)
-	assert.Equal(t, fmt.Sprintf("Displayed %s result in the Grafana App.", source), text.Text)
+	assert.Equal(t, fmt.Sprintf("Sent the %s result to the Grafana App. The view draws after this result.", source), text.Text)
 }
 
 func TestAppRejectsUnavailableSourcesAndInvalidArguments(t *testing.T) {
@@ -275,4 +275,20 @@ func TestAppRejectsUnavailableSourcesAndInvalidArguments(t *testing.T) {
 			require.True(t, result.IsError)
 		})
 	}
+}
+
+// AddAppTool adds the tool that declares the viz Renderer only with the source that the Renderer draws (#1654).
+func TestAddAppToolDeclaresVizRenderer(t *testing.T) {
+	listed := func(sources ...mcpgrafana.Tool) bool {
+		result, err := appSession(t, t.Context(), sources...).ListTools(t.Context(), nil)
+		require.NoError(t, err)
+		for _, tool := range result.Tools {
+			if tool.Name == "grafana_app_viz_renderer" {
+				return true
+			}
+		}
+		return false
+	}
+	require.True(t, listed(QueryPrometheus, QueryDatasource), "query_datasource is a source")
+	require.False(t, listed(QueryPrometheus, GetTempoTraceTool), "no source draws with the Renderer")
 }

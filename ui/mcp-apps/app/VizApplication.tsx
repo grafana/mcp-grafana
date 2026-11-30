@@ -1,37 +1,59 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
-import type { RefreshRequest, RenderHandle, RenderState } from '../renderer/renderer.js';
-import { McpAppShell } from '../src/McpAppShell';
+import type { MessageRequest, RefreshRequest, RenderHandle, RenderState } from '../renderer/renderer.js';
+import { type McpAppFeedback, McpAppShell } from '../src/McpAppShell';
+import { QueryBlock, type QueryBlockQuery } from '../src/QueryBlock';
 import '../styles.css';
 import type { AppHostState } from './appHostState';
+import { ChartPicker } from './ChartPicker';
+import { VizMessageError } from './VizMessageError';
+import { queryMeta } from './queryMeta';
 import type { Renderer } from './loadRenderer';
-import { buildVizSpec, type VizArgs, type VizSpec } from './vizSpec';
+import { buildVizSpec, shownChart, type VizArgs, type VizSpec, vizCharts } from './vizSpec';
 
-// The query text of the common data sources: Prometheus and Loki, SQL, and others.
-const QUERY_TEXT_FIELDS = ['expr', 'rawSql', 'query', 'queryText'];
+// The query text of the common data sources: Prometheus and Loki, SQL, Graphite, and others.
+const QUERY_TEXT_FIELDS = ['expr', 'rawSql', 'query', 'queryText', 'target'];
 
 /**
- * The summary title: the text of the first query on one line, or the data source when the query has no text.
- * The count of the other queries follows.
+ * The text of each query: its first query field with text, or the query as JSON when it has none. The arguments are
+ * the model's, unchecked until the server runs them, so an entry that is not an object is left out.
  */
-export function describeQueries(args: VizArgs): string {
-  const [first, ...rest] = args.queries;
-  const text = QUERY_TEXT_FIELDS.map((name) => first?.[name])
-    .map((value) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : ''))
-    .find(Boolean);
-  const title = text || `Data source ${args.datasourceUid}`;
-  return rest.length ? `${title} (+${rest.length} more)` : title;
+export function queryTexts(args: VizArgs): QueryBlockQuery[] {
+  return args.queries
+    .filter((entry: unknown) => typeof entry === 'object' && entry !== null && !Array.isArray(entry))
+    .map(({ refId, ...query }) => {
+      const text = QUERY_TEXT_FIELDS.map((name) => query[name]).find(
+        (value): value is string => typeof value === 'string' && value.trim() !== '',
+      );
+      return { refId: typeof refId === 'string' ? refId : '', text: text?.trim() ?? JSON.stringify(query) };
+    });
 }
 
 /** Draws the result of query_datasource with the viz contract Renderer. */
 export function VizApplication({ host }: { host: AppHostState }) {
   const state = useSyncExternalStore(host.subscribe, host.getSnapshot, host.getSnapshot);
-  const { viz, vizArgs, vizNotices, colorMode, timeZone } = state;
+  const { viz, vizArgs, vizNotices, vizChart, vizMessage, colorMode, timeZone } = state;
   const spec = useMemo(
     () =>
-      viz && vizArgs ? buildVizSpec(vizArgs, viz, { theme: colorMode, timeZone }, undefined, vizNotices) : undefined,
-    [viz, vizArgs, vizNotices, colorMode, timeZone],
+      viz && vizArgs ? buildVizSpec(vizArgs, viz, { theme: colorMode, timeZone }, vizChart, vizNotices) : undefined,
+    [viz, vizArgs, vizNotices, vizChart, colorMode, timeZone],
   );
+  const chart = viz ? shownChart(viz, vizChart) : undefined;
+  const charts = viz ? vizCharts(viz) : [];
+  const queries = useMemo(() => (vizArgs ? queryTexts(vizArgs) : []), [vizArgs]);
+  const meta = useMemo(
+    () => (vizArgs && viz ? queryMeta(vizArgs, viz, timeZone) : undefined),
+    [vizArgs, viz, timeZone],
+  );
+  const messageFeedback: McpAppFeedback | undefined = !vizMessage
+    ? undefined
+    : 'sending' in vizMessage
+      ? { tone: 'info', message: 'Sending to the chat…' }
+      : {
+          tone: 'error',
+          message: <VizMessageError {...vizMessage} />,
+          action: { label: 'Close', onClick: host.closeVizMessage },
+        };
   // A failed load of the Renderer. GrafanaApplication remounts this view for each new result, which clears it.
   const [loadFailure, setLoadFailure] = useState<string>();
 
@@ -40,24 +62,29 @@ export function VizApplication({ host }: { host: AppHostState }) {
       product="Grafana"
       layout="wide"
       colorMode={colorMode}
-      summary={{
-        label: 'Data source query',
-        title: vizArgs ? describeQueries(vizArgs) : 'Query result',
-        // Errors go to the feedback banner; repeating them here reads as a stutter.
-        description: state.isError
+      // Until the arguments arrive, the card shows the status; then the query block leads the view. Errors go to the
+      // feedback banner; repeating them here reads as a stutter.
+      summary={
+        vizArgs
           ? undefined
-          : viz && vizArgs
-            ? `${viz.chart} · ${vizArgs.datasourceUid}`
-            : state.status,
-      }}
+          : { label: 'Data source query', title: 'Query result', description: state.isError ? undefined : state.status }
+      }
+      share={
+        chart && charts.length > 1 && !state.isError && !loadFailure ? (
+          <ChartPicker options={charts} value={chart} onChange={host.pickVizChart} />
+        ) : undefined
+      }
       feedback={
         state.isError
           ? { tone: 'error', message: state.status }
           : loadFailure
             ? { tone: 'error', message: loadFailure }
-            : undefined
+            : vizArgs && !viz
+              ? { tone: 'info', message: state.status }
+              : messageFeedback
       }
     >
+      {vizArgs && <QueryBlock datasource={vizArgs.datasourceUid} queries={queries} meta={meta} />}
       {spec && !loadFailure ? (
         <RendererView
           spec={spec}
@@ -66,6 +93,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
           // Read when the Renderer draws: the load waits for the handshake, so serverTools is known by then. With no
           // server tool calls a refresh cannot run, so the Renderer shows no Refresh or time picker (refresh.1).
           refresh={() => (host.getSnapshot().serverTools ? host.refreshViz : undefined)}
+          message={() => (host.getSnapshot().messages ? host.askVizPoint : undefined)}
           // GrafanaApplication remounts this view for each call, so the generation is the one of this spec.
           onState={(renderState) => host.reportVizState(renderState, state.generation)}
           onFailure={(message) => host.reportVizFailure(message, state.generation)}
@@ -86,6 +114,7 @@ function RendererView({
   load,
   onLoadError,
   refresh,
+  message,
   onState,
   onFailure,
 }: {
@@ -93,6 +122,8 @@ function RendererView({
   load: () => Promise<Renderer>;
   onLoadError: (message: string) => void;
   refresh: () => ((request: RefreshRequest) => Promise<{ error: string } | undefined>) | undefined;
+  /** Read when the Renderer draws, as refresh. With none, the Renderer shows no Ask in chat (state.20). */
+  message: () => ((spec: VizSpec, request: MessageRequest) => void) | undefined;
   onState: (state: RenderState) => void;
   /** A failed load, render or update, for the model; the banner and AppErrorBoundary show it to the user. */
   onFailure: (message: string) => void;
@@ -116,6 +147,7 @@ function RendererView({
         ({ render }) => {
           if (destroyed || !el.current) return;
           const onRefresh = refresh();
+          const onMessage = message();
           try {
             handle.current = render(el.current, latest.current, {
               onState,
@@ -126,6 +158,8 @@ function RendererView({
                   });
                 },
               }),
+              // The text names the chart on screen, so it reads the last spec.
+              ...(onMessage && { onMessage: (request: MessageRequest) => onMessage(latest.current, request) }),
             });
           } catch (cause) {
             fail(cause);
