@@ -111,6 +111,14 @@ jobs:
             exit 1
           fi
 
+      # The compose action cuts off its error output, so the service that
+      # failed to start is visible only here.
+      - name: Show docker-compose status and logs
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --tail 200
+
       - name: Run integration tests
         run: mise run test-integration
 
