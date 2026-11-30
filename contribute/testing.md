@@ -133,8 +133,12 @@ and excludes declarations. It excludes downloaded Renderer code, generated bundl
 harnesses, tests, and panel-viewer (which has no unit suite). Browser E2E result
 reporting does not measure JavaScript coverage.
 
-Publishing uses the same Vault convention as grafana/grafana. Provision
-`ci/data/repo/grafana/mcp-grafana/frontend_perf_tests` with `prometheus_push_url`,
-`prometheus_user`, and `prometheus_token`, and permit this repository's workflow
-to authenticate. Missing credentials fail the job; local validation does not
-verify Vault access or remote ingestion. Coverage artifacts are retained for 14 days.
+Publishing uses the upstream Bench action's shared `grafana-bench` Vault credentials
+with job-level `id-token: write`. No repository-specific `frontend_perf_tests`
+secret is needed for this destination. Credentials are fetched after tests, only
+in the daily/manual workflow; pull request reporting remains secret-free.
+Missing Vault access fails the job. After merging, manually run the workflow and
+verify suite `grafana/mcp-grafana`, service `mcp-grafana`, package
+`@mcp-grafana/mcp-apps`, and owner `@grafana/dataviz-squad` in the destination.
+Local validation does not verify Vault access, remote ingestion, or dashboard
+filters. Coverage artifacts are retained for 14 days.
