@@ -305,6 +305,23 @@ func TestManageSilencesReadParams_Validate(t *testing.T) {
 			params: ManageSilencesReadParams{Operation: "list"},
 		},
 		{
+			name:   "list_notification_groups is valid",
+			params: ManageSilencesReadParams{Operation: "list_notification_groups"},
+		},
+		{
+			name: "list_notification_groups with filters is valid",
+			params: ManageSilencesReadParams{
+				Operation: "list_notification_groups",
+				alertGroupFilterParams: alertGroupFilterParams{
+					Active:    boolPtr(true),
+					Silenced:  boolPtr(false),
+					Inhibited: boolPtr(false),
+					Filter:    []string{"severity=critical"},
+					Receiver:  "slack-ops",
+				},
+			},
+		},
+		{
 			name: "list with filters is valid",
 			params: ManageSilencesReadParams{
 				Operation: "list",
