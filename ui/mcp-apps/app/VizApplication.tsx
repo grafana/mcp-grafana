@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 
 import type { MessageRequest, RefreshRequest, RenderHandle, RenderState } from '../renderer/renderer.js';
 import { type McpAppFeedback, McpAppShell } from '../src/McpAppShell';
@@ -56,6 +57,9 @@ export function VizApplication({ host }: { host: AppHostState }) {
         };
   // A failed load of the Renderer. GrafanaApplication remounts this view for each new result, which clears it.
   const [loadFailure, setLoadFailure] = useState<string>();
+  // The start of the Renderer toolbar (renderer.81): the picker shares the row of the time controls. It goes with each
+  // render, also with no picker: a refresh can bring alternatives, and an empty slot takes no height (renderer.82).
+  const [toolbarStart] = useState(() => document.createElement('div'));
 
   return (
     <McpAppShell
@@ -68,11 +72,6 @@ export function VizApplication({ host }: { host: AppHostState }) {
         vizArgs
           ? undefined
           : { label: 'Data source query', title: 'Query result', description: state.isError ? undefined : state.status }
-      }
-      share={
-        chart && charts.length > 1 && !state.isError && !loadFailure ? (
-          <ChartPicker options={charts} value={chart} onChange={host.pickVizChart} />
-        ) : undefined
       }
       feedback={
         state.isError
@@ -94,11 +93,17 @@ export function VizApplication({ host }: { host: AppHostState }) {
           // server tool calls a refresh cannot run, so the Renderer shows no Refresh or time picker (refresh.1).
           refresh={() => (host.getSnapshot().serverTools ? host.refreshViz : undefined)}
           message={() => (host.getSnapshot().messages ? host.askVizPoint : undefined)}
+          toolbarStart={toolbarStart}
           // GrafanaApplication remounts this view for each call, so the generation is the one of this spec.
           onState={(renderState) => host.reportVizState(renderState, state.generation)}
           onFailure={(message) => host.reportVizFailure(message, state.generation)}
         />
       ) : null}
+      {chart &&
+        charts.length > 1 &&
+        !state.isError &&
+        !loadFailure &&
+        createPortal(<ChartPicker options={charts} value={chart} onChange={host.pickVizChart} />, toolbarStart)}
     </McpAppShell>
   );
 }
@@ -115,6 +120,7 @@ function RendererView({
   onLoadError,
   refresh,
   message,
+  toolbarStart,
   onState,
   onFailure,
 }: {
@@ -124,6 +130,8 @@ function RendererView({
   refresh: () => ((request: RefreshRequest) => Promise<{ error: string } | undefined>) | undefined;
   /** Read when the Renderer draws, as refresh. With none, the Renderer shows no Ask in chat (state.20). */
   message: () => ((spec: VizSpec, request: MessageRequest) => void) | undefined;
+  /** The element that the Renderer shows at the start of its toolbar (renderer.81). */
+  toolbarStart: HTMLElement;
   onState: (state: RenderState) => void;
   /** A failed load, render or update, for the model; the banner and AppErrorBoundary show it to the user. */
   onFailure: (message: string) => void;
@@ -160,6 +168,7 @@ function RendererView({
               }),
               // The text names the chart on screen, so it reads the last spec.
               ...(onMessage && { onMessage: (request: MessageRequest) => onMessage(latest.current, request) }),
+              toolbarStart,
             });
           } catch (cause) {
             fail(cause);

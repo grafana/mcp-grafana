@@ -44,6 +44,7 @@ export function ChartPicker({
   return (
     <Picker
       label="Chart"
+      align="start"
       triggerLabel={`Chart: ${chartLabel(value)}`}
       options={options.map((chart) => ({ value: chart, label: chartLabel(chart) }))}
       value={value}

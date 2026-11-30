@@ -14,10 +14,10 @@ const options = [
 ];
 
 /** The side that the open menu is pinned to, for a trigger whose right edge is at `right` and a menu `width` wide. */
-function menuSide(right: number, width: number) {
+function menuSide(right: number, width: number, align?: 'start' | 'end') {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ right } as DOMRect);
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(width);
-  render(<Picker label="Letters" options={options} value="a" onChange={() => {}} />);
+  render(<Picker label="Letters" options={options} value="a" onChange={() => {}} align={align} />);
   fireEvent.click(screen.getByRole('button', { name: 'Alpha' }));
   const style = getComputedStyle(screen.getByRole('listbox', { name: 'Letters' }));
   const side = { left: style.left, right: style.right };
@@ -52,5 +52,9 @@ describe('Picker', () => {
     expect(menuSide(100, 160)).toEqual({ left: '0px', right: 'auto' });
     // A menu wider than its least width, with long labels.
     expect(menuSide(200, 240)).toEqual({ left: '0px', right: 'auto' });
+  });
+
+  it('pins the menu to the left edge of a start-aligned trigger, even with room on its left', () => {
+    expect(menuSide(600, 160, 'start')).toEqual({ left: '0px', right: 'auto' });
   });
 });

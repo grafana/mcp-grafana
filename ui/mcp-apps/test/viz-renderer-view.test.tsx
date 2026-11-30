@@ -1,6 +1,6 @@
 import type { App } from '@modelcontextprotocol/ext-apps';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { GrafanaApplication } from '../app/GrafanaApplication';
 import { createAppHostState } from '../app/appHostState';
@@ -349,10 +349,17 @@ describe('Ask in chat', () => {
 
 describe('chart picker', () => {
   const result = readVizFixture('prometheus-line', 'result.json');
+  /** Puts the slot in the page, as the Renderer does (renderer.84); the mock Renderer does not. */
+  const mountSlot = () => {
+    const start = (renderer.render.mock.calls[0][2] as { toolbarStart?: HTMLElement }).toolbarStart!;
+    document.body.appendChild(start);
+    onTestFinished(() => start.remove());
+  };
 
   it('draws the picked alternative with update, and names it on the picker (spec.2)', async () => {
     view();
     await waitFor(() => expect(renderer.render).toHaveBeenCalledTimes(1));
+    mountSlot();
 
     fireEvent.click(screen.getByRole('button', { name: 'Chart: Time series' }));
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
@@ -380,6 +387,15 @@ describe('chart picker', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
+  it('gives the Renderer the picker at the start of its toolbar, not in the header (renderer.81)', async () => {
+    view();
+    await waitFor(() => expect(renderer.render).toHaveBeenCalledTimes(1));
+    const start = (renderer.render.mock.calls[0][2] as { toolbarStart?: HTMLElement }).toolbarStart;
+    expect(start).toBeInstanceOf(HTMLElement);
+    expect(within(start!).getByRole('button', { name: 'Chart: Time series' })).toBeTruthy();
+    expect(document.querySelector('header')?.contains(start!)).toBe(false);
+  });
+
   it('shows no picker for a result with no alternatives', async () => {
     const { app } = view();
     act(() => {
@@ -387,6 +403,29 @@ describe('chart picker', () => {
     });
     await waitFor(() => expect(renderer.render).toHaveBeenCalled());
     expect(screen.queryByRole('button', { name: /^Chart:/ })).toBeNull();
+    // The slot goes empty, so it takes no height (renderer.82), and a refresh with alternatives can fill it.
+    const start = (renderer.render.mock.calls[0][2] as { toolbarStart?: HTMLElement }).toolbarStart;
+    expect(start?.childNodes).toHaveLength(0);
+  });
+
+  it('fills the slot when a refresh brings alternatives to a result that had none (renderer.82)', async () => {
+    const refreshed = vi.fn(async () => ({ structuredContent: result, content: [] }));
+    const { app } = view(refreshed);
+    act(() => {
+      app.ontoolresult?.({ structuredContent: { ...result, alternatives: [] }, content: [] } as never);
+    });
+    await waitFor(() => expect(renderer.render).toHaveBeenCalled());
+    const options = renderer.render.mock.calls.at(-1)![2] as {
+      toolbarStart?: HTMLElement;
+      onRefresh: (request: { id: string; cause: 'refresh' }) => void;
+    };
+    expect(options.toolbarStart?.childNodes).toHaveLength(0);
+
+    act(() => options.onRefresh({ id: 'r1', cause: 'refresh' }));
+    await waitFor(() => expect(refreshed).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(within(options.toolbarStart!).getByRole('button', { name: 'Chart: Time series' })).toBeTruthy(),
+    );
   });
 });
 

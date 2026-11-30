@@ -15,10 +15,19 @@ export type PickerProps<T extends string> = {
   onChange: (value: T) => void;
   /** The accessible name of the trigger; defaults to the label of the value. */
   triggerLabel?: string;
+  /** The trigger edge the menu is pinned to. `end` (default) flips to `start` when the menu doesn't fit. */
+  align?: 'start' | 'end';
 };
 
 /** A dropdown of one trigger and a listbox, so a control row in a narrow chat panel stays one button. */
-export function Picker<T extends string>({ label, options, value, onChange, triggerLabel }: PickerProps<T>) {
+export function Picker<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  triggerLabel,
+  align = 'end',
+}: PickerProps<T>) {
   const styles = getPickerStyles();
   const [open, setOpen] = useState(false);
   // Opens to the right when the menu doesn't fit left of the trigger, as in a wrapped header.
@@ -49,8 +58,10 @@ export function Picker<T extends string>({ label, options, value, onChange, trig
   useLayoutEffect(() => {
     const menu = menuRef.current;
     const wrapper = wrapperRef.current;
-    if (open && menu && wrapper) setOpensRight(menu.offsetWidth > wrapper.getBoundingClientRect().right);
-  }, [open]);
+    if (open && menu && wrapper) {
+      setOpensRight(align === 'start' || menu.offsetWidth > wrapper.getBoundingClientRect().right);
+    }
+  }, [open, align]);
 
   return (
     <div className={styles.picker} ref={wrapperRef}>
