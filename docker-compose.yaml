@@ -266,6 +266,9 @@ services:
       DOCKER_INFLUXDB_INIT_ORG: mcptests
       DOCKER_INFLUXDB_INIT_BUCKET: metrics
       DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: mcptests-admin-token
+    # On a busy host the 2.10 setup can run before the API is ready. It then
+    # gets a 503, clears its files and exits 1, so let Docker run it again.
+    restart: on-failure
     healthcheck:
       test: ["CMD", "influx", "ping"]
       interval: 10s
