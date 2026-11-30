@@ -29,6 +29,7 @@ jobs:
             browser:
               - 'ui/**'
               - 'scripts/bench/**'
+              - '.github/actions/setup-bench/**'
               - 'ui_*.go'
               - 'tools/app.go'
               - 'tools/query_datasource.go'
@@ -60,9 +61,7 @@ jobs:
           mise run build-ui
           mise run build
       - name: Set up Grafana Bench
-        uses: grafana/grafana-bench/.github/actions/setup-grafana-bench@a7a70812cd7247a3494bb6466de1566dd34e385f
-        with:
-          version: 'v1.2.1'
+        uses: ./.github/actions/setup-bench
       - name: Run browser contract tests in the pinned browser image
         run: |
           docker run --rm --init --ipc=host \

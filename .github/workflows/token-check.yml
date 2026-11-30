@@ -71,6 +71,7 @@ jobs:
           # Same key (or lack of one) as the analysis below, so both sides are
           # counted by the same provider.
           anthropic-api-key: ${{ steps.get-secrets.outputs.secrets && fromJSON(steps.get-secrets.outputs.secrets).ANTHROPIC_API_KEY || '' }}
+          model: ${{ steps.get-secrets.outputs.secrets && 'claude-sonnet-5-5' || '' }}
           output: base-tokens.json
 
       - name: Analyze tokens
@@ -87,6 +88,7 @@ jobs:
           # The action falls back to tiktoken, which is accurate enough to review
           # a tool's cost against the 5% threshold.
           anthropic-api-key: ${{ steps.get-secrets.outputs.secrets && fromJSON(steps.get-secrets.outputs.secrets).ANTHROPIC_API_KEY || '' }}
+          model: ${{ steps.get-secrets.outputs.secrets && 'claude-sonnet-5-5' || '' }}
           baseline: base-tokens.json
           threshold-percent: "5"
           # Commenting is deliberately off; see the note on permissions above.

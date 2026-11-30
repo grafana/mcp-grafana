@@ -1,0 +1,27 @@
+name: Install Grafana Bench
+description: Install the pinned Bench release without fetching credentials, including on fork PRs.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        case "$(uname -m)" in
+          x86_64) arch=amd64 ;;
+          aarch64|arm64) arch=arm64 ;;
+          *) echo 'Unsupported runner architecture' >&2; exit 1 ;;
+        esac
+        asset="grafana-bench-linux-$arch"
+        install_dir=$(mktemp -d)
+        gh release download v1.2.1 --repo grafana/grafana-bench \
+          --pattern "$asset" --pattern checksums.txt --dir "$install_dir"
+        cd "$install_dir"
+        awk -v asset="$asset" '$2 == asset { print }' checksums.txt > selected-checksum.txt
+        test "$(wc -l < selected-checksum.txt)" -eq 1
+        sha256sum --check selected-checksum.txt
+        mv "$asset" grafana-bench
+        chmod +x grafana-bench
+        echo "$install_dir" >> "$GITHUB_PATH"
+        ./grafana-bench version

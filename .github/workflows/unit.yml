@@ -74,9 +74,7 @@ jobs:
         uses: ./.github/actions/setup-mise
 
       - name: Set up Grafana Bench
-        uses: grafana/grafana-bench/.github/actions/setup-grafana-bench@a7a70812cd7247a3494bb6466de1566dd34e385f
-        with:
-          version: 'v1.2.1'
+        uses: ./.github/actions/setup-bench
 
       - name: Run unit tests
         run: |
@@ -127,9 +125,7 @@ jobs:
         run: npm run typecheck
 
       - name: Set up Grafana Bench
-        uses: grafana/grafana-bench/.github/actions/setup-grafana-bench@a7a70812cd7247a3494bb6466de1566dd34e385f
-        with:
-          version: 'v1.2.1'
+        uses: ./.github/actions/setup-bench
 
       - name: Check Bench report conversion
         run: node --test scripts/bench/vitest-report.test.mjs
