@@ -23,5 +23,5 @@ runs:
         sha256sum --check selected-checksum.txt
         mv "$asset" grafana-bench
         chmod +x grafana-bench
-        echo "$install_dir" >> "$GITHUB_PATH"
-        ./grafana-bench version
+        sudo install -m 0755 grafana-bench /usr/local/bin/grafana-bench
+        grafana-bench version
