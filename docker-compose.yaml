@@ -256,7 +256,7 @@ services:
       retries: 5
 
   influxdb:
-    image: influxdb:2.10@sha256:33f4eef7ca7859f3c24021c5fa20a4ca7d1d34f049bb011c32787a35cf096b85
+    image: influxdb:2.10@sha256:94e98bf5a07587c91bac4f6059aa2ddc172cd246bbd296852a30654192a38a03
     ports:
       - "${INFLUXDB_HOST_PORT:-8086}:8086"
     environment:
@@ -296,7 +296,7 @@ services:
       retries: 5
 
   mysql:
-    image: mysql:26.10@sha256:3819b2b23835c4a73c8b022fafc33c8095c0f81c929a8b7a84613d2fba6c52f5
+    image: mysql:26.10@sha256:9092489f49fb59c4ba6c1425c6a59f71f864f24bf4339a5a26b718adc7a8b343
     environment:
       MYSQL_ROOT_PASSWORD: rootroot
       MYSQL_DATABASE: test
@@ -311,7 +311,7 @@ services:
       retries: 10
 
   postgres:
-    image: postgres:18@sha256:eb63372c1e05c755f55fa30cbd07aecc443676fc6c0fa90b9002d01537841e1a
+    image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
     environment:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: test
