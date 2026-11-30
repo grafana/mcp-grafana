@@ -79,8 +79,10 @@ func buildAzureMonitorMetricsQuery(args AzureMonitorMetricsQueryParams) (map[str
 		"subscription": parts[2],
 		"azureMonitor": map[string]interface{}{
 			"resources": []map[string]string{{
-				"resourceGroup": parts[4],
-				"resourceName":  strings.Join(names, "/"),
+				"subscription":    parts[2],
+				"resourceGroup":   parts[4],
+				"resourceName":    strings.Join(names, "/"),
+				"metricNamespace": strings.Join(namespace, "/"),
 			}},
 			"metricNamespace": strings.Join(namespace, "/"),
 			"metricName":      args.MetricName,

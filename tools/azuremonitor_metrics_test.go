@@ -59,7 +59,7 @@ func TestQueryAzureMonitorMetrics_QueryPayload(t *testing.T) {
 					"queryType":    "Azure Monitor",
 					"subscription": "00000000-0000-0000-0000-000000000000",
 					"azureMonitor": map[string]interface{}{
-						"resources":       []interface{}{map[string]interface{}{"resourceGroup": "rg", "resourceName": tc.resourceName}},
+						"resources":       []interface{}{map[string]interface{}{"subscription": "00000000-0000-0000-0000-000000000000", "resourceGroup": "rg", "resourceName": tc.resourceName, "metricNamespace": tc.namespace}},
 						"metricNamespace": tc.namespace,
 						"metricName":      tc.metricName,
 						"aggregation":     "Average",
