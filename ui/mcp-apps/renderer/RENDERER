@@ -1,13 +1,13 @@
 repository: grafana/dataviz
-tag: grafana-echarts-renderer/v0.7.0
-commit: 3c19528080b09a55b9caaca03f085fe660c817c3
+tag: grafana-echarts-renderer/v0.10.0
+commit: f313f2cd089e297b15781421295429c02ab882aa
 signer: https://github.com/grafana/dataviz/.github/workflows/release-please.yml@refs/heads/main
-version: 0.7.0
-contractVersion: 1.11.0
+version: 0.10.0
+contractVersion: 1.17.0
 sha256 LICENSE: 97eb6bc1a2a7b6ad6be6e76be8096ea32d83d0b25434170bea547bcfcb96e1ee
 sha256 icons.json: ce1e1887da27f8e4c160de8cf5c1c0015521630753ff60b293fc4b5caa2d608b
-sha256 package.json: a1d4dcb8f9c90039fab9c09ac4f7b14894f33431bfbd743519c4c1dd59c3a2f5
-sha256 renderer.d.ts: dbc2b4c411bfcafe902f6891b784f69f247b511e8b65696b1183e1def350360b
-sha256 renderer.js: 875c4a286e8ebb52bff7e90e911c50b9964492c1578ed04e7cf7a732ed8cc60e
+sha256 package.json: b6b1d36be75cacff140757d4252abdbc7f59018598661fe65ad80fe8cb3f6978
+sha256 renderer.d.ts: 307ccfb61783ee208b9be3d4676accbb3b25228380cab7afb6414b07cf9feb4f
+sha256 renderer.js: 8fc0e21a1d31161f12c6ab4bfb00bd66f13fdddcf6937eda061dbe048a5ea629
 sha256 renderer.js.LICENSE.txt: c219d1c21621f6e09a5e77f2c51919b397fbeb4e5974b0a45416274f580799fd
-sha256 renderer.manifest.json: 9e2be82de46a506a0d4a36fd23421a242cdd3fd70aba2cdc4c85b8749407a433
+sha256 renderer.manifest.json: d3e21b22dafa73feff710f505dcebb9b7fac7eef934e375edc4663b951845717

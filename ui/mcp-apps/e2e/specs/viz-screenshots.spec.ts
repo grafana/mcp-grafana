@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import charts from '@grafana/viz-contract/registry/chart-types.json' with { type: 'json' };
 
 // Charts of the registry that the pinned Renderer does not draw yet; the Source holds them too (vizHeldCharts).
-const HELD_CHARTS = ['stat']; // grafana/dataviz#257
+const HELD_CHARTS: string[] = [];
 
 // Iterate the pinned registry, so newly supported chart types cannot silently miss coverage.
 for (const { name } of charts.charts.filter((chart) => !HELD_CHARTS.includes(chart.name))) {
