@@ -70,6 +70,40 @@ test('time picker sends range through bridge and updates model context (refresh.
   }] });
 });
 
+test('chart picker is at the start of the Renderer toolbar, on the row of Refresh (renderer.81)', async ({ page }, info) => {
+  await page.goto('/');
+  const app = appFrame(page);
+  await rendered(app);
+  const picker = app.getByRole('button', { name: 'Chart: Time series' });
+  const refresh = app.getByRole('button', { name: 'Refresh', exact: true });
+  const timePicker = app.getByTestId('data-testid TimePicker Open Button');
+  const sameRow = async () => {
+    const [p, r, t] = [(await picker.boundingBox())!, (await refresh.boundingBox())!, (await timePicker.boundingBox())!];
+    expect(Math.abs((p.y + p.height / 2) - (r.y + r.height / 2))).toBeLessThan(2);
+    expect(p.x + p.width).toBeLessThanOrEqual(t.x);
+    const frame = (await page.locator('#app').boundingBox())!;
+    expect(r.x + r.width).toBeLessThanOrEqual(frame.x + frame.width);
+  };
+  await sameRow();
+  await expect(app.locator('header').getByRole('button', { name: /^Chart:/ })).toHaveCount(0);
+  await info.attach('toolbar', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+
+  await picker.click();
+  await app.getByRole('option', { name: 'Bar chart' }).click();
+  await expect(app.getByRole('button', { name: 'Chart: Bar chart' })).toBeVisible();
+  await rendered(app);
+
+  // The narrow width of the chat panel.
+  await page.getByRole('button', { name: 'Resize', exact: true }).click();
+  await expect(page.locator('#app')).toHaveCSS('width', '520px');
+  await expect(app.getByRole('button', { name: 'Chart: Bar chart' })).toBeVisible();
+  const [p, r] = [(await app.getByRole('button', { name: 'Chart: Bar chart' }).boundingBox())!, (await refresh.boundingBox())!];
+  expect(Math.abs((p.y + p.height / 2) - (r.y + r.height / 2))).toBeLessThan(2);
+  const frame = (await page.locator('#app').boundingBox())!;
+  expect(r.x + r.width).toBeLessThanOrEqual(frame.x + frame.width);
+  await info.attach('toolbar-narrow', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+});
+
 test('failed refresh preserves chart and successful retry clears error (refresh.5, refresh.11)', async ({ page }) => {
   await page.goto('/?refresh=fail-once');
   const app = appFrame(page);
