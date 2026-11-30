@@ -18,6 +18,22 @@ until curl -sf "${INFLUXDB_URL}/health" > /dev/null 2>&1; do
 done
 echo "InfluxDB is ready."
 
+# Create the initial user, org, bucket and admin token. The API can return 503
+# for a short time after /health passes, so retry until setup is done. A run
+# against an instance that is already set up skips the POST.
+until curl -sf "${INFLUXDB_URL}/api/v2/setup" | grep -q '"allowed": *false'; do
+  curl -sf -X POST "${INFLUXDB_URL}/api/v2/setup" \
+    -H "Content-Type: application/json" \
+    -d '{
+      "username": "admin",
+      "password": "adminadmin",
+      "org": "'"${INFLUXDB_ORG}"'",
+      "bucket": "'"${INFLUXDB_BUCKET}"'",
+      "token": "'"${INFLUXDB_TOKEN}"'"
+    }' > /dev/null || sleep 1
+done
+echo "InfluxDB setup is complete."
+
 # Generate 12 points spaced 30 minutes apart, ending "now" - that gives
 # ~6 hours of seeded history so integration tests that look back 1-2h still
 # find data even when run hours after the compose stack came up.
