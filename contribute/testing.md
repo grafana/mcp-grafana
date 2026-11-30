@@ -114,3 +114,27 @@ boundaries, diagnostics, and the resource-policy regression test for #1654.
 The secret-free Browser E2E Tests workflow runs on pull requests.
 
 For intentional visual changes, see [regenerating one chart or all screenshot baselines](../ui/mcp-apps/e2e/README.md#regenerate-one-chart-or-all-charts), including the Linux CI container command and verification steps.
+
+## Daily frontend coverage
+
+`Report Frontend Coverage to Bench` runs daily at 00:00 UTC and supports manual
+runs against main. It assigns the MCP Apps unit coverage to `@grafana/dataviz-squad`
+and reports with service `mcp-grafana`, suite `grafana/mcp-grafana`, and package
+`@mcp-grafana/mcp-apps`. No ownership manifest is needed while one team owns the frontend.
+
+Run locally from `ui/mcp-apps`:
+
+```bash
+npm test -- --config vitest.coverage.config.ts --coverage
+```
+
+Coverage includes app and src JavaScript/TypeScript, including untested files,
+and excludes declarations. It excludes downloaded Renderer code, generated bundles,
+harnesses, tests, and panel-viewer (which has no unit suite). Browser E2E result
+reporting does not measure JavaScript coverage.
+
+Publishing uses the same Vault convention as grafana/grafana. Provision
+`ci/data/repo/grafana/mcp-grafana/frontend_perf_tests` with `prometheus_push_url`,
+`prometheus_user`, and `prometheus_token`, and permit this repository's workflow
+to authenticate. Missing credentials fail the job; local validation does not
+verify Vault access or remote ingestion. Coverage artifacts are retained for 14 days.

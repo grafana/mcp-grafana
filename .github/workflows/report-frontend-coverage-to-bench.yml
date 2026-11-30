@@ -1,0 +1,66 @@
+name: Report Frontend Coverage to Bench
+on:
+  schedule:
+    - cron: "0 0 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  coverage-to-bench:
+    name: Report coverage - dataviz-squad
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mise
+        with:
+          tools: node
+      - name: Install frontend dependencies
+        working-directory: ui/mcp-apps
+        run: npm ci --ignore-scripts
+      - name: Collect frontend coverage
+        working-directory: ui/mcp-apps
+        run: npm test -- --config vitest.coverage.config.ts --coverage
+      - name: Prepare Bench coverage summary
+        run: |
+          node scripts/bench/coverage-report.mjs ui/mcp-apps/coverage/coverage-summary.json ui/mcp-apps/coverage/bench-summary.json
+          echo "BENCH_SERVICE_VERSION=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Set up Grafana Bench
+        uses: grafana/grafana-bench/.github/actions/setup-grafana-bench@a7a70812cd7247a3494bb6466de1566dd34e385f
+        with:
+          version: 'v1.2.1'
+      - name: Get Vault secrets
+        id: secrets
+        uses: grafana/shared-workflows/actions/get-vault-secrets@3b8deb18a478eee3c436c1d3184bb85993a24562
+        with:
+          repo_secrets: |
+            PROMETHEUS_URL=frontend_perf_tests:prometheus_push_url
+            PROMETHEUS_USER=frontend_perf_tests:prometheus_user
+            PROMETHEUS_TOKEN=frontend_perf_tests:prometheus_token
+      - name: Report coverage to Bench
+        env:
+          PROMETHEUS_URL: ${{ fromJSON(steps.secrets.outputs.secrets).PROMETHEUS_URL }}
+          PROMETHEUS_USER: ${{ fromJSON(steps.secrets.outputs.secrets).PROMETHEUS_USER }}
+          PROMETHEUS_PASSWORD: ${{ fromJSON(steps.secrets.outputs.secrets).PROMETHEUS_TOKEN }}
+        run: |
+          grafana-bench report \
+            --report-input jscoverage --report-output log --prometheus-metrics \
+            --service mcp-grafana --service-version "$BENCH_SERVICE_VERSION" \
+            --suite-name grafana/mcp-grafana \
+            --js-coverage-codeowner @grafana/dataviz-squad \
+            --js-coverage-package @mcp-grafana/mcp-apps \
+            --run-stage ci \
+            ui/mcp-apps/coverage/bench-summary.json
+      - name: Retain coverage reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-coverage-dataviz
+          path: ui/mcp-apps/coverage/
+          retention-days: 14
