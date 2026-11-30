@@ -28,6 +28,7 @@ jobs:
           filters: |
             browser:
               - 'ui/**'
+              - 'scripts/bench/**'
               - 'ui_*.go'
               - 'tools/app.go'
               - 'tools/query_datasource.go'
@@ -58,15 +59,28 @@ jobs:
         run: |
           mise run build-ui
           mise run build
+      - name: Set up Grafana Bench
+        uses: grafana/grafana-bench/.github/actions/setup-grafana-bench@a7a70812cd7247a3494bb6466de1566dd34e385f
+        with:
+          version: 'v1.2.1'
       - name: Run browser contract tests in the pinned browser image
         run: |
           docker run --rm --init --ipc=host \
             --user "$(id -u):$(id -g)" \
             -e HOME=/tmp -e CI=true \
+            -e PLAYWRIGHT_JSON_OUTPUT_FILE=test-results/bench-e2e.json \
             -e MCP_GRAFANA_BINARY=/work/dist/mcp-grafana \
             -v "$GITHUB_WORKSPACE:/work" -w /work/ui/mcp-apps \
             mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579 \
-            npm run test:e2e
+            npm run test:e2e -- --reporter=list,html,json
+      - name: Report browser tests to Bench
+        if: ${{ !cancelled() && hashFiles('ui/mcp-apps/test-results/bench-e2e.json') != '' }}
+        run: |
+          grafana-bench report \
+            --report-input playwright --report-output log \
+            --service mcp-grafana --service-version "$GITHUB_SHA" \
+            --suite-name mcp-grafana/frontend/e2e --run-stage ci \
+            ui/mcp-apps/test-results/bench-e2e.json
       - name: Retain browser diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

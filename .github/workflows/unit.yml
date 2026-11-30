@@ -124,7 +124,29 @@ jobs:
 
       - name: Check MCP App UI
         working-directory: ui/mcp-apps
-        run: npm run typecheck && npm test
+        run: npm run typecheck
+
+      - name: Set up Grafana Bench
+        uses: grafana/grafana-bench/.github/actions/setup-grafana-bench@a7a70812cd7247a3494bb6466de1566dd34e385f
+        with:
+          version: 'v1.2.1'
+
+      - name: Check Bench report conversion
+        run: node --test scripts/bench/vitest-report.test.mjs
+
+      - name: Run frontend unit tests
+        working-directory: ui/mcp-apps
+        run: npm test -- --reporter=default --reporter=json --outputFile=test-results/vitest.json
+
+      - name: Report frontend unit tests to Bench
+        if: ${{ !cancelled() && hashFiles('ui/mcp-apps/test-results/vitest.json') != '' }}
+        run: |
+          node scripts/bench/vitest-report.mjs ui/mcp-apps/test-results/vitest.json ui/mcp-apps/test-results/bench-unit.json
+          grafana-bench report \
+            --report-input playwright --report-output log \
+            --service mcp-grafana --service-version "$GITHUB_SHA" \
+            --suite-name mcp-grafana/frontend/unit --run-stage ci \
+            ui/mcp-apps/test-results/bench-unit.json
 
       - name: Fail if UI bundles drifted from sources
         run: |
