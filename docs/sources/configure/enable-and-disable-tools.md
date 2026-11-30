@@ -34,7 +34,7 @@ Some tool categories are disabled by default:
 - **cloudwatch** – CloudWatch tools.
 - **xray** – AWS X-Ray trace search and trace tools (requires the `grafana-x-ray-datasource` plugin).
 - **cloudlogging** – Google Cloud Logging tools (requires the `googlecloud-logging-datasource` plugin, version 1.8.0 or later).
-- **azuremonitor** – Azure Monitor tools for Log Analytics and Resource Graph KQL queries.
+- **azuremonitor** – Azure Monitor tools for resource metrics and KQL queries in Log Analytics and Resource Graph.
 - **elasticsearch** – Elasticsearch query tool.
 - **quickwit** – Quickwit query tool.
 - **influxdb** – InfluxDB query tool (Flux and InfluxQL).

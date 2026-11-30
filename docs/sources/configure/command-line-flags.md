@@ -274,7 +274,7 @@ The following tools are not registered when the flag is set:
 - CloudWatch: `query_cloudwatch`, `query_cloudwatch_logs`
 - X-Ray: `search_xray_traces`, `get_xray_trace`
 - Google Cloud Logging: `query_cloud_logging`
-- Azure Monitor: `query_azure_log_analytics`, `query_azure_resource_graph`
+- Azure Monitor: `query_azure_log_analytics`, `query_azure_resource_graph`, `query_azure_monitor_metrics`
 - Pyroscope: `query_pyroscope`
 - Panels: `run_panel_query`
 

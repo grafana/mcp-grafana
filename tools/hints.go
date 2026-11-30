@@ -131,6 +131,18 @@ func GenerateEmptyResultHints(ctx HintContext) *EmptyResultHints {
 		hints.PossibleCauses = getAzureLogAnalyticsCauses(ctx)
 		hints.SuggestedActions = getAzureLogAnalyticsActions()
 
+	case "azuremonitormetrics":
+		hints.Summary = "The Azure Monitor Metrics query returned no samples."
+		hints.PossibleCauses = []string{
+			"The metric API name may be incorrect for the resource type used as the metric namespace.",
+			"The resource may have no samples in the specified time range.",
+			"The metric may not support the chosen aggregation or time grain.",
+		}
+		hints.SuggestedActions = []string{
+			"Confirm the resource ID with query_azure_resource_graph and check the metric API name (name.value) for its resource type.",
+			"Try a wider time range or choose an aggregation and time grain supported by the metric in Grafana Explore.",
+		}
+
 	default:
 		hints.Summary = "The query returned no data for the specified parameters."
 		hints.PossibleCauses = getGenericCauses()

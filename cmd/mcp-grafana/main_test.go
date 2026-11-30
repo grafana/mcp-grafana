@@ -1647,6 +1647,7 @@ var safeQueryToolNames = []string{
 	"query_cloud_logging",
 	"query_azure_log_analytics",
 	"query_azure_resource_graph",
+	"query_azure_monitor_metrics",
 	"query_pyroscope",
 	"run_panel_query",
 }

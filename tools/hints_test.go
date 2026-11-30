@@ -14,6 +14,15 @@ import (
 )
 
 func TestGenerateEmptyResultHints(t *testing.T) {
+	t.Run("Azure Monitor Metrics hints", func(t *testing.T) {
+		hints := GenerateEmptyResultHints(HintContext{DatasourceType: "azuremonitormetrics"})
+		assert.Contains(t, hints.Summary, "Azure Monitor Metrics")
+		for _, topic := range []string{"metric API name", "resource type", "time range", "aggregation", "time grain"} {
+			assert.Contains(t, strings.Join(hints.PossibleCauses, " "), topic)
+			assert.Contains(t, strings.Join(hints.SuggestedActions, " "), topic)
+		}
+	})
+
 	t.Run("concise Prometheus and Loki guidance", func(t *testing.T) {
 		// This budget covers only Prometheus/Loki generic guidance, per issue
 		// #1279. Query-specific advice has a separate allowance. Debug metadata

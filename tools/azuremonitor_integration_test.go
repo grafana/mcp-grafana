@@ -50,4 +50,14 @@ func TestAzureMonitorIntegration_QueryWithoutCredentialsFailsCleanly(t *testing.
 	})
 	require.Error(t, err)
 	assert.Nil(t, graph)
+
+	metrics, err := queryAzureMonitorMetrics(ctx, AzureMonitorMetricsQueryParams{
+		DatasourceUID: azureMonitorDatasourceUID,
+		ResourceID:    "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/vm",
+		MetricName:    "Percentage CPU",
+		Aggregation:   "Average",
+		TimeGrain:     "PT1M",
+	})
+	require.ErrorContains(t, err, "query returned status")
+	assert.Nil(t, metrics)
 }
