@@ -425,6 +425,8 @@ github.com/grafana/regexp v0.0.0-20250905093917-f7b3be9d1853 h1:cLN4IBkmkYZNnk7E
 github.com/grafana/regexp v0.0.0-20250905093917-f7b3be9d1853/go.mod h1:+JKpmjMGhpgPL+rXZ5nsZieVzvarn86asRlBg4uNGnk=
 github.com/grafana/viz-contract v1.11.0 h1:TO/lBnA7HEI2YsZT0jrjrdu0gedYIH57K1sfR8IXD5Y=
 github.com/grafana/viz-contract v1.11.0/go.mod h1:gBbdO02tidVAyEOiXMZnbNw8DHhMTK/EBQXzdhKDksE=
+github.com/grafana/viz-contract v1.17.0 h1:v1paOp40k7FG9gOwqKz36n7Yz2ydZwpKxugEOPVPC3k=
+github.com/grafana/viz-contract v1.17.0/go.mod h1:gBbdO02tidVAyEOiXMZnbNw8DHhMTK/EBQXzdhKDksE=
 github.com/grpc-ecosystem/go-grpc-middleware/providers/prometheus v1.1.1 h1:E4CBXV5a/63B3ugXigjU28gr4HHM/BuMa1DtOYWhEz8=
 github.com/grpc-ecosystem/go-grpc-middleware/providers/prometheus v1.1.1/go.mod h1:4c5LkgQnrWyJl9pvs2+nPRS12n3g/93FAQg8IzhEgnY=
 github.com/grpc-ecosystem/go-grpc-middleware/v2 v2.3.4 h1:9ZJYjPEJpcleIKcqysXOo14NLQYwu23fzmKRFpIjPjc=
