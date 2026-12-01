@@ -268,3 +268,55 @@ test('interactive chart controls render icons without network requests (delivery
   expect(requests).toEqual([]);
   expect(await app.locator('body').evaluate(() => (window as unknown as { cspViolations: string[] }).cspViolations)).toEqual([]);
 });
+
+test('Save in the Renderer toolbar saves the chart to a dashboard and links to it (save.47 to save.50)', async ({ page }, info) => {
+  await page.goto('/?save=available');
+  const app = appFrame(page);
+  await rendered(app);
+  const save = app.getByRole('button', { name: 'Save', exact: true });
+  const picker = app.getByRole('button', { name: 'Chart: Time series' });
+  const [s, p] = [(await save.boundingBox())!, (await picker.boundingBox())!];
+  expect(Math.abs((s.y + s.height / 2) - (p.y + p.height / 2))).toBeLessThan(2);
+  expect(p.x + p.width).toBeLessThanOrEqual(s.x);
+
+  // The narrow width of the chat panel: the form stays in the frame.
+  await page.getByRole('button', { name: 'Resize', exact: true }).click();
+  await save.click();
+  const form = app.getByRole('dialog', { name: 'Save to a dashboard' });
+  await expect(form).toBeVisible();
+  await expect(form.getByRole('textbox', { name: 'Title' })).toBeFocused();
+  const [f, frame] = [(await form.boundingBox())!, (await page.locator('#app').boundingBox())!];
+  expect(f.x).toBeGreaterThanOrEqual(frame.x);
+  expect(f.x + f.width).toBeLessThanOrEqual(frame.x + frame.width);
+  await page.keyboard.press('Escape');
+  await expect(form).toHaveCount(0);
+  await expect(save).toBeFocused();
+
+  await save.click();
+  await form.getByRole('radio', { name: 'Existing dashboard' }).check();
+  await form.getByRole('option', { name: /HTTP overview/ }).click();
+  await info.attach('save-form', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+
+  const saves = async () => (await events(page, 'tool-call'))
+    .filter((call) => call.name === 'save_chart').map(({ name, arguments: a }) => ({ name, arguments: a }));
+  await expect.poll(saves).toEqual([
+    { name: 'save_chart', arguments: { dashboardUid: 'save-target', chart: { ...args, type: 'timeseries' } } },
+  ]);
+  await expect(form).toHaveCount(0);
+  await expect(app.getByText(/Saved to HTTP overview\./)).toBeVisible();
+  await expect(app.getByText(/Options not saved: options\.animation\.enabled/)).toBeVisible();
+  await info.attach('saved', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+  await app.getByRole('link', { name: 'Open dashboard' }).click();
+  await expect.poll(() => events(page, 'open-link')).toEqual([
+    { url: 'http://localhost:3000/d/save-target?from=now-15m&to=now' },
+  ]);
+});
+
+test('no Save control for a result with no save (save.58)', async ({ page }) => {
+  await page.goto('/');
+  const app = appFrame(page);
+  await rendered(app);
+  await expect(app.getByRole('button', { name: 'Chart: Time series' })).toBeVisible();
+  await expect(app.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+});
