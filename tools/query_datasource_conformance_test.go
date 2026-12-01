@@ -99,6 +99,16 @@ func adjustExpectedAlternatives(t *testing.T, args json.RawMessage, want map[str
 	want["alternatives"] = alternatives
 }
 
+// hasChartOptions reports if the arguments of a set have options or fieldConfig. The Source takes them only with the
+// chart-options.json of the Renderer (tool.37), and no release ships it yet (grafana/dataviz#358). Remove the skip
+// when the pinned Renderer has it.
+func hasChartOptions(t *testing.T, args json.RawMessage) bool {
+	t.Helper()
+	var a struct{ Options, FieldConfig json.RawMessage }
+	require.NoError(t, json.Unmarshal(args, &a))
+	return a.Options != nil || a.FieldConfig != nil
+}
+
 func TestQueryDatasourceConformance(t *testing.T) {
 	for _, dir := range vizSourceFixtures(t) {
 		t.Run(dir, func(t *testing.T) {
@@ -120,6 +130,9 @@ func TestQueryDatasourceConformance(t *testing.T) {
 			require.True(t, readFixtureJSON(t, dir, "result.json", &want))
 			if chart, _ := wantResult["chart"].(string); vizHeldCharts[chart] {
 				t.Skipf("the pinned Renderer does not draw %s", chart)
+			}
+			if hasChartOptions(t, args) {
+				t.Skip("the pinned Renderer has no chart-options.json")
 			}
 			var wantRequest map[string]any
 			hasRequest := readFixtureJSON(t, dir, "request.json", &wantRequest)
