@@ -116,12 +116,20 @@ export function VizApplication({ host }: { host: AppHostState }) {
   const [toolbarStart] = useState(() => Object.assign(document.createElement('div'), { className: toolbarStartClass }));
   // The form of a save. A new call remounts this view, which closes it.
   const [saveOpen, setSaveOpen] = useState(false);
+  // save.53: only a Host that takes text messages gets the control that sends a refused save to the chat (state.20).
+  const sendSaveToChat = vizSave?.chat && state.messages ? host.sendVizSave : undefined;
   // While the form is open, it shows the wait and a failed save itself (save.49, save.52). A saved panel shows also
   // while a newer save waits (save.56); Close then waits too. With the form closed, a failed save shows over it.
   const saveFeedback: McpAppFeedback | undefined = !vizSave
     ? undefined
     : !saveOpen && !vizSave.saving && vizSave.error
-      ? { tone: 'error', message: vizSave.error, action: { label: 'Close', onClick: host.closeVizSave } }
+      ? {
+          tone: 'error',
+          message: vizSave.error,
+          action: sendSaveToChat
+            ? { label: 'Send to chat', onClick: sendSaveToChat }
+            : { label: 'Close', onClick: host.closeVizSave },
+        }
       : vizSave.saved
         ? {
             tone: 'success',
@@ -194,6 +202,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
               defaultTitle={typeof vizArgs?.title === 'string' ? vizArgs.title : ''}
               save={vizSave}
               onSave={host.saveViz}
+              onSendToChat={sendSaveToChat}
               search={host.searchVizSave}
             />
           </>,

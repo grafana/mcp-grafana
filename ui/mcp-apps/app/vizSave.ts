@@ -1,3 +1,5 @@
+import constants from '@grafana/viz-contract/registry/constants.json';
+import registry from '@grafana/viz-contract/registry/messages.json';
 import type { App } from '@modelcontextprotocol/ext-apps';
 
 import { extractToolPayload } from './parsePrometheusResult';
@@ -19,10 +21,11 @@ export type SaveResult = {
 /**
  * The state of the saves of one chart. `saving`: a call waits for the Host (save.49). `saved`: the last saved panel,
  * with `defaults` when it was saved with no options after invalid-options (save.51). `error`: the message of the last
- * save that failed, or whose wait ended with no answer (save.52, save.53, save.56). A late result can come while a
- * newer save waits, so `saved` and `saving` can both be set.
+ * save that failed, or whose wait ended with no answer (save.52, save.53, save.56). `chat`: after a JSON-RPC error, the
+ * text that sends the save to the chat, if it is not too long (save.54, save.55). A late result can come while a newer
+ * save waits, so `saved` and `saving` can both be set.
  */
-export type SaveState = { saving: boolean; saved?: SaveResult; defaults?: boolean; error?: string };
+export type SaveState = { saving: boolean; saved?: SaveResult; defaults?: boolean; error?: string; chat?: string };
 
 type CallResult = Awaited<ReturnType<App['callServerTool']>>;
 /** The answer to one call of save_chart: a result, or `refused` for a JSON-RPC error (save.53). */
@@ -46,6 +49,18 @@ export const canSave = (result: VizResult | undefined) => result?.save?.availabl
 /** The arguments of save_chart: the target, and the last tool arguments with the chart on screen as type (save.48). */
 export function saveChartArgs(args: VizArgs, chart: string, target: SaveTarget): Record<string, unknown> {
   return { ...target, chart: withType(args, chart) };
+}
+
+const SAVE_CHAT_PATTERN = registry.messages.find((m) => m.code === 'save-chart')!.message;
+
+/**
+ * The text that sends a save to the chat (save.54): the save-chart pattern with the arguments of the refused call as
+ * JSON with no white space. Undefined when it is longer than maxSaveMessageChars, in code points (save.55).
+ */
+export function saveChatText(args: Record<string, unknown>): string | undefined {
+  // A function, so a `$` of the arguments stays as it is.
+  const text = SAVE_CHAT_PATTERN.replace('<arguments>', () => JSON.stringify(args));
+  return [...text].length > constants.maxSaveMessageChars.value ? undefined : text;
 }
 
 /** The arguments of the second call after invalid-options: a chart with no options and no fieldConfig (save.51). */
@@ -131,9 +146,11 @@ export async function runVizSave(
   };
   let answer = await callSave(call, args, timeoutMs, lateSaved(false));
   const retry = !!answer && !('refused' in answer) && !!answer.isError && toolError(answer).code === 'invalid-options';
-  if (retry && !stale()) answer = await callSave(call, saveRetryArgs(args), timeoutMs, lateSaved(true));
+  const asked = retry ? saveRetryArgs(args) : args;
+  if (retry && !stale()) answer = await callSave(call, asked, timeoutMs, lateSaved(true));
   if (!answer) return { error: SAVE_NO_ANSWER };
-  if ('refused' in answer) return { error: SAVE_FAILED };
+  // save.54: the chat gets the arguments of the call that got the JSON-RPC error.
+  if ('refused' in answer) return { error: SAVE_FAILED, chat: saveChatText(asked) };
   if (answer.isError) return { error: toolError(answer).message };
   const saved = savedPanel(answer);
   return saved ? { saved, defaults: retry } : { error: SAVE_UNREADABLE };

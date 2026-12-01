@@ -190,6 +190,7 @@ export function SaveChart({
   defaultTitle,
   save,
   onSave,
+  onSendToChat,
   search,
 }: {
   available: boolean;
@@ -199,6 +200,8 @@ export function SaveChart({
   defaultTitle: string;
   save: AppHostSnapshot['vizSave'];
   onSave: (target: SaveTarget) => Promise<boolean>;
+  /** Sends a refused save to the chat (save.53). With none, the form shows no control for it. */
+  onSendToChat?: () => void;
   search: Search;
 }) {
   const styles = getStyles();
@@ -326,6 +329,19 @@ export function SaveChart({
               <p className={styles.error} role="alert">
                 {save.error}
               </p>
+            )}
+            {onSendToChat && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="xs"
+                onClick={() => {
+                  onSendToChat();
+                  onOpenChange(false);
+                }}
+              >
+                Send to chat
+              </Button>
             )}
             <div className={styles.actions}>
               <Button type="button" variant="ghost" size="xs" onClick={close}>
