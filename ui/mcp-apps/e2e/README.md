@@ -33,25 +33,35 @@ Three more profiles model the host rules of [#1662](https://github.com/grafana/m
   `_meta.ui.visibility: ["app"]` before the request reaches the server, as the
   Code tab of Claude Desktop does with "IPC not available for MCP tool call".
 - `ignore-visibility` offers the model every tool of the catalog, app-only ones
-  included, as Cursor does with `grafana_app_viz_renderer`. Append `&tool=<name>`
-  to have the model call a tool: the host opens the tool's view only when its
-  UI resource is an App, and records `view-skipped` otherwise.
-- `cached-tools` applies the `tool-declared` rule to the tool list captured at
-  connection time instead of a fresh one, as the Code tab does after a server
-  restart.
+  included, as Cursor does with `grafana_app_viz_renderer`. Append
+  `&tool=grafana_app_viz_renderer` to have the model call that tool: the host
+  calls it with no arguments, records `view-skipped` with the URI and MIME type
+  of its UI resource, and opens no view. `/mcp/call` accepts no other tool
+  without arguments.
+- `cached-tools` applies the `tool-declared` rule to a tool list older than the
+  one of the server, as the Code tab does after a server restart with a new tool
+  list. The Go server does not change its tool list during a run, so the host
+  builds the older list from the current one with another hash in the Renderer
+  resource URI. The read of the current Renderer is rejected, and the App shows
+  "Could not read the chart script".
 
-## Resource-policy regression coverage
+## Host-policy regression coverage
 
-Every resource policy must render a real chart. The `tool-declared` test covers
+The `forward`, `tool-declared`, `no-app-only-call` and `ignore-visibility`
+policies must each render a real chart. The `tool-declared` test covers
 [#1654](https://github.com/grafana/mcp-grafana/issues/1654), fixed by
 [#1659](https://github.com/grafana/mcp-grafana/pull/1659): the renderer resource is
 now declared by an app-only tool for clients advertising MCP Apps support.
 The harness advertises that capability and reads the actual Go tool catalog.
 This is a normal passing regression test; do not replace its chart assertion
-with an error-banner assertion. The `ignore-visibility` test adds the model
-call of that same tool: the real server answers with explanatory text, the
-host records `view-skipped` for the `text/javascript` resource, and `#app`
-keeps no `src` because no view opened.
+with an error-banner assertion. The `cached-tools` test asserts the rejected
+Renderer read and the error of the App. The `no-app-only-call` rejection test
+sends a `tools/call` for `grafana_app_viz_renderer` from the App frame and
+asserts that the host answers with the error and sends nothing to the server.
+The `ignore-visibility` test adds the model call of that same tool: the real
+server answers with explanatory text and its resource is `text/javascript`.
+Its assertions that no view initialized and that `#app` keeps no `src` test the
+harness, which opens no view for a `?tool=` call.
 
 The permissive profile is the positive control: the same server, query result,
 and renderer draw successfully. Failure artifacts retain requested/rejected/
@@ -80,7 +90,7 @@ that spec into query arguments/results and serves the real embedded app and
 renderer. The only fixture option override disables animation. Each test waits
 for the renderer's `ready` state and loaded fonts, then compares the rendered
 chart container (including actual canvas pixels). It also attaches a real page
-screenshot and host/browser diagnostics. The resource-policy regression tests
+screenshot and host/browser diagnostics. The host-policy regression tests
 remain separate and must also pass.
 
 Use absolute fixture time ranges. The clock starts at a fixed date but advances:

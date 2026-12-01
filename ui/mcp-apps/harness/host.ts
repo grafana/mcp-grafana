@@ -28,9 +28,13 @@ const callGo = async (value: { name: string; arguments?: Record<string, unknown>
 };
 const catalog = await (await fetch('/mcp/tools')).json();
 const policy = params.get('policy');
-// The tool list of the connection. The cached-tools policy enforces reads against this snapshot,
-// as the Code tab of Claude Desktop does even after a server restart (#1662).
-const initialAllowed = new Set(catalog.tools.map((tool: any) => tool._meta?.ui?.resourceUri));
+// The cached-tools policy enforces reads against a tool list older than the one of the server, as
+// the Code tab of Claude Desktop does after a server restart with a new tool list (#1662). The Go
+// server does not change its tool list during a run, so the harness builds the older list: the
+// list of a server whose Renderer build differed, with another hash in the Renderer resource URI.
+const olderRendererUri = 'ui://grafana/viz-renderer-0000000000000000.js';
+const cachedAllowed = new Set(catalog.tools.map((tool: any) => tool._meta?.ui?.resourceUri)
+  .map((uri: string | undefined) => uri?.replace(/^ui:\/\/grafana\/viz-renderer-[0-9a-f]+\.js$/, olderRendererUri)));
 // Tools of the App alone: _meta.ui.visibility has "app" and not "model". A host of MCP Apps hides
 // them from the model (#1662).
 const appOnly = new Set(catalog.tools.filter((tool: any) => {
@@ -72,10 +76,10 @@ const openView = async (resource: Awaited<ReturnType<typeof read>>) => {
     record('resource-request', uri);
     if (policy === 'tool-declared' || policy === 'cached-tools') {
       // Both let the App read only what a tool declares in _meta.ui.resourceUri: tool-declared
-      // against the live tool list of the server, cached-tools against the one of the connection (#1662).
+      // against the live tool list of the server, cached-tools against an older list (#1662).
       const allowed = policy === 'tool-declared'
         ? new Set((await (await fetch('/mcp/tools')).json()).tools.map((tool: any) => tool._meta?.ui?.resourceUri))
-        : initialAllowed;
+        : cachedAllowed;
       if (!allowed.has(uri)) {
         record('resource-rejected', uri);
         throw new Error('Resource unavailable: read_failed');
@@ -123,21 +127,14 @@ const openView = async (resource: Awaited<ReturnType<typeof read>>) => {
 const requestedTool = params.get('tool');
 if (requestedTool) {
   // A model tool call, which only a visibility-ignoring host offers for an app-only tool (#1662).
-  // It runs before any view opens; no App loads unless the tool's UI resource is one.
+  // /mcp/call accepts only grafana_app_viz_renderer here, whose UI resource is JavaScript and not
+  // an App, so the harness records the resource and opens no view.
   if (!modelTools.has(requestedTool)) throw new Error(`Tool not offered to the model: ${requestedTool}`);
-  const result = await callGo({ name: requestedTool, arguments: {} });
+  await callGo({ name: requestedTool, arguments: {} });
   const definition = catalog.tools.find((tool: any) => tool.name === requestedTool);
   const resourceUri = definition?._meta?.ui?.resourceUri;
   const resource = resourceUri ? await read(resourceUri) : undefined;
-  const mimeType = resource?.contents[0]?.mimeType;
-  if (mimeType === 'text/html;profile=mcp-app') {
-    // The UI resource of the tool is an App: open its view and deliver the result, as a host does.
-    const bridge = await openView(resource);
-    await bridge.sendToolResult(result);
-    record('result-delivered', requestedTool);
-  } else {
-    record('view-skipped', { uri: resourceUri, mimeType });
-  }
+  record('view-skipped', { uri: resourceUri, mimeType: resource?.contents[0]?.mimeType });
 } else {
   const bridge = await openView(await read(scenario.startsWith('panel') ? 'ui://mcp-grafana/panel-viewer.html' : 'ui://grafana/app.html'));
   await deliverScenario(bridge, params, callGo);
