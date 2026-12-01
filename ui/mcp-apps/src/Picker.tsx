@@ -60,6 +60,7 @@ export function Picker<T extends string>({
   const styles = getPickerStyles();
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<CSSProperties>();
+  const [colorMode, setColorMode] = useState<string>();
   const wrapperRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLUListElement>(null);
   const listId = useId();
@@ -104,6 +105,8 @@ export function Picker<T extends string>({
     if (!open || !menu || !wrapper) return;
     const frame = { width: document.documentElement.clientWidth, height: document.documentElement.clientHeight };
     setPosition(placeMenu(wrapper.getBoundingClientRect(), menu.offsetWidth, frame, align));
+    // The body is out of the shell, whose color mode switches the tokens of the menu.
+    setColorMode(wrapper.closest('[data-color-mode]')?.getAttribute('data-color-mode') ?? undefined);
     const selected = menu.querySelector<HTMLElement>('[aria-selected="true"]') ?? menu.querySelector('[role="option"]');
     selected?.focus({ preventScroll: true });
   }, [open, align]);
@@ -146,6 +149,7 @@ export function Picker<T extends string>({
             className={styles.menu}
             // Placed in a layout effect, which renders again before paint.
             style={position}
+            data-color-mode={colorMode}
             id={listId}
             role="listbox"
             aria-label={label}
