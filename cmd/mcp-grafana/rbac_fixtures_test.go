@@ -349,6 +349,7 @@ var rbacFixtures = map[string]rbacFixture{
 	"query_tempo_metrics":         {args: map[string]any{"datasourceUid": rbacTempoUID, "query": "{} | rate()"}},
 	"get_tempo_trace":             {args: map[string]any{"datasourceUid": rbacTempoUID, "trace_id": rbacFakeTraceID}},
 	"diff_tempo_traces":           {args: map[string]any{"datasourceUid": rbacTempoUID, "base_trace_id": rbacFakeTraceID, "compare_trace_id": rbacFakeTraceID}},
+	"query_tempo_exceptions":      {args: map[string]any{"datasourceUid": rbacTempoUID}},
 	"list_tempo_attribute_names":  {args: map[string]any{"datasourceUid": rbacTempoUID}},
 	"list_tempo_attribute_values": {args: map[string]any{"datasourceUid": rbacTempoUID, "name": "resource.service.name"}},
 	"get_tempo_traceql_docs":      {args: map[string]any{"topic": "basic"}},
