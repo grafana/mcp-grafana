@@ -209,6 +209,16 @@ func TestAttachTempoExceptionLinks(t *testing.T) {
 		assert.Equal(t, []string{"resource.service.name|=|cart"}, mustParseQuery(t, r.Exceptions[1].URL)["var-filters"], "no exception.type filter for Unknown")
 	})
 
+	t.Run("blank spanset links like every service", func(t *testing.T) {
+		for _, filter := range []string{"{}", "{ }", "  {  }  "} {
+			r := newResult()
+			attachTempoExceptionLinks(r, "https://s.example", 0, "uid", filter, from, to)
+			require.NotEmpty(t, r.ExceptionsURL, "filter %q", filter)
+			assert.Empty(t, mustParseQuery(t, r.ExceptionsURL)["var-filters"], "filter %q", filter)
+			assert.Equal(t, []string{"resource.service.name|=|checkout", "event.exception.type|=|TimeoutError"}, mustParseQuery(t, r.Exceptions[0].URL)["var-filters"], "filter %q", filter)
+		}
+	})
+
 	t.Run("caller filter is kept and not duplicated", func(t *testing.T) {
 		r := newResult()
 		attachTempoExceptionLinks(r, "https://s.example", 0, "uid", `{ resource.service.name = "checkout" }`, from, to)

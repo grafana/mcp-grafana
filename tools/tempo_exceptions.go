@@ -111,11 +111,12 @@ func (n tempoNanos) time() time.Time {
 }
 
 // buildTempoExceptionsQuery turns an optional single spanset into the span
-// query the Exceptions tab runs. An empty filter or "{}" covers every service.
-// The tool owns the status filter and the select projection.
+// query the Exceptions tab runs. An empty filter, "{}" or a blank spanset such
+// as "{ }" covers every service. The tool owns the status filter and the
+// select projection.
 func buildTempoExceptionsQuery(filter string) (string, error) {
 	filter = strings.TrimSpace(filter)
-	if filter == "" || filter == "{}" {
+	if tempoSpansetIsBlank(filter) {
 		return "{ status = error } | " + tempoExceptionsProjection, nil
 	}
 	inner, rest, ok := splitTempoSpanset(filter)
@@ -123,9 +124,6 @@ func buildTempoExceptionsQuery(filter string) (string, error) {
 		return "", fmt.Errorf("query must be one TraceQL spanset such as '{ resource.service.name = \"checkout\" }'; got %q", filter)
 	}
 	inner = strings.TrimSpace(inner)
-	if inner == "" {
-		return "{ status = error } | " + tempoExceptionsProjection, nil
-	}
 	// Wrapping inner in parentheses only keeps status = error on every span
 	// when inner's own parentheses balance; otherwise a stray ")" closes the
 	// wrapper early and "||" can escape the status filter.
@@ -133,6 +131,18 @@ func buildTempoExceptionsQuery(filter string) (string, error) {
 		return "", fmt.Errorf("query must be one TraceQL spanset such as '{ resource.service.name = \"checkout\" }'; got %q", filter)
 	}
 	return "{ (" + inner + ") && status = error } | " + tempoExceptionsProjection, nil
+}
+
+// tempoSpansetIsBlank reports whether filter selects every span: it is empty,
+// or it is one spanset with nothing inside the braces, such as "{}" or "{ }".
+// Query building and link building share it so they treat such a filter alike.
+func tempoSpansetIsBlank(filter string) bool {
+	filter = strings.TrimSpace(filter)
+	if filter == "" {
+		return true
+	}
+	inner, rest, ok := splitTempoSpanset(filter)
+	return ok && strings.TrimSpace(rest) == "" && strings.TrimSpace(inner) == ""
 }
 
 // tempoParensBalanced reports whether every "(" in s has a matching ")"
@@ -283,8 +293,8 @@ func addTempoExceptionNotes(result *tempoExceptionsResult, limit int) {
 // link is wider than its query.
 func attachTempoExceptionLinks(result *tempoExceptionsResult, host string, orgID int64, datasourceUID, filter string, from, to time.Time) {
 	var base []tempoFilter
-	if f := strings.TrimSpace(filter); f != "" && f != "{}" {
-		parsed, ok := parseFlatSpansetFilters(f)
+	if !tempoSpansetIsBlank(filter) {
+		parsed, ok := parseFlatSpansetFilters(strings.TrimSpace(filter))
 		if !ok {
 			return
 		}
