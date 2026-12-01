@@ -316,7 +316,7 @@ func hasExactTempoFilter(filters []tempoFilter, scope, tag, value string) bool {
 // or a filter cannot round-trip through the Scenes filter decoder.
 func tracesDrilldownURL(host string, orgID int64, datasourceUID string, filters []tempoFilter, from, to time.Time, metric, actionView string) (string, bool) {
 	host = strings.TrimRight(strings.TrimSpace(host), "/")
-	if datasourceUID == "" || !(strings.HasPrefix(host, "http://") || strings.HasPrefix(host, "https://")) {
+	if datasourceUID == "" || (!strings.HasPrefix(host, "http://") && !strings.HasPrefix(host, "https://")) {
 		return "", false
 	}
 	u, err := url.Parse(host + "/a/" + tracesDrilldownPluginID + "/explore")
