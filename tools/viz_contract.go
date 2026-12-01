@@ -33,9 +33,7 @@ type vizPickRule struct {
 
 // vizHeldCharts are charts of the registry that the pinned Renderer does not draw yet. The Source leaves them out of
 // the type argument, the pick and the alternatives. Remove an entry when a Renderer release draws the chart.
-var vizHeldCharts = map[string]bool{
-	"stat": true, // grafana/dataviz#257
-}
+var vizHeldCharts = map[string]bool{}
 
 var vizCharts, vizPickRules = mustLoadVizRegistry()
 
