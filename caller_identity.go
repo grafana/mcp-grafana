@@ -218,7 +218,10 @@ func ToolCallLogMiddleware(logger *slog.Logger) mcp.Middleware {
 			lookup := startIdentityLookup(ctx)
 			result, err := next(ctx, method, req)
 			d := time.Since(start)
-			logToolCall(ctx, logger, call, result, err, d, lookup.wait(ctx))
+			// The SDK cancels ctx once the result is sent, so the wait ignores it.
+			go func() {
+				logToolCall(ctx, logger, call, result, err, d, lookup.wait(context.WithoutCancel(ctx)))
+			}()
 			return result, err
 		}
 	}
