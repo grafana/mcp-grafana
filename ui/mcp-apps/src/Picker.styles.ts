@@ -4,18 +4,21 @@ import { getDesignTokens } from './design';
 /** Styles for `Picker`, per the package's styles-factory convention. */
 export const getPickerStyles = () => {
   const {
-    primitives: { borderRadius, borderWidth, spacing },
+    primitives: { borderRadius, borderWidth, spacing, typography },
     semantic: { colors },
   } = getDesignTokens();
 
   return {
     picker: css({ position: 'relative' }),
 
+    /** On the body, placed by the Picker from its trigger, so it takes the shell's type and color itself. */
     menu: css({
-      position: 'absolute',
-      top: `calc(100% + ${spacing[1]})`,
-      right: 0,
-      zIndex: 2,
+      position: 'fixed',
+      zIndex: 1000,
+      fontFamily: typography.fontFamily.ui,
+      color: colors.surface.foreground,
+      // Picker caps its height to the room below the trigger.
+      overflowY: 'auto',
       minWidth: 160,
       // A chat panel can be very narrow; never overflow it.
       maxWidth: `calc(100vw - ${spacing[3]})`,
@@ -27,9 +30,6 @@ export const getPickerStyles = () => {
       background: colors.surface.background,
       boxShadow: '0 4px 16px rgb(0 0 0 / 12%)',
     }),
-
-    /** Pins the menu to the left edge of the trigger. */
-    menuStart: css({ left: 0, right: 'auto' }),
 
     /** A ghost Button, stretched to a full-width menu row. */
     option: css({

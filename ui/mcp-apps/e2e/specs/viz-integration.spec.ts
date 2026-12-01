@@ -9,6 +9,21 @@ const appFrame = (page: Page) => page.frameLocator('#app').frameLocator('iframe'
 const events = async (page: Page, name: string) => (await page.locator('#log').innerText())
   .split('\n').filter(line => line.startsWith(`${name} `)).map(line => JSON.parse(line.slice(name.length + 1)));
 
+/** Every option of the open chart picker is on screen: a click at its center lands on it, not clipped or cut off. */
+async function expectOptionsOnScreen(app: FrameLocator) {
+  const list = app.getByRole('listbox', { name: 'Chart' });
+  await expect(list).toBeVisible();
+  const hidden = await list.evaluate((ul) =>
+    Array.from(ul.querySelectorAll('[role="option"]'))
+      .filter((option) => {
+        const r = option.getBoundingClientRect();
+        return !option.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      })
+      .map((option) => option.textContent),
+  );
+  expect(hidden).toEqual([]);
+}
+
 async function rendered(app: FrameLocator) {
   await expect(app.getByTestId('viz-renderer')).toHaveAttribute('data-viz-state', 'ready');
   await expect.poll(() => app.locator('canvas').first().evaluate((canvas: HTMLCanvasElement) => {
@@ -89,6 +104,7 @@ test('chart picker is at the start of the Renderer toolbar, on the row of Refres
   await info.attach('toolbar', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
 
   await picker.click();
+  await expectOptionsOnScreen(app);
   await app.getByRole('option', { name: 'Bar chart' }).click();
   await expect(app.getByRole('button', { name: 'Chart: Bar chart' })).toBeVisible();
   await rendered(app);
@@ -101,7 +117,42 @@ test('chart picker is at the start of the Renderer toolbar, on the row of Refres
   expect(Math.abs((p.y + p.height / 2) - (r.y + r.height / 2))).toBeLessThan(2);
   const frame = (await page.locator('#app').boundingBox())!;
   expect(r.x + r.width).toBeLessThanOrEqual(frame.x + frame.width);
+  await app.getByRole('button', { name: 'Chart: Bar chart' }).click();
+  await expectOptionsOnScreen(app);
   await info.attach('toolbar-narrow', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+});
+
+test('chart picker works from the keyboard, in the tab order of the toolbar', async ({ page }) => {
+  await page.goto('/');
+  const app = appFrame(page);
+  await rendered(app);
+  const picker = app.getByRole('button', { name: 'Chart: Time series' });
+  await picker.focus();
+  await page.keyboard.press('Enter');
+  await expect(app.getByRole('option', { name: 'Time series' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  const next = app.getByRole('option').nth(1);
+  await expect(next).toBeFocused();
+  const name = (await next.textContent())!;
+  await page.keyboard.press('Enter');
+  const picked = app.getByRole('button', { name: `Chart: ${name}` });
+  await expect(picked).toBeFocused();
+  await expect(app.getByRole('listbox')).toHaveCount(0);
+  await rendered(app);
+
+  // Escape closes with no pick; Tab from the menu goes on to the control after the picker, as from the trigger.
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(app.getByRole('listbox')).toHaveCount(0);
+  await expect(picked).toBeFocused();
+  await page.keyboard.press('Tab');
+  const afterPicker = await app.locator(':focus').evaluate((el) => el.outerHTML);
+  expect(afterPicker).not.toContain('Chart:');
+  await picked.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(app.getByRole('listbox')).toHaveCount(0);
+  expect(await app.locator(':focus').evaluate((el) => el.outerHTML)).toBe(afterPicker);
 });
 
 test('failed refresh preserves chart and successful retry clears error (refresh.5, refresh.11)', async ({ page }) => {
