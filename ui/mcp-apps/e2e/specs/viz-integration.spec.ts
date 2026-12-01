@@ -129,6 +129,30 @@ test('chart picker is at the start of the Renderer toolbar, on the row of Refres
   await info.attach('toolbar-narrow', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
 });
 
+test('chart picker menu, on the body, takes the color mode of the shell, not of the root', async ({ page }, info) => {
+  await page.goto('/');
+  const app = appFrame(page);
+  await rendered(app);
+  await page.getByRole('button', { name: 'Toggle theme' }).click();
+  const shell = app.locator('article[data-color-mode]');
+  await expect(shell).toHaveAttribute('data-color-mode', 'dark');
+  // The App themes the root too; a page that embeds the shell from the package may not.
+  await app.locator('html').evaluate((el) => el.removeAttribute('data-color-mode'));
+
+  await app.getByRole('button', { name: 'Chart: Time series' }).click();
+  const list = app.getByRole('listbox', { name: 'Chart' });
+  await expect(list).toBeVisible();
+  // The menu draws with the shell's tokens, not the light ones of the root.
+  const look = (el: Element) => {
+    const s = getComputedStyle(el);
+    return [s.getPropertyValue('--mcp-background'), s.getPropertyValue('--mcp-foreground')];
+  };
+  const dark = await shell.evaluate(look);
+  expect(dark).not.toEqual(await app.locator('html').evaluate(look));
+  expect(await list.evaluate(look)).toEqual(dark);
+  await info.attach('menu-dark', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+});
+
 test('chart picker works from the keyboard, in the tab order of the toolbar', async ({ page }) => {
   await page.goto('/');
   const app = appFrame(page);
