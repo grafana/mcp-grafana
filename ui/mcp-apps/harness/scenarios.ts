@@ -24,7 +24,8 @@ let invalidAnswered = false;
 
 /**
  * With `save=available`, each result lets the user save (tool.51), and the save tools answer with fixtures. With
- * `save-answer=invalid-options`, the first save gets the invalid-options tool error (save.51).
+ * `save-answer=invalid-options`, the first save gets the invalid-options tool error (save.51). With
+ * `save-answer=refuse`, the Host refuses each save with a JSON-RPC error (save.53).
  */
 export function saveResult(params: URLSearchParams, name: string, args: Record<string, unknown> = {}) {
   if (params.get('save') !== 'available') return undefined;
@@ -34,6 +35,7 @@ export function saveResult(params: URLSearchParams, name: string, args: Record<s
   if (name === 'search_folders') {
     return { content: [], structuredContent: { dashboards: [{ uid: 'save-folder', title: 'Ops', type: 'dash-folder' }] } };
   }
+  if (name === 'save_chart' && params.get('save-answer') === 'refuse') throw new Error('The Host refused the call.');
   if (name === 'save_chart' && params.get('save-answer') === 'invalid-options' && !invalidAnswered) {
     invalidAnswered = true;
     return invalidOptions;
