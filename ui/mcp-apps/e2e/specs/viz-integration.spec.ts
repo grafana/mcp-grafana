@@ -9,6 +9,21 @@ const appFrame = (page: Page) => page.frameLocator('#app').frameLocator('iframe'
 const events = async (page: Page, name: string) => (await page.locator('#log').innerText())
   .split('\n').filter(line => line.startsWith(`${name} `)).map(line => JSON.parse(line.slice(name.length + 1)));
 
+/** Every option of the open chart picker is on screen: a click at its center lands on it, not clipped or cut off. */
+async function expectOptionsOnScreen(app: FrameLocator) {
+  const list = app.getByRole('listbox', { name: 'Chart' });
+  await expect(list).toBeVisible();
+  const hidden = await list.evaluate((ul) =>
+    Array.from(ul.querySelectorAll('[role="option"]'))
+      .filter((option) => {
+        const r = option.getBoundingClientRect();
+        return !option.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      })
+      .map((option) => option.textContent),
+  );
+  expect(hidden).toEqual([]);
+}
+
 async function rendered(app: FrameLocator) {
   await expect(app.getByTestId('viz-renderer')).toHaveAttribute('data-viz-state', 'ready');
   await expect.poll(() => app.locator('canvas').first().evaluate((canvas: HTMLCanvasElement) => {
@@ -68,6 +83,107 @@ test('time picker sends range through bridge and updates model context (refresh.
     `Time range of the data: ${new Date(result.data.range.from).toISOString()} to ${new Date(result.data.range.to).toISOString()}.\n` +
     'State: ready.',
   }] });
+});
+
+test('chart picker is at the start of the Renderer toolbar, on the row of Refresh (renderer.81)', async ({ page }, info) => {
+  await page.goto('/');
+  const app = appFrame(page);
+  await rendered(app);
+  const picker = app.getByRole('button', { name: 'Chart: Time series' });
+  const refresh = app.getByRole('button', { name: 'Refresh', exact: true });
+  const timePicker = app.getByTestId('data-testid TimePicker Open Button');
+  const sameRow = async () => {
+    const [p, r, t] = [(await picker.boundingBox())!, (await refresh.boundingBox())!, (await timePicker.boundingBox())!];
+    expect(Math.abs((p.y + p.height / 2) - (r.y + r.height / 2))).toBeLessThan(2);
+    expect(p.x + p.width).toBeLessThanOrEqual(t.x);
+    const frame = (await page.locator('#app').boundingBox())!;
+    expect(r.x + r.width).toBeLessThanOrEqual(frame.x + frame.width);
+  };
+  await sameRow();
+  await expect(app.locator('header').getByRole('button', { name: /^Chart:/ })).toHaveCount(0);
+  await info.attach('toolbar', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+
+  await picker.click();
+  await expectOptionsOnScreen(app);
+  // The Renderer's reset of its buttons doesn't reach the trigger: it has the type, color and corners of the
+  // xs options, which are App Buttons outside the Renderer.
+  const look = (el: Element) => {
+    const s = getComputedStyle(el);
+    return [s.fontFamily, s.fontSize, s.fontWeight, s.lineHeight, s.letterSpacing, s.color, s.borderRadius];
+  };
+  expect(await picker.evaluate(look)).toEqual(await app.getByRole('option', { name: 'Bar chart' }).evaluate(look));
+  await app.getByRole('option', { name: 'Bar chart' }).click();
+  await expect(app.getByRole('button', { name: 'Chart: Bar chart' })).toBeVisible();
+  await rendered(app);
+
+  // The narrow width of the chat panel.
+  await page.getByRole('button', { name: 'Resize', exact: true }).click();
+  await expect(page.locator('#app')).toHaveCSS('width', '520px');
+  await expect(app.getByRole('button', { name: 'Chart: Bar chart' })).toBeVisible();
+  const [p, r] = [(await app.getByRole('button', { name: 'Chart: Bar chart' }).boundingBox())!, (await refresh.boundingBox())!];
+  expect(Math.abs((p.y + p.height / 2) - (r.y + r.height / 2))).toBeLessThan(2);
+  const frame = (await page.locator('#app').boundingBox())!;
+  expect(r.x + r.width).toBeLessThanOrEqual(frame.x + frame.width);
+  await app.getByRole('button', { name: 'Chart: Bar chart' }).click();
+  await expectOptionsOnScreen(app);
+  await info.attach('toolbar-narrow', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+});
+
+test('chart picker menu, on the body, takes the color mode of the shell, not of the root', async ({ page }, info) => {
+  await page.goto('/');
+  const app = appFrame(page);
+  await rendered(app);
+  await page.getByRole('button', { name: 'Toggle theme' }).click();
+  const shell = app.locator('article[data-color-mode]');
+  await expect(shell).toHaveAttribute('data-color-mode', 'dark');
+  // The App themes the root too; a page that embeds the shell from the package may not.
+  await app.locator('html').evaluate((el) => el.removeAttribute('data-color-mode'));
+
+  await app.getByRole('button', { name: 'Chart: Time series' }).click();
+  const list = app.getByRole('listbox', { name: 'Chart' });
+  await expect(list).toBeVisible();
+  // The menu draws with the shell's tokens, not the light ones of the root.
+  const look = (el: Element) => {
+    const s = getComputedStyle(el);
+    return [s.getPropertyValue('--mcp-background'), s.getPropertyValue('--mcp-foreground')];
+  };
+  const dark = await shell.evaluate(look);
+  expect(dark).not.toEqual(await app.locator('html').evaluate(look));
+  expect(await list.evaluate(look)).toEqual(dark);
+  await info.attach('menu-dark', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+});
+
+test('chart picker works from the keyboard, in the tab order of the toolbar', async ({ page }) => {
+  await page.goto('/');
+  const app = appFrame(page);
+  await rendered(app);
+  const picker = app.getByRole('button', { name: 'Chart: Time series' });
+  await picker.focus();
+  await page.keyboard.press('Enter');
+  await expect(app.getByRole('option', { name: 'Time series' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  const next = app.getByRole('option').nth(1);
+  await expect(next).toBeFocused();
+  const name = (await next.textContent())!;
+  await page.keyboard.press('Enter');
+  const picked = app.getByRole('button', { name: `Chart: ${name}` });
+  await expect(picked).toBeFocused();
+  await expect(app.getByRole('listbox')).toHaveCount(0);
+  await rendered(app);
+
+  // Escape closes with no pick; Tab from the menu goes on to the control after the picker, as from the trigger.
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(app.getByRole('listbox')).toHaveCount(0);
+  await expect(picked).toBeFocused();
+  await page.keyboard.press('Tab');
+  const afterPicker = await app.locator(':focus').evaluate((el) => el.outerHTML);
+  expect(afterPicker).not.toContain('Chart:');
+  await picked.focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(app.getByRole('listbox')).toHaveCount(0);
+  expect(await app.locator(':focus').evaluate((el) => el.outerHTML)).toBe(afterPicker);
 });
 
 test('failed refresh preserves chart and successful retry clears error (refresh.5, refresh.11)', async ({ page }) => {
