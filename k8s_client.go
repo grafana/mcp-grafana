@@ -109,11 +109,14 @@ func (c *KubernetesClient) Discover(ctx context.Context) (*ResourceRegistry, err
 }
 
 // validatePathSegment checks that a user-supplied path segment (namespace or
-// resource name) does not contain path separators, which could lead to path
-// traversal.
+// resource name) does not contain path separators and is not a dot segment,
+// either of which could lead to path traversal.
 func validatePathSegment(kind, value string) error {
 	if strings.Contains(value, "/") || strings.Contains(value, "\\") {
 		return fmt.Errorf("%s %q must not contain path separators", kind, value)
+	}
+	if value == "." || value == ".." {
+		return fmt.Errorf("%s %q is not a valid path segment", kind, value)
 	}
 	return nil
 }
@@ -128,7 +131,7 @@ func (c *KubernetesClient) Get(ctx context.Context, desc ResourceDescriptor, nam
 		return nil, err
 	}
 
-	path := desc.BasePath(namespace) + "/" + name
+	path := desc.BasePath(namespace) + "/" + url.PathEscape(name)
 
 	body, err := c.doRequest(ctx, http.MethodGet, path, nil)
 	if err != nil {
@@ -219,7 +222,7 @@ func (c *KubernetesClient) Update(ctx context.Context, desc ResourceDescriptor, 
 		return nil, fmt.Errorf("encode object: %w", err)
 	}
 
-	path := desc.BasePath(namespace) + "/" + name
+	path := desc.BasePath(namespace) + "/" + url.PathEscape(name)
 	body, err := c.doRequest(ctx, http.MethodPut, path, bytes.NewReader(payload))
 	if err != nil {
 		return nil, err

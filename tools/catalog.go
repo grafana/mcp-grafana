@@ -172,9 +172,9 @@ var catalog = []category{
 			withFallbacks(write(GenerateDeeplink), read(GenerateDeeplinkReadOnly)),
 		},
 	},
-	{name: "tempo", description: "Tempo: Search traces with TraceQL, compute trace-derived metrics, fetch and diff traces, and explore trace attributes.", tools: []toolSpec{
+	{name: "tempo", description: "Tempo: Search traces with TraceQL, compute trace-derived metrics, group exceptions from error spans, fetch and diff traces, and explore trace attributes.", tools: []toolSpec{
 		query(SearchTempoTracesTool), query(QueryTempoMetricsTool), asAppSource(query(GetTempoTraceTool)), query(DiffTempoTracesTool),
-		query(ListTempoAttributeNamesTool), query(ListTempoAttributeValuesTool), query(GetTempoTraceQLDocsTool),
+		query(QueryTempoExceptionsTool), query(ListTempoAttributeNamesTool), query(ListTempoAttributeValuesTool), query(GetTempoTraceQLDocsTool),
 	}},
 	{
 		name:               "annotations",
