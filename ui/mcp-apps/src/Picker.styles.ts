@@ -11,6 +11,22 @@ export const getPickerStyles = () => {
   return {
     picker: css({ position: 'relative' }),
 
+    /**
+     * The xs secondary Button, kept in the Renderer toolbar. The Renderer resets the type, color and corners of the
+     * buttons in it with `.root:where(.root) button` (0,1,1), which beats a Button class (0,1,0); `&&` is (0,2,0).
+     */
+    trigger: css({
+      '&&': {
+        borderRadius: borderRadius.md,
+        color: colors.surface.foreground,
+        fontFamily: typography.fontFamily.ui,
+        fontSize: typography.fontSize.ui.xs,
+        fontWeight: typography.fontWeight.medium,
+        lineHeight: 1.2,
+        letterSpacing: 'normal',
+      },
+    }),
+
     /** On the body, placed by the Picker from its trigger, so it takes the shell's type and color itself. */
     menu: css({
       position: 'fixed',

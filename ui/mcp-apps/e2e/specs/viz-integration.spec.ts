@@ -105,6 +105,13 @@ test('chart picker is at the start of the Renderer toolbar, on the row of Refres
 
   await picker.click();
   await expectOptionsOnScreen(app);
+  // The Renderer's reset of its buttons doesn't reach the trigger: it has the type, color and corners of the
+  // xs options, which are App Buttons outside the Renderer.
+  const look = (el: Element) => {
+    const s = getComputedStyle(el);
+    return [s.fontFamily, s.fontSize, s.fontWeight, s.lineHeight, s.letterSpacing, s.color, s.borderRadius];
+  };
+  expect(await picker.evaluate(look)).toEqual(await app.getByRole('option', { name: 'Bar chart' }).evaluate(look));
   await app.getByRole('option', { name: 'Bar chart' }).click();
   await expect(app.getByRole('button', { name: 'Chart: Bar chart' })).toBeVisible();
   await rendered(app);

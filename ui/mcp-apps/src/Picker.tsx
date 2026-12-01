@@ -126,6 +126,7 @@ export function Picker<T extends string>({
       <Button
         variant="secondary"
         size="xs"
+        className={styles.trigger}
         aria-label={triggerLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
