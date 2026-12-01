@@ -314,6 +314,30 @@ func TestQueryTempoExceptions_Defaults(t *testing.T) {
 	assert.Contains(t, text, "[Open Exceptions tab](", "the whole-query link still applies")
 }
 
+func TestQueryTempoExceptions_ParseErrorHint(t *testing.T) {
+	ts, cleanup := tempoTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "parse error at line 1, col 22: syntax error: unexpected IDENTIFIER", http.StatusBadRequest)
+	})
+	defer cleanup()
+
+	result, err := tempoTestContext(t, ts.URL)(makeTempoRequest("query_tempo_exceptions", map[string]any{
+		"datasourceUid": "test-tempo",
+		"query":         `{ resource.service.name = checkout }`,
+	}))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	text := result.Content[0].(*mcp.TextContent).Text
+	assert.Contains(t, text, "parse error at line 1")
+	assert.Contains(t, text, "one TraceQL spanset")
+	assert.NotContains(t, text, "quantile_over_time", "the metrics example does not apply to a span search")
+	assert.NotContains(t, text, "get_tempo_traceql_docs", "the metrics docs pointer does not apply to a span search")
+}
+
+func TestAnnotateTempoExceptionsParseError_PassesThroughOtherErrors(t *testing.T) {
+	msg := "tempo API returned 500: boom"
+	assert.Equal(t, msg, annotateTempoExceptionsParseError(msg))
+}
+
 func TestQueryTempoExceptions_Errors(t *testing.T) {
 	ts, cleanup := tempoTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "boom", http.StatusInternalServerError)

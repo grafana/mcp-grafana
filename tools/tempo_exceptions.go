@@ -133,6 +133,17 @@ func buildTempoExceptionsQuery(filter string) (string, error) {
 	return "{ (" + inner + ") && status = error } | " + tempoExceptionsProjection, nil
 }
 
+// annotateTempoExceptionsParseError adds a spanset hint to a Tempo parse error.
+// annotateTraceQLParseError describes TraceQL metrics queries, which is the
+// wrong language for this span search, so it is not used here.
+func annotateTempoExceptionsParseError(msg string) string {
+	if !strings.Contains(msg, "parse error") {
+		return msg
+	}
+	return msg + "\n\nquery must be one TraceQL spanset such as '{ resource.service.name = \"checkout\" }'." +
+		" Quote string values and omit pipelines; status = error is added for you."
+}
+
 // tempoSpansetIsBlank reports whether filter selects every span: it is empty,
 // or it is one spanset with nothing inside the braces, such as "{}" or "{ }".
 // Query building and link building share it so they treat such a filter alike.
@@ -205,7 +216,7 @@ func queryTempoExceptions(ctx context.Context, args QueryTempoExceptionsParams) 
 	params.Set("end", strconv.FormatInt(to.Unix(), 10))
 	body, err := backend.doGet(ctx, "/api/search", params)
 	if err != nil {
-		return mcpgrafana.NewToolResultError(annotateTraceQLParseError(err.Error())), nil
+		return mcpgrafana.NewToolResultError(annotateTempoExceptionsParseError(err.Error())), nil
 	}
 	var resp tempoSpanSearchResponse
 	if err := json.Unmarshal([]byte(body), &resp); err != nil {
