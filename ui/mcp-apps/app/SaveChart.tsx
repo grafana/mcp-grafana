@@ -211,7 +211,7 @@ export function SaveChart({
   const [title, setTitle] = useState(defaultTitle);
   const [folderUid, setFolderUid] = useState<string>();
   const [dashboardUid, setDashboardUid] = useState<string>();
-  const saving = !!save && 'saving' in save;
+  const saving = !!save?.saving;
 
   // Placed before paint, below the control, and again when the frame changes size.
   useLayoutEffect(() => {
@@ -322,7 +322,7 @@ export function SaveChart({
                 search={search}
               />
             )}
-            {save && 'error' in save && (
+            {save?.error && (
               <p className={styles.error} role="alert">
                 {save.error}
               </p>

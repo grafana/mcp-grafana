@@ -14,11 +14,11 @@ import { vizMessageText } from './vizMessage';
 import { vizFailureContext, vizModelContext } from './vizModelContext';
 import { runVizRefresh, toolError, withType } from './vizRefresh';
 import {
-  parseSaveResult,
   parseSearchHits,
+  runVizSave,
   saveChartArgs,
-  type SaveResult,
   type SaveSearchHit,
+  type SaveState,
   type SaveTarget,
 } from './vizSave';
 import {
@@ -71,8 +71,8 @@ export type AppHostSnapshot = {
   messages: boolean;
   /** The last Ask in chat: not answered yet, or failed, with the text to copy if any (state.25 to state.27). */
   vizMessage?: { sending: true } | { error: string; text?: string };
-  /** The last save: not answered yet, saved, or failed with the message to show (save.49 to save.53). */
-  vizSave?: { saving: true } | { saved: SaveResult } | { error: string };
+  /** The saves of the chart on screen (save.49 to save.56). */
+  vizSave?: SaveState;
   /**
    * Bumped on each tool input, result and cancellation from the host, never on
    * refresh. Keys the view, so state the user set up for one response does not
@@ -103,8 +103,9 @@ export type AppHostState = {
   /** Closes the error and the text box of a failed Ask in chat (state.27). */
   closeVizMessage: () => void;
   /**
-   * Saves the chart on screen to a dashboard with save_chart (save.48). The outcome goes to vizSave. Gives true when
-   * the chart is saved. A save while one waits for the Host, or after a new tool call, gives false.
+   * Saves the chart on screen to a dashboard with save_chart (save.48), and once more with no options after
+   * invalid-options (save.51). The outcome goes to vizSave. Gives true when the chart is saved. A save while one waits
+   * for the Host, a wait that ends with no answer, or a save after a new tool call gives false.
    */
   saveViz: (target: SaveTarget) => Promise<boolean>;
   /** Searches the dashboards or the folders for the form of a save (save.47). Rejects with the text to show. */
@@ -126,8 +127,6 @@ const WAITING = 'Waiting for query results…';
 const MESSAGE_FAILED = 'The chat did not take the message. Copy the text into the chat.';
 const MESSAGE_TOO_LONG = 'This point has too much text to send to the chat.';
 const UNAVAILABLE = 'Interactive view unavailable; data remains available in the tool output.';
-const SAVE_FAILED = 'The App could not save the chart. Ask in the chat to save it.';
-const SAVE_UNREADABLE = 'The App cannot read the result of the save. Check the dashboard before you save again.';
 /** The most dashboards that a search of the form gives. */
 const SEARCH_LIMIT = 20;
 const SEARCH_UNAVAILABLE = 'Search is not available on this server.';
@@ -452,29 +451,31 @@ export function createAppHostState(app: App): AppHostState {
 
   const saveViz = async (target: SaveTarget) => {
     const { vizArgs, viz, vizChart, vizSave, generation } = snapshot;
-    if (!vizArgs || !viz || (vizSave && 'saving' in vizSave)) return false;
+    if (!vizArgs || !viz || vizSave?.saving) return false;
     // An answer after a new tool call is about a chart that is gone.
-    const done = (outcome: NonNullable<AppHostSnapshot['vizSave']>) => {
-      if (snapshot.generation !== generation) return false;
-      set({ vizSave: outcome });
-      // An older Ask in chat error would hide the saved panel.
-      if ('saved' in outcome) closeVizMessage();
-      return 'saved' in outcome;
-    };
+    const stale = () => snapshot.generation !== generation;
     set({ vizSave: { saving: true } });
-    try {
-      const result = await app.callServerTool({
-        name: 'save_chart',
-        arguments: withOrg(saveChartArgs(vizArgs, shownChart(viz, vizChart), target)),
-      });
-      // save.52: the message of the tool error.
-      if (result.isError) return done({ error: toolError(result).message });
-      const saved = parseSaveResult(extractToolPayload(result).payload);
-      return done(saved ? { saved } : { error: SAVE_UNREADABLE });
-    } catch {
-      // save.53: a JSON-RPC error. The Host refused the call, or the server has no save_chart.
-      return done({ error: SAVE_FAILED });
-    }
+    const outcome = await runVizSave(
+      (args) => app.callServerTool({ name: 'save_chart', arguments: withOrg(args) }),
+      saveChartArgs(vizArgs, shownChart(viz, vizChart), target),
+      {
+        timeoutMs: constants.saveTimeoutMs.value,
+        stale,
+        // save.56: a late result is a saved panel, also while a newer save waits.
+        late: (saved, defaults) => {
+          if (stale()) return;
+          set({ vizSave: { saving: !!snapshot.vizSave?.saving, saved, defaults } });
+          closeVizMessage();
+        },
+      },
+    );
+    if (stale()) return false;
+    // A failed save keeps a late saved panel that came while it waited: the start of this save cleared the older one.
+    const { saved, defaults } = outcome.saved ? outcome : (snapshot.vizSave ?? {});
+    set({ vizSave: { saving: false, ...outcome, saved, defaults } });
+    // An older Ask in chat error would hide the saved panel.
+    if (outcome.saved) closeVizMessage();
+    return !!outcome.saved;
   };
 
   const searchVizSave = async (kind: 'dashboard' | 'folder', query: string) => {
@@ -495,7 +496,7 @@ export function createAppHostState(app: App): AppHostState {
   };
 
   const closeVizSave = () => {
-    if (snapshot.vizSave && !('saving' in snapshot.vizSave)) set({ vizSave: undefined });
+    if (snapshot.vizSave && !snapshot.vizSave.saving) set({ vizSave: undefined });
   };
 
   const askAboutRange = (fromMs: number, toMs: number) => {

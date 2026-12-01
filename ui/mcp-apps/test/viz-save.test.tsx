@@ -185,11 +185,12 @@ describe('Save control (save.58, fixtures.37)', () => {
   });
 });
 
-// fixtures.33. The set save-invalid-options needs the retry of save.51, which comes in its own change.
+// fixtures.33
 describe.each([
   'save-conflict',
   'save-forbidden',
   'save-forbidden-read',
+  'save-invalid-options',
   'save-not-found',
   'save-not-found-folder',
   'save-result',
@@ -197,11 +198,21 @@ describe.each([
   'save-result-new-folder',
 ])('save of the set %s (fixtures.33)', (set) => {
   const saveArgs = readVizFixture(set, 'save-args.json');
-  const saveResult = readVizFixture(set, 'save-result.json');
   const { chart, ...target } = saveArgs;
+  let retryArgs: unknown;
+  try {
+    retryArgs = readVizFixture(set, 'save-retry-args.json');
+  } catch {
+    // With no save-retry-args.json, the App makes no second call.
+  }
+  // The second call of a retry saves the chart (save.51).
+  const saveResult = retryArgs
+    ? readVizFixture('save-result', 'save-result.json')
+    : readVizFixture(set, 'save-result.json');
 
-  it('calls save_chart with save-args.json once, and shows the answer (save.48, save.50, save.52)', async () => {
-    const save = vi.fn(async () => saveResult);
+  it('calls save_chart with save-args.json, and with save-retry-args.json, and shows the answer', async () => {
+    const save = vi.fn(async (_args: Record<string, unknown>) => saveResult);
+    if (retryArgs) save.mockImplementationOnce(async () => readVizFixture(set, 'save-result.json'));
     let args = chart;
     try {
       args = readVizFixture(set, 'args.json');
@@ -213,8 +224,8 @@ describe.each([
     await pickTarget(target);
     fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
-    expect(save).toHaveBeenCalledWith(saveArgs);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(retryArgs ? 2 : 1));
+    expect(save.mock.calls.map(([args]) => args)).toEqual(retryArgs ? [saveArgs, retryArgs] : [saveArgs]);
     if (saveResult.isError) {
       const message = saveResult.content[0].text.replace(/^[a-z][a-z-]*: /, '');
       expect(await within(form()).findByRole('alert')).toHaveProperty('textContent', message);
@@ -227,10 +238,103 @@ describe.each([
     const link = screen.queryByRole('link', { name: 'Open dashboard' });
     expect(link?.getAttribute('href') ?? undefined).toBe(dashboard.url);
     for (const path of dropped) expect(screen.getByText(new RegExp(path.replaceAll('.', '\\.')))).toBeTruthy();
+    expect(!!screen.queryByText(/The panel has the default options\./)).toBe(!!retryArgs);
     if (link) {
       fireEvent.click(link);
       expect(app.openLink).toHaveBeenCalledWith({ url: dashboard.url });
     }
+  });
+});
+
+describe('save retry (save.51)', () => {
+  const invalid = readVizFixture('save-invalid-options', 'save-result.json');
+
+  it('shows the tool error of the second call, and makes no third call', async () => {
+    const save = vi.fn(async (_args: Record<string, unknown>) => invalid);
+    await view(tools({ save }), withSave(true), readVizFixture('save-invalid-options', 'save-args.json').chart);
+    fireEvent.click(saveButton()!);
+    fireEvent.change(within(form()).getByRole('textbox', { name: 'Title' }), { target: { value: 'Mine' } });
+    fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
+
+    expect(await within(form()).findByRole('alert')).toHaveProperty(
+      'textContent',
+      invalid.content[0].text.replace(/^invalid-options: /, ''),
+    );
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls[1][0]).toEqual({
+      title: 'Mine',
+      chart: expect.not.objectContaining({ options: expect.anything() }),
+    });
+  });
+});
+
+describe('save wait (save.56)', () => {
+  /** Starts a save to a new dashboard whose answer comes only with the resolve of the call. */
+  async function waitingSave() {
+    const answers: Array<(result: object) => void> = [];
+    const refusals: Array<(cause: Error) => void> = [];
+    const save = vi.fn(
+      () =>
+        new Promise((resolve, reject) => {
+          answers.push(resolve);
+          refusals.push(reject);
+        }),
+    );
+    await view(tools({ save }), withSave(true));
+    fireEvent.click(saveButton()!);
+    fireEvent.change(within(form()).getByRole('textbox', { name: 'Title' }), { target: { value: 'Mine' } });
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    } finally {
+      vi.useRealTimers();
+    }
+    return { save, answers, refusals };
+  }
+  const noAnswer = /The App got no answer to the save/;
+
+  it('stops the wait after saveTimeoutMs, tells the user, and lets the user save again', async () => {
+    const { save } = await waitingSave();
+    expect(within(form()).getByRole('alert').textContent).toMatch(noAnswer);
+    expect(within(form()).getByRole('alert').textContent).toMatch(/another save can add a second panel/);
+    fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows a late result as a saved panel while a newer save waits, and after that save fails', async () => {
+    const { answers } = await waitingSave();
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
+      await act(async () => answers[0](readVizFixture('save-result-new', 'save-result.json')));
+      expect(screen.getByText(/Saved to HTTP requests\./)).toBeTruthy();
+      // The newer save still waits.
+      expect(within(form()).getByRole('button', { name: 'Saving…' })).toBeTruthy();
+
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(within(form()).getByRole('alert').textContent).toMatch(noAnswer);
+    expect(screen.getByText(/Saved to HTTP requests\./)).toBeTruthy();
+  });
+
+  it('does nothing for a late tool error or a late JSON-RPC error', async () => {
+    const { answers, refusals } = await waitingSave();
+    await act(async () => answers[0]({ isError: true, content: [{ type: 'text', text: 'save-conflict: Changed.' }] }));
+    expect(within(form()).getByRole('alert').textContent).toMatch(noAnswer);
+
+    // A second save also waits past saveTimeoutMs, and then the Host refuses it.
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    } finally {
+      vi.useRealTimers();
+    }
+    await act(async () => refusals[1](new Error('Method not found')));
+    expect(within(form()).getByRole('alert').textContent).toMatch(noAnswer);
   });
 });
 
