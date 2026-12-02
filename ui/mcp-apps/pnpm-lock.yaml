@@ -169,6 +169,9 @@ importers:
       '@emotion/css':
         specifier: 11.13.5
         version: 11.13.5
+      '@emotion/react':
+        specifier: 11.14.0
+        version: 11.14.0(@types/react@19.3.3)(react@19.3.1)
       '@fontsource/inter':
         specifier: ^5.3.0
         version: 5.3.0
