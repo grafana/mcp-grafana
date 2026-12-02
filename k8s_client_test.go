@@ -636,3 +636,82 @@ func TestKubernetesClient_ErrorMessage(t *testing.T) {
 		t.Error("expected non-empty error message")
 	}
 }
+
+func TestKubernetesClient_PathSegmentsAreSingleSegments(t *testing.T) {
+	type recorded struct{ method, escapedPath, rawQuery string }
+	var got []recorded
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, recorded{r.Method, r.URL.EscapedPath(), r.URL.RawQuery})
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	c := &KubernetesClient{BaseURL: srv.URL, HTTPClient: srv.Client()}
+	ctx := context.Background()
+	base := "/apis/dashboard.grafana.app/v2beta1/namespaces/"
+	obj := map[string]interface{}{"metadata": map[string]interface{}{"name": "x"}}
+
+	t.Run("escaped names reach the server as one segment", func(t *testing.T) {
+		cases := []struct{ name, want string }{
+			{"x?limit=1", "x%3Flimit=1"},
+			{"a#b", "a%23b"},
+			{"a b", "a%20b"},
+			{"a%2Fb", "a%252Fb"},
+		}
+		for _, tc := range cases {
+			got = nil
+			if _, err := c.Get(ctx, testDashboardDesc, "default", tc.name); err != nil {
+				t.Fatalf("Get(%q): %v", tc.name, err)
+			}
+			if _, err := c.Update(ctx, testDashboardDesc, "default", tc.name, obj); err != nil {
+				t.Fatalf("Update(%q): %v", tc.name, err)
+			}
+			if len(got) != 2 {
+				t.Fatalf("name %q: got %d requests", tc.name, len(got))
+			}
+			for _, g := range got {
+				want := base + "default/dashboards/" + tc.want
+				if g.escapedPath != want || g.rawQuery != "" {
+					t.Errorf("%s name %q: path=%q query=%q, want path=%q and no query", g.method, tc.name, g.escapedPath, g.rawQuery, want)
+				}
+			}
+		}
+	})
+
+	t.Run("namespace is escaped", func(t *testing.T) {
+		got = nil
+		if _, err := c.Get(ctx, testDashboardDesc, "ns?x=1", "n"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.List(ctx, testDashboardDesc, "ns#frag", nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Create(ctx, testDashboardDesc, "ns?x=1", obj); err != nil {
+			t.Fatal(err)
+		}
+		wants := []string{base + "ns%3Fx=1/dashboards/n", base + "ns%23frag/dashboards", base + "ns%3Fx=1/dashboards"}
+		for i, g := range got {
+			if g.escapedPath != wants[i] || g.rawQuery != "" {
+				t.Errorf("%s: path=%q query=%q, want path=%q and no query", g.method, g.escapedPath, g.rawQuery, wants[i])
+			}
+		}
+	})
+
+	t.Run("dot segments and empty values are rejected", func(t *testing.T) {
+		got = nil
+		for _, v := range []string{"", ".", ".."} {
+			if _, err := c.Get(ctx, testDashboardDesc, "default", v); err == nil {
+				t.Errorf("Get name %q: expected error", v)
+			}
+			if _, err := c.Update(ctx, testDashboardDesc, "default", v, obj); err == nil {
+				t.Errorf("Update name %q: expected error", v)
+			}
+			if _, err := c.Get(ctx, testDashboardDesc, v, "n"); err == nil {
+				t.Errorf("Get namespace %q: expected error", v)
+			}
+		}
+		if len(got) != 0 {
+			t.Errorf("expected no requests, got %v", got)
+		}
+	})
+}

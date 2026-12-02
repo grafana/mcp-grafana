@@ -109,9 +109,13 @@ func (c *KubernetesClient) Discover(ctx context.Context) (*ResourceRegistry, err
 }
 
 // validatePathSegment checks that a user-supplied path segment (namespace or
-// resource name) does not contain path separators, which could lead to path
-// traversal.
+// resource name) is non-empty, is not a dot segment and does not contain path
+// separators, which could lead to path traversal. Callers must also wrap the
+// value with url.PathEscape when building a path.
 func validatePathSegment(kind, value string) error {
+	if value == "" || value == "." || value == ".." {
+		return fmt.Errorf("%s %q must be a non-empty name and not a dot segment", kind, value)
+	}
 	if strings.Contains(value, "/") || strings.Contains(value, "\\") {
 		return fmt.Errorf("%s %q must not contain path separators", kind, value)
 	}
@@ -128,7 +132,7 @@ func (c *KubernetesClient) Get(ctx context.Context, desc ResourceDescriptor, nam
 		return nil, err
 	}
 
-	path := desc.BasePath(namespace) + "/" + name
+	path := desc.BasePath(url.PathEscape(namespace)) + "/" + url.PathEscape(name)
 
 	body, err := c.doRequest(ctx, http.MethodGet, path, nil)
 	if err != nil {
@@ -148,7 +152,7 @@ func (c *KubernetesClient) List(ctx context.Context, desc ResourceDescriptor, na
 		return nil, err
 	}
 
-	path := desc.BasePath(namespace)
+	path := desc.BasePath(url.PathEscape(namespace))
 
 	// Build query string from options using url.Values for proper encoding.
 	if opts != nil {
@@ -191,7 +195,7 @@ func (c *KubernetesClient) Create(ctx context.Context, desc ResourceDescriptor, 
 		return nil, fmt.Errorf("encode object: %w", err)
 	}
 
-	body, err := c.doRequest(ctx, http.MethodPost, desc.BasePath(namespace), bytes.NewReader(payload))
+	body, err := c.doRequest(ctx, http.MethodPost, desc.BasePath(url.PathEscape(namespace)), bytes.NewReader(payload))
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +223,7 @@ func (c *KubernetesClient) Update(ctx context.Context, desc ResourceDescriptor, 
 		return nil, fmt.Errorf("encode object: %w", err)
 	}
 
-	path := desc.BasePath(namespace) + "/" + name
+	path := desc.BasePath(url.PathEscape(namespace)) + "/" + url.PathEscape(name)
 	body, err := c.doRequest(ctx, http.MethodPut, path, bytes.NewReader(payload))
 	if err != nil {
 		return nil, err
