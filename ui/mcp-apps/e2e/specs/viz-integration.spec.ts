@@ -153,6 +153,28 @@ test('chart picker menu, on the body, takes the color mode of the shell, not of 
   await info.attach('menu-dark', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
 });
 
+test('save form, on the body, takes the color mode of the shell, not of the root', async ({ page }, info) => {
+  await page.goto('/?save=available');
+  const app = appFrame(page);
+  await rendered(app);
+  await page.getByRole('button', { name: 'Toggle theme' }).click();
+  const shell = app.locator('article[data-color-mode]');
+  await expect(shell).toHaveAttribute('data-color-mode', 'dark');
+  await app.locator('html').evaluate((el) => el.removeAttribute('data-color-mode'));
+
+  await app.getByRole('button', { name: 'Save', exact: true }).click();
+  const form = app.getByRole('dialog', { name: 'Save to a dashboard' });
+  await expect(form).toBeVisible();
+  const look = (el: Element) => {
+    const s = getComputedStyle(el);
+    return [s.getPropertyValue('--mcp-background'), s.getPropertyValue('--mcp-foreground')];
+  };
+  const dark = await shell.evaluate(look);
+  expect(dark).not.toEqual(await app.locator('html').evaluate(look));
+  expect(await form.evaluate(look)).toEqual(dark);
+  await info.attach('save-form-dark', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+});
+
 test('chart picker works from the keyboard, in the tab order of the toolbar', async ({ page }) => {
   await page.goto('/');
   const app = appFrame(page);
@@ -311,6 +333,25 @@ test('Save in the Renderer toolbar saves the chart to a dashboard and links to i
   await expect.poll(() => events(page, 'open-link')).toEqual([
     { url: 'http://localhost:3000/d/save-target?from=now-15m&to=now' },
   ]);
+});
+
+test('Enter in a search of the save form does not save', async ({ page }) => {
+  await page.goto('/?save=available');
+  const app = appFrame(page);
+  await rendered(app);
+  await app.getByRole('button', { name: 'Save', exact: true }).click();
+  const form = app.getByRole('dialog', { name: 'Save to a dashboard' });
+  await form.getByRole('textbox', { name: 'Title' }).fill('Mine');
+  await form.getByRole('searchbox', { name: 'Search folders' }).press('Enter');
+  await form.getByRole('radio', { name: 'Existing dashboard' }).check();
+  await form.getByRole('option', { name: /HTTP overview/ }).click();
+  const search = form.getByRole('searchbox', { name: 'Search dashboards' });
+  await search.fill('http');
+  await search.press('Enter');
+  // The search answers, and the form stays open with no save.
+  await expect(form.getByRole('option', { name: /HTTP overview/ })).toBeVisible();
+  await expect(form).toBeVisible();
+  expect((await events(page, 'tool-call')).filter((call) => call.name === 'save_chart')).toEqual([]);
 });
 
 test('no Save control for a result with no save (save.58)', async ({ page }) => {
