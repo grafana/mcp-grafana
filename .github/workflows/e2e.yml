@@ -71,7 +71,8 @@ jobs:
           MCP_TRANSPORT: ${{ matrix.transport }}
         run: |
           cd tests
-          uv run pytest
+          # Keep node IDs relative to the repository for CODEOWNERS attribution.
+          uv run pytest --rootdir=.. -v -ra .
 
       - if: failure() && matrix.transport != 'stdio'
         name: Print MCP logs
