@@ -919,3 +919,38 @@ func TestGenerateDeeplink_ExploreFormatByGrafanaVersion(t *testing.T) {
 		assert.Equal(t, map[string]any{"refId": "A", "expr": "up"}, queries[0])
 	})
 }
+
+func TestGenerateDeeplink_EscapesDashboardUID(t *testing.T) {
+	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: "http://localhost:3000"})
+
+	t.Run("dashboard", func(t *testing.T) {
+		got, err := generateDeeplink(ctx, GenerateDeeplinkParams{
+			ResourceType: "dashboard",
+			DashboardUID: stringPtr("a/b?c#d"),
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "http://localhost:3000/d/a%2Fb%3Fc%23d", got)
+	})
+
+	t.Run("panel", func(t *testing.T) {
+		panelID := 2
+		got, err := generateDeeplink(ctx, GenerateDeeplinkParams{
+			ResourceType: "panel",
+			DashboardUID: stringPtr("a?b"),
+			PanelID:      &panelID,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, "http://localhost:3000/d/a%3Fb?viewPanel=2", got)
+	})
+
+	t.Run("dot segments rejected", func(t *testing.T) {
+		for _, uid := range []string{".", ".."} {
+			_, err := generateDeeplink(ctx, GenerateDeeplinkParams{
+				ResourceType: "dashboard",
+				DashboardUID: stringPtr(uid),
+			})
+			require.Error(t, err, uid)
+			assert.Contains(t, err.Error(), "invalid dashboardUid")
+		}
+	})
+}

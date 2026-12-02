@@ -346,7 +346,12 @@ func buildDashboardTargetURL(baseURL string, dashboardUID *string, preview *Deep
 	case !hasUID && preview == nil:
 		return "", fmt.Errorf("either dashboardUid or provisioningPreview must be set")
 	case hasUID:
-		return fmt.Sprintf("%s/d/%s", baseURL, *dashboardUID), nil
+		// PathEscape keeps "/", "?" and "#" inside the UID's path segment but
+		// leaves "." and ".." alone, which would address another page.
+		if *dashboardUID == "." || *dashboardUID == ".." {
+			return "", fmt.Errorf("invalid dashboardUid %q", *dashboardUID)
+		}
+		return fmt.Sprintf("%s/d/%s", baseURL, url.PathEscape(*dashboardUID)), nil
 	}
 
 	// url.PathEscape doesn't touch `..` (dots are valid path chars), so the
