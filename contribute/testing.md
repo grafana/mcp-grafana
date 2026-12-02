@@ -5,9 +5,9 @@
 From `ui/mcp-apps`:
 
 ```bash
-npm ci --ignore-scripts
-npm run typecheck
-npm test
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm run typecheck
+pnpm test
 ```
 
 The test command runs Vitest once. Type checking and test setup download the pinned Renderer.
@@ -52,7 +52,7 @@ To run the App:
    If the Verify UI bundles check fails, the bundles do not match the source. That blocks
    approval until the author pushes rebuilt bundles. Do not review a local rebuild in their place.
 2. Open the App in a host:
-   - **Preview host.** From `ui/mcp-apps`, run `npm ci --ignore-scripts`, then `npm run dev`.
+   - **Preview host.** From `ui/mcp-apps`, run `pnpm install --frozen-lockfile --ignore-scripts`, then `pnpm run dev`.
      Go must be on the PATH, because the host builds the Go server. Open http://127.0.0.1:5194
      and select a scenario: chart, trace, panel, error, or a visualization fixture.
      The fixtures do not query Grafana. Use a checkout whose path has no directory that starts
@@ -125,7 +125,7 @@ and reports with service `mcp-grafana`, suite `grafana/mcp-grafana`, and package
 Run locally from `ui/mcp-apps`:
 
 ```bash
-npm test -- --config vitest.coverage.config.ts --coverage
+pnpm test --config vitest.coverage.config.ts --coverage
 ```
 
 Coverage includes app and src JavaScript/TypeScript, including untested files,

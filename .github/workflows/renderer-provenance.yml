@@ -35,11 +35,11 @@ jobs:
       - name: Set up mise
         uses: ./.github/actions/setup-mise
         with:
-          tools: node
+          tools: node pnpm
 
       - name: Install dependencies
         working-directory: ui/mcp-apps
-        run: npm ci --ignore-scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts
 
       # The trusted repository and signer are constants in scripts/renderer.mjs, not values from RENDERER, so a pin
       # that names another repository or workflow fails here.

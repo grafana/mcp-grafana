@@ -23,6 +23,7 @@ goreleaser = "2.20.2"
 cosign = "3.1.4"
 syft = "1.57.1"
 node = "26.13.1"
+pnpm = "12.15.0"
 uv = "0.13.8"
 "github:sd2k/mcp-tokens" = "0.2.5"
 
@@ -52,7 +53,7 @@ set -euo pipefail
 for dir in ui/*/; do
   if [ -f "$dir/package.json" ]; then
     echo "Building $dir..."
-    (cd "$dir" && npm ci --ignore-scripts && npm run build)
+    (cd "$dir" && pnpm install --frozen-lockfile --ignore-scripts && pnpm run build)
   fi
 done
 """

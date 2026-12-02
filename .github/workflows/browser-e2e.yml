@@ -53,7 +53,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-mise
         with:
-          tools: go node
+          tools: go node pnpm
       - name: Build apps and MCP server on the runner
         env:
           CGO_ENABLED: "0"
@@ -71,7 +71,7 @@ jobs:
             -e MCP_GRAFANA_BINARY=/work/dist/mcp-grafana \
             -v "$GITHUB_WORKSPACE:/work" -w /work/ui/mcp-apps \
             mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579 \
-            npm run test:e2e -- --reporter=list,html,json
+            pnpm run test:e2e --reporter=list,html,json
       - name: Report browser tests to Bench
         if: ${{ !cancelled() && hashFiles('ui/mcp-apps/test-results/bench-e2e.json') != '' }}
         run: |

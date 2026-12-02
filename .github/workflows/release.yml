@@ -49,7 +49,7 @@ jobs:
         with:
           # Do not use any caches when creating a release.
           cache: false
-          tools: go goreleaser cosign syft node
+          tools: go goreleaser cosign syft node pnpm
 
       - name: Run GoReleaser
         run: goreleaser release --clean --release-notes=/tmp/release-notes.md

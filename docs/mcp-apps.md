@@ -67,9 +67,9 @@ dependencies are available from public npm.
 
 ```sh
 cd ui/mcp-apps
-npm ci
-npm test
-npm run build
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm test
+pnpm run build
 ```
 
 Run `mise run build-ui` from the repository root to rebuild all embedded apps. Commit
@@ -86,7 +86,7 @@ One constraint is easy to miss when adding an app:
   `app/appHostState.ts`, created alongside the `App` and consumed with
   `useSyncExternalStore`.
 
-`npm run dev` starts the shared sandboxed development/test host. It serves the
+`pnpm run dev` starts the shared sandboxed development/test host. It serves the
 built app through the Go server and uses the same upstream basic-host sandbox
 and fixture scenarios as Playwright. See the [UI guide](../ui/mcp-apps/README.md)
 and [browser test guide](../ui/mcp-apps/e2e/README.md).

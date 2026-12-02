@@ -20,13 +20,13 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-mise
         with:
-          tools: node
+          tools: node pnpm
       - name: Install frontend dependencies
         working-directory: ui/mcp-apps
-        run: npm ci --ignore-scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Collect frontend coverage
         working-directory: ui/mcp-apps
-        run: npm test -- --config vitest.coverage.config.ts --coverage
+        run: pnpm test --config vitest.coverage.config.ts --coverage
       - name: Prepare Bench coverage summary
         run: |
           node scripts/bench/coverage-report.mjs ui/mcp-apps/coverage/coverage-summary.json ui/mcp-apps/coverage/bench-summary.json

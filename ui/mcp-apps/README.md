@@ -5,23 +5,23 @@ Reusable React shell, a visualization library, and the shared, self-contained Gr
 ## Build and check
 
 ```sh
-npm ci --ignore-scripts
-npm run typecheck
-npm test
-npm run build
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm run typecheck
+pnpm test
+pnpm run build
 ```
 
-`npm run build` creates the reusable library (`dist/index.js` and declarations) and the two resources embedded by Go: the shared `dist/app.html` and the viz Renderer script `dist/viz-renderer.js`, with `dist/viz-renderer.hash` for its URI. The App build reads the hash, so `build:apps` builds the Renderer first. Regenerate and commit all three after app source changes. `npm run build:apps` builds only the resources; `mise run build-ui` builds all UI packages.
+`pnpm run build` creates the reusable library (`dist/index.js` and declarations) and the two resources embedded by Go: the shared `dist/app.html` and the viz Renderer script `dist/viz-renderer.js`, with `dist/viz-renderer.hash` for its URI. The App build reads the hash, so `build:apps` builds the Renderer first. Regenerate and commit all three after app source changes. `pnpm run build:apps` builds only the resources; `mise run build-ui` builds all UI packages.
 
-Run `npm run dev` for the shared sandboxed host at http://127.0.0.1:5194.
+Run `pnpm run dev` for the shared sandboxed host at http://127.0.0.1:5194.
 The host builds the Go server automatically, embedding the current UI bundles.
-After UI source edits, run `npm run build:apps` and restart the host. The host offers chart, trace, panel, and error scenarios,
+After UI source edits, run `pnpm run build:apps` and restart the host. The host offers chart, trace, panel, and error scenarios,
 plus every visualization smoke fixture. Its fixtures do not query Grafana.
 
 Preview and Playwright use the same `harness/` entry, bridge handlers, fixtures,
-and pinned upstream basic-host sandbox/CSP server. `npm run dev:components`
+and pinned upstream basic-host sandbox/CSP server. `pnpm run dev:components`
 retains the standalone React component gallery on port 5186. Legacy `host.html`
-and `localhost.html` links redirect to the shared host (start `npm run dev` first).
+and `localhost.html` links redirect to the shared host (start `pnpm run dev` first).
 The old localhost preview's automatic `drive` actions are replaced by Playwright
 journeys; Prometheus fixture selection remains available through `?scenario=metrics&fixture=...`.
 
