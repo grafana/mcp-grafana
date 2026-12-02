@@ -15,8 +15,10 @@ test.afterEach(async ({ page }, info) => {
   await info.attach('host-log', { body: await page.locator('#log').textContent() ?? '', contentType: 'text/plain' });
 });
 
-for (const policy of ['forward', 'tool-declared']) {
-  test(`renders chart with ${policy} resource policy`, async ({ page }) => {
+// forward and tool-declared are resource policies; no-app-only-call and ignore-visibility are
+// tool-call policies of #1662. cached-tools has its own test below.
+for (const policy of ['forward', 'tool-declared', 'no-app-only-call', 'ignore-visibility']) {
+  test(`renders chart under ${policy} host policy`, async ({ page }) => {
     await page.goto(`/?policy=${policy}`);
     await expect(page.locator('#log')).toContainText('initialized');
     await expect(page.locator('#log')).toContainText('result-delivered');
@@ -34,8 +36,51 @@ for (const policy of ['forward', 'tool-declared']) {
   });
 }
 
+test('cached-tools host policy rejects the Renderer read of a newer server', async ({ page }) => {
+  await page.goto('/?policy=cached-tools');
+  await expect(page.locator('#log')).toContainText('initialized');
+  await expect(page.locator('#log')).toContainText('resource-rejected "ui://grafana/viz-renderer-');
+  const app = page.frameLocator('#app').frameLocator('iframe');
+  await expect(app.getByText(/Could not read the chart script/)).toBeVisible();
+  await expect(page.locator('#log')).not.toContainText('resource-forwarded "ui://grafana/viz-renderer-');
+});
+
+test('no-app-only-call host policy rejects an App call to an app-only tool', async ({ page }) => {
+  await page.goto('/?policy=no-app-only-call');
+  await expect(page.locator('#log')).toContainText('initialized');
+  const app = page.frameLocator('#app').frameLocator('iframe');
+  // The App never calls grafana_app_viz_renderer, so the test sends the call from the App frame.
+  // The sandbox proxy relays it to the host bridge and relays the answer back.
+  const response: any = await app.locator('body').evaluate(() => new Promise(resolve => {
+    const id = 'app-only-call';
+    window.addEventListener('message', event => { if (event.data?.id === id) resolve(event.data); });
+    window.parent.postMessage({ jsonrpc: '2.0', id, method: 'tools/call',
+      params: { name: 'grafana_app_viz_renderer', arguments: {} } }, '*');
+  }));
+  expect(response.result).toBeUndefined();
+  expect(response.error.message).toContain('IPC not available for MCP tool call');
+  const log = (await page.locator('#log').textContent())!;
+  expect(log).toContain('tool-call-rejected {"name":"grafana_app_viz_renderer"');
+  expect(log.split('\n').filter(line => line.startsWith('tool-call ') || line.startsWith('go-result '))).toEqual([]);
+});
+
+test('app-only renderer tool returns text and opens no view under ignore-visibility', async ({ page }) => {
+  await page.goto('/?policy=ignore-visibility&tool=grafana_app_viz_renderer');
+  await expect(page.locator('#log')).toContainText('view-skipped');
+  const log = (await page.locator('#log').textContent())!;
+  const [result] = log.split('\n').filter(line => line.startsWith('go-result ')).map(line => JSON.parse(line.slice(10)));
+  expect(result.isError).not.toBe(true);
+  expect(result.content[0].text).toBe('The Grafana App reads its chart script from the UI resource of this tool. The tool returns no data.');
+  expect(log.split('\n').filter(line => line.startsWith('view-skipped ')).map(line => JSON.parse(line.slice(13))))
+    .toEqual([{ uri: expect.stringContaining('ui://grafana/viz-renderer-'), mimeType: 'text/javascript' }]);
+  // The assertions above test the server: its text result and its text/javascript resource. The two
+  // below test the harness, which opens no view for a ?tool= call, so they hold for any server.
+  expect(log).not.toContain('initialized');
+  expect(await page.locator('#app').getAttribute('src')).toBeNull();
+});
+
 test('refresh calls query tool and displays replacement title', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?policy=no-app-only-call');
   const app = page.frameLocator('#app').frameLocator('iframe');
   await expect(app.locator('canvas').first()).toBeVisible();
   await app.getByRole('button', { name: /Refresh/ }).click();
