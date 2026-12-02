@@ -453,8 +453,9 @@ type GrafanaConfig struct {
 
 	// DashboardSchema, when DashboardSchemaV2, makes update_dashboard reject a
 	// classic v1 (panels[]) body that would create a new dashboard on a Grafana
-	// that serves a v2 dashboard API. Existing dashboards, v2 bodies and
-	// Grafanas without v2 are unaffected. Empty (default) changes nothing.
+	// that serves a v2 dashboard API, and save_chart create its new dashboards
+	// as v2. Existing dashboards, v2 bodies and Grafanas without v2 are
+	// unaffected. Empty (default) changes nothing.
 	DashboardSchema string
 
 	// BaseTransport is an optional base HTTP transport used as the innermost

@@ -5,6 +5,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -201,12 +202,15 @@ func TestSaveChartAvailable(t *testing.T) {
 	}
 }
 
-// fakeSaveGrafana answers a save as Grafana does (fixtures.32). read and write are the answers of grafana.json. With
-// v2, the dashboard that exists is stored with the v2 schema, and the Source reads and writes it with the Kubernetes
-// API.
+// fakeSaveGrafana answers a save as Grafana does (fixtures.32). read and write are the answers of grafana.json, and
+// read "rows" gives a dashboard of the old rows layout. With v2, the dashboard that exists is stored with the v2
+// schema, and the Source reads and writes it with the Kubernetes API. With k8sV1, it is stored with the v1 schema and
+// read with the Kubernetes API, as Grafana 12.3 and newer serve it. With schemaV2, the server requires the v2 schema
+// for new dashboards (--dashboard-schema).
 type fakeSaveGrafana struct {
 	read, write string
-	v2          bool
+	v2, k8sV1   bool
+	schemaV2    bool
 	version     string
 
 	mu      sync.Mutex
@@ -248,11 +252,25 @@ func (f *fakeSaveGrafana) serve(t *testing.T) *httptest.Server {
 			case "not-found":
 				k8sStatus(404, "NotFound")
 			default:
+				if f.k8sV1 {
+					// The k8s API keeps the uid and the version in the metadata, not in the spec.
+					spec := saveV1Dashboard()
+					delete(spec, "uid")
+					delete(spec, "version")
+					answer(200, map[string]any{"metadata": map[string]any{"name": saveTestUID, "generation": 3}, "spec": spec})
+					return
+				}
 				answer(200, map[string]any{"metadata": map[string]any{"name": saveTestUID}, "spec": map[string]any{"title": "HTTP overview"},
 					"status": map[string]any{"conversion": map[string]any{"storedVersion": "v2beta1"}}})
 			}
 		case strings.HasPrefix(path, "/apis/"+dashboardAPIGroup+"/v2beta1/") && r.Method == http.MethodGet:
+			// With k8sV1, the v2 view of a v1 dashboard: a grid layout, which a v1 write does not lose.
 			answer(200, saveV2Dashboard())
+		case strings.HasPrefix(path, "/apis/"+dashboardAPIGroup+"/v2beta1/") && r.Method == http.MethodPost:
+			decode()
+			created := maps.Clone(f.written)
+			created["metadata"] = map[string]any{"name": "new-v2-uid", "generation": 1}
+			answer(201, created)
 		case strings.HasPrefix(path, "/apis/"+dashboardAPIGroup+"/v2beta1/") && r.Method == http.MethodPut:
 			decode()
 			switch f.write {
@@ -271,6 +289,9 @@ func (f *fakeSaveGrafana) serve(t *testing.T) *httptest.Server {
 				answer(403, map[string]any{"message": "Access denied"})
 			case "not-found":
 				answer(404, map[string]any{"message": "Dashboard not found", "status": "not-found"})
+			case "rows":
+				answer(200, map[string]any{"dashboard": map[string]any{"uid": saveTestUID, "title": "Old", "version": 1, "schemaVersion": 14,
+					"rows": []any{map[string]any{"panels": []any{map[string]any{"id": 1, "type": "graph", "span": 12}}}}}, "meta": map[string]any{}})
 			default:
 				answer(200, map[string]any{"dashboard": saveV1Dashboard(), "meta": map[string]any{"folderUid": "ops"}})
 			}
@@ -327,9 +348,13 @@ func saveV2Dashboard() map[string]any {
 func callSaveChart(t *testing.T, f *fakeSaveGrafana, args json.RawMessage) *mcp.CallToolResult {
 	t.Helper()
 	server := f.serve(t)
-	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: server.URL})
+	config := mcpgrafana.GrafanaConfig{URL: server.URL}
+	if f.schemaV2 {
+		config.DashboardSchema = mcpgrafana.DashboardSchemaV2
+	}
+	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), config)
 	ctx = mcpgrafana.WithGrafanaClient(ctx, mcpgrafana.NewGrafanaClient(ctx, server.URL, "test-api-key", nil))
-	if f.v2 {
+	if f.v2 || f.k8sV1 || f.schemaV2 {
 		ctx = mcpgrafana.WithKubernetesClient(ctx, &mcpgrafana.KubernetesClient{BaseURL: server.URL, HTTPClient: server.Client()})
 	}
 	got, err := SaveChart.Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: SaveChart.Tool.Name, Arguments: args}})
@@ -445,6 +470,47 @@ func TestSaveChartExistingV1Dashboard(t *testing.T) {
 	assert.Equal(t, map[string]any{"x": 0.0, "y": 13.0, "w": 12.0, "h": 8.0}, added["gridPos"])
 }
 
+// A dashboard stored as v1 and read with the Kubernetes API keeps its uid and version in the metadata. The write still
+// names the dashboard, so Grafana does not create a second one.
+func TestSaveChartExistingV1DashboardViaK8s(t *testing.T) {
+	f := &fakeSaveGrafana{read: "ok", write: "ok", k8sV1: true, version: "12.3.0"}
+	got := callSaveChart(t, f, saveArgs(t, map[string]any{"dashboardUid": saveTestUID}, saveTestChart()))
+	require.False(t, got.IsError, saveResultText(got))
+	assert.Equal(t, saveTestUID, got.StructuredContent.(SaveChartResult).Dashboard.UID)
+	dash := f.written["dashboard"].(map[string]any)
+	assert.Equal(t, saveTestUID, dash["uid"])
+	assert.EqualValues(t, 3, dash["version"], "the write has the version of the read")
+	assert.NotEqual(t, true, f.written["overwrite"])
+	assert.Len(t, dash["panels"].([]any), 3)
+}
+
+func TestSaveChartLegacyRows(t *testing.T) {
+	f := &fakeSaveGrafana{read: "rows", write: "ok", version: "12.3.0"}
+	got := callSaveChart(t, f, saveArgs(t, map[string]any{"dashboardUid": saveTestUID}, saveTestChart()))
+	require.True(t, got.IsError)
+	assert.Contains(t, saveResultText(got), "old rows layout")
+	assert.Zero(t, f.writes)
+}
+
+// With --dashboard-schema v2, a new dashboard has the v2 schema, as update_dashboard requires.
+func TestSaveChartNewDashboardSchemaV2(t *testing.T) {
+	f := &fakeSaveGrafana{schemaV2: true, version: "13.0.0"}
+	got := callSaveChart(t, f, saveArgs(t, map[string]any{"title": "HTTP requests", "folderUid": "ops"}, saveTestChart()))
+	require.False(t, got.IsError, saveResultText(got))
+	result := got.StructuredContent.(SaveChartResult)
+	assert.Equal(t, "new-v2-uid", result.Dashboard.UID)
+	assert.Equal(t, savePanel{ID: 1, Type: "timeseries"}, result.Panel)
+
+	assert.Equal(t, "ops", f.written["metadata"].(map[string]any)["annotations"].(map[string]any)[annoKeyFolder])
+	spec := f.written["spec"].(map[string]any)
+	assert.NotContains(t, spec, "panels")
+	assert.Equal(t, map[string]any{"from": "now-15m", "to": "now"}, spec["timeSettings"])
+	panel := spec["elements"].(map[string]any)["panel-1"].(map[string]any)["spec"].(map[string]any)
+	assert.Equal(t, "timeseries", panel["vizConfig"].(map[string]any)["group"])
+	item := spec["layout"].(map[string]any)["spec"].(map[string]any)["items"].([]any)[0].(map[string]any)["spec"].(map[string]any)
+	assert.Equal(t, "panel-1", item["element"].(map[string]any)["name"])
+}
+
 func TestSaveChartExistingV2Dashboard(t *testing.T) {
 	f := &fakeSaveGrafana{read: "ok", write: "ok", v2: true, version: "13.0.0"}
 	got := callSaveChart(t, f, saveArgs(t, map[string]any{"dashboardUid": saveTestUID}, saveTestChart()))
@@ -487,6 +553,8 @@ func TestSaveChartRefusals(t *testing.T) {
 		{name: "two targets", version: "12.3.0", target: map[string]any{"title": "T", "dashboardUid": "x"}, want: "not both"},
 		{name: "no target", version: "12.3.0", target: map[string]any{}, want: "give dashboardUid"},
 		{name: "folder of a dashboard that exists", version: "12.3.0", target: map[string]any{"dashboardUid": "x", "folderUid": "f"}, want: "folderUid needs title"},
+		{name: "no data source", version: "12.3.0", target: map[string]any{"title": "T"}, chart: func(c map[string]any) { delete(c, "datasourceUid") }, want: "chart: datasourceUid is required"},
+		{name: "unknown type", version: "12.3.0", target: map[string]any{"title": "T"}, chart: func(c map[string]any) { c["type"] = "nope" }, want: "chart: type must be one of"},
 		{name: "no type", version: "12.3.0", target: map[string]any{"title": "T"}, chart: func(c map[string]any) { delete(c, "type") }, want: "type is required"},
 		{name: "unknown key", version: "12.3.0", target: map[string]any{"title": "T"}, chart: func(c map[string]any) { c["options"] = map[string]any{} }, want: "unknown field"},
 	} {
@@ -500,9 +568,28 @@ func TestSaveChartRefusals(t *testing.T) {
 			require.True(t, got.IsError)
 			assert.Contains(t, saveResultText(got), tc.want)
 			assert.False(t, strings.HasPrefix(saveResultText(got), "save-"), "a refusal has no code of states.json (save.41)")
+			assert.NotContains(t, saveResultText(got), "chart: chart:")
 			assert.Zero(t, f.writes)
 		})
 	}
+}
+
+// A user with many dashboard or folder permissions gets a permissions answer longer than a query result.
+func TestSaveChartAvailableLongPermissions(t *testing.T) {
+	scopes := make([]string, 60_000)
+	for i := range scopes {
+		scopes[i] = fmt.Sprintf("dashboards:uid:dashboard-%06d", i)
+	}
+	actions := map[string][]string{"dashboards:read": scopes, "dashboards:write": scopes}
+	grafana := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(actions)
+	}))
+	t.Cleanup(grafana.Close)
+	body, err := json.Marshal(actions)
+	require.NoError(t, err)
+	require.Greater(t, len(body), maxDSResultBytes)
+	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: grafana.URL})
+	assert.True(t, saveAllowed(ctx))
 }
 
 func TestSaveChartListing(t *testing.T) {

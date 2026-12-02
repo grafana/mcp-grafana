@@ -170,11 +170,11 @@ func checkSaveArgs(args SaveChartParams) (chart QueryDatasourceParams, from, to 
 	}
 	switch {
 	case chart.DatasourceUID == "":
-		err = fmt.Errorf("chart: datasourceUid is required")
+		err = fmt.Errorf("datasourceUid is required")
 	case chart.Type == "":
-		err = fmt.Errorf("chart: type is required, because save_chart does not query to pick the chart")
+		err = fmt.Errorf("type is required, because save_chart does not query to pick the chart")
 	case vizChartByName(vizCharts, string(chart.Type)) == nil:
-		err = fmt.Errorf("chart: type must be one of: %s", strings.Join(vizChartNames(), ", "))
+		err = fmt.Errorf("type must be one of: %s", strings.Join(vizChartNames(), ", "))
 	default:
 		err = chart.Title.validate()
 	}
@@ -233,19 +233,52 @@ func savedV1Panel(chart QueryDatasourceParams, core corePanel, id int, y float64
 	return panel
 }
 
+// createSavedDashboard creates a dashboard with the panel. It has the v2 schema when the server requires it for new
+// dashboards (--dashboard-schema), as update_dashboard does, and the v1 schema otherwise.
 func createSavedDashboard(ctx context.Context, title string, folderUID *string, chart QueryDatasourceParams, core corePanel, from, to string) (saveDashboard, error) {
+	folder := ""
+	if folderUID != nil {
+		folder = *folderUID
+	}
+	v2, err := newDashboardV2Version(ctx)
+	if err != nil {
+		return saveDashboard{}, err
+	}
+	if v2 != "" {
+		uid, err := createSavedDashboardV2(ctx, title, folder, chart, core, from, to)
+		return saveDashboard{UID: uid, Title: title}, err
+	}
 	dashboard := map[string]any{
 		"title":         title,
 		"schemaVersion": saveSchemaVersion,
 		"time":          map[string]any{"from": from, "to": to},
 		"panels":        []any{savedV1Panel(chart, core, 1, 0)},
 	}
-	folder := ""
-	if folderUID != nil {
-		folder = *folderUID
-	}
 	uid, err := postSavedDashboard(ctx, dashboard, folder, "folder")
 	return saveDashboard{UID: uid, Title: title}, err
+}
+
+// createSavedDashboardV2 creates a v2 dashboard with a grid layout that holds the panel, and gives its UID.
+func createSavedDashboardV2(ctx context.Context, title, folderUID string, chart QueryDatasourceParams, core corePanel, from, to string) (string, error) {
+	dsType, err := chartDatasourceType(ctx, chart)
+	if err != nil {
+		return "", err
+	}
+	const name = "panel-1"
+	spec := map[string]any{
+		"title":        title,
+		"timeSettings": map[string]any{"from": from, "to": to},
+		"elements":     map[string]any{name: savedV2Panel(chart, core, 1, dsType)},
+		"layout":       map[string]any{"kind": "GridLayout", "spec": map[string]any{"items": []any{savedV2GridItem(name, 0)}}},
+	}
+	saved, err := createOrUpdateDashboardV2(ctx, UpdateDashboardParams{Dashboard: spec, FolderUID: folderUID, Message: saveMessage})
+	if err != nil {
+		return "", saveRefusal(err, "folder")
+	}
+	if saved == nil || saved.UID == nil || *saved.UID == "" {
+		return "", fmt.Errorf("writing the dashboard: the answer has no uid")
+	}
+	return *saved.UID, nil
 }
 
 // addSavedPanel adds the panel to a dashboard that exists, and writes it with the version that it read (save.36,
@@ -261,6 +294,11 @@ func addSavedPanel(ctx context.Context, uid string, chart QueryDatasourceParams,
 		return dash, id, err
 	}
 
+	// A dashboard of schemaVersion 15 or older keeps its panels in rows. Grafana moves them to panels when it loads
+	// the dashboard, so a panel added next to the rows can overlap them or get lost.
+	if len(safeArray(res.Spec, "rows")) > 0 {
+		return dash, 0, fmt.Errorf("save_chart cannot add a panel to a dashboard with the old rows layout. Open and save the dashboard in Grafana once to upgrade it. The chart is not saved")
+	}
 	id, bottom := 1, 0.0
 	for _, p := range collectAllPanels(res.Spec) {
 		id = max(id, safeInt(p, "id")+1)
@@ -268,6 +306,8 @@ func addSavedPanel(ctx context.Context, uid string, chart QueryDatasourceParams,
 		bottom = max(bottom, safeFloat64(pos, "y")+safeFloat64(pos, "h"))
 	}
 	res.Spec["panels"] = append(safeArray(res.Spec, "panels"), savedV1Panel(chart, core, id, bottom))
+	// The write goes by the uid of the body. With none, Grafana would create a second dashboard.
+	res.Spec["uid"] = uid
 	folderUID := ""
 	if res.Meta != nil {
 		folderUID = res.Meta.FolderUID
@@ -334,9 +374,9 @@ func addSavedPanelV2(ctx context.Context, uid string, res *dashboardResult, char
 	if kind := safeString(layout, "kind"); kind != "GridLayout" {
 		return 0, fmt.Errorf("save_chart adds a panel to a v2 dashboard with a GridLayout only, and this dashboard has a %s. The chart is not saved", cmp.Or(kind, "layout of no kind"))
 	}
-	ds, err := datasource.ByUID(ctx, chart.DatasourceUID)
+	dsType, err := chartDatasourceType(ctx, chart)
 	if err != nil {
-		return 0, fmt.Errorf("reading the data source %s of the chart: %w", chart.DatasourceUID, err)
+		return 0, err
 	}
 
 	id := 1
@@ -352,7 +392,7 @@ func addSavedPanelV2(ctx context.Context, uid string, res *dashboardResult, char
 	for elements[name] != nil {
 		name += "-saved"
 	}
-	elements[name] = savedV2Panel(chart, core, id, ds.Type)
+	elements[name] = savedV2Panel(chart, core, id, dsType)
 
 	layoutSpec := safeObject(layout, "spec")
 	if layoutSpec == nil {
@@ -365,15 +405,29 @@ func addSavedPanelV2(ctx context.Context, uid string, res *dashboardResult, char
 		spec := safeObject(it.(map[string]any), "spec")
 		bottom = max(bottom, safeFloat64(spec, "y")+safeFloat64(spec, "height"))
 	}
-	layoutSpec["items"] = append(items, map[string]any{"kind": "GridLayoutItem", "spec": map[string]any{
-		"x": 0, "y": bottom, "width": savePanelWidth, "height": savePanelHeight,
-		"element": map[string]any{"kind": "ElementReference", "name": name},
-	}})
+	layoutSpec["items"] = append(items, savedV2GridItem(name, bottom))
 
 	if _, err := updateDashboardV2(ctx, uid, res, UpdateDashboardParams{Message: saveMessage}); err != nil {
 		return 0, saveRefusal(err, "dashboard")
 	}
 	return id, nil
+}
+
+// chartDatasourceType gives the type of the data source of the chart, which a v2 query names as its group.
+func chartDatasourceType(ctx context.Context, chart QueryDatasourceParams) (string, error) {
+	ds, err := datasource.ByUID(ctx, chart.DatasourceUID)
+	if err != nil {
+		return "", fmt.Errorf("reading the data source %s of the chart: %w", chart.DatasourceUID, err)
+	}
+	return ds.Type, nil
+}
+
+// savedV2GridItem is the grid layout item of the saved panel, at the left of row y.
+func savedV2GridItem(name string, y float64) map[string]any {
+	return map[string]any{"kind": "GridLayoutItem", "spec": map[string]any{
+		"x": 0, "y": y, "width": savePanelWidth, "height": savePanelHeight,
+		"element": map[string]any{"kind": "ElementReference", "name": name},
+	}}
 }
 
 // savedV2Panel is the v2 element of the saved panel.
@@ -406,6 +460,10 @@ func savedV2Panel(chart QueryDatasourceParams, core corePanel, id int, dsType st
 	}}
 }
 
+// maxPermissionsBytes limits the permissions answer. It lists every scope of the user, so a user with many dashboard
+// or folder permissions gets a longer answer than a query result.
+const maxPermissionsBytes = 32 << 20
+
 // saveAllowed reports if the user has dashboards:write or dashboards:create, in any scope (tool.51). It reads the
 // actions for each result, so no user gets the actions of another user. It is false when it cannot read them.
 func saveAllowed(ctx context.Context) bool {
@@ -422,8 +480,13 @@ func saveAllowed(ctx context.Context) bool {
 		return false
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		mcpgrafana.LoggerFromContext(ctx).DebugContext(ctx, "save_chart: cannot read the permissions of the user", "status", resp.StatusCode)
+		return false
+	}
 	var actions map[string]json.RawMessage
-	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, maxDSResultBytes)).Decode(&actions) != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxPermissionsBytes)).Decode(&actions); err != nil {
+		mcpgrafana.LoggerFromContext(ctx).WarnContext(ctx, "save_chart: cannot read the permissions of the user", "error", err)
 		return false
 	}
 	_, write := actions["dashboards:write"]
