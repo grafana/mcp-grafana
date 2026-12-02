@@ -604,6 +604,19 @@ describe('refused save', () => {
     expect(box.readOnly).toBe(true);
   });
 
+  it('shows no Send to chat while Ask in chat waits for the Host (state.26)', async () => {
+    const { app, options } = await view(tools({ save: refuse }), withSave(true), lineArgs);
+    vi.mocked(app.sendMessage).mockImplementationOnce(() => new Promise(() => {}));
+    const { onMessage } = options as unknown as { onMessage: (request: unknown) => void };
+    act(() => onMessage(readVizFixture('hostile-message', 'message.json').cases[3].request));
+    fireEvent.click(saveButton()!);
+    fireEvent.change(within(form()).getByRole('textbox', { name: 'Title' }), { target: { value: 'Mine' } });
+    fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
+    await within(form()).findByRole('alert');
+    expect(within(form()).queryByRole('button', { name: 'Send to chat' })).toBeNull();
+    expect(app.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
   it('gives Send to chat in the banner after the form closes', async () => {
     const { app } = await refusedSave();
     // The Host answers later, so the wait shows (state.26).
