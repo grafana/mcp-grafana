@@ -123,22 +123,22 @@ export function VizApplication({ host }: { host: AppHostState }) {
     : !saveOpen && !vizSave.saving && vizSave.error
       ? { tone: 'error', message: vizSave.error, action: { label: 'Close', onClick: host.closeVizSave } }
       : vizSave.saved
-      ? {
-          tone: 'success',
-          message: (
-            <SavedMessage
-              saved={vizSave.saved}
-              defaults={vizSave.defaults}
-              onOpen={(url) => host.openInGrafana({ url })}
-            />
-          ),
-          action: { label: 'Close', onClick: host.closeVizSave, disabled: vizSave.saving },
-        }
-      : saveOpen
-        ? undefined
-        : vizSave.saving
-          ? { tone: 'info', message: 'Saving the chart…' }
-          : undefined;
+        ? {
+            tone: 'success',
+            message: (
+              <SavedMessage
+                saved={vizSave.saved}
+                defaults={vizSave.defaults}
+                onOpen={(url) => host.openInGrafana({ url })}
+              />
+            ),
+            action: { label: 'Close', onClick: host.closeVizSave, disabled: vizSave.saving },
+          }
+        : saveOpen
+          ? undefined
+          : vizSave.saving
+            ? { tone: 'info', message: 'Saving the chart…' }
+            : undefined;
   const controls = !!viz && !state.isError && !loadFailure;
 
   return (
