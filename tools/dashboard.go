@@ -428,7 +428,9 @@ func updateDashboard(ctx context.Context, args UpdateDashboardParams) (*models.P
 		return nil, err
 	}
 	// A commit to a review branch is not live until merged, so a link would 404.
-	if dashboard != nil && dashboard.UID != nil && *dashboard.UID != "" && args.Ref == "" {
+	// Such a save reports its branch instead of success.
+	live := args.Ref == "" || (dashboard != nil && dashboard.Status != nil && *dashboard.Status == statusSuccess)
+	if dashboard != nil && dashboard.UID != nil && *dashboard.UID != "" && live {
 		// Return a user-facing link, including when Grafana is accessed internally.
 		// Keep the API's URL if no instance URL is available: the save succeeded.
 		if deeplink, err := generateDeeplink(ctx, GenerateDeeplinkParams{
@@ -456,6 +458,10 @@ func updateDashboardContent(ctx context.Context, args UpdateDashboardParams) (*m
 		// Full dashboard update: use the provided JSON
 		if res, handled, err := saveFullJSONToRepoIfManaged(ctx, args); handled || err != nil {
 			return res, err
+		}
+		if args.Ref != "" {
+			uid, _ := args.Dashboard["uid"].(string)
+			return nil, errRefOutsideRepo(uid)
 		}
 		if err := rejectV1BodyOverV2Stored(ctx, args.Dashboard); err != nil {
 			return nil, err
@@ -522,6 +528,9 @@ func updateDashboardWithPatches(ctx context.Context, args UpdateDashboardParams)
 			return nil, fmt.Errorf("dashboard %q is managed by repository %q; moving it to another folder means moving its file, which update_dashboard does not do", args.UID, src.Repo)
 		}
 		return saveDashboardToRepo(ctx, http.MethodPut, *src, res.APIVersion, args.UID, dashboardMap, args)
+	}
+	if args.Ref != "" {
+		return nil, errRefOutsideRepo(args.UID)
 	}
 
 	// v2 dashboards are written back through the Kubernetes API to preserve the

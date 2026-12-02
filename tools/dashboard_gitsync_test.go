@@ -36,6 +36,11 @@ func newGitSyncServer(t *testing.T, dashboards, folders map[string]map[string]in
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"versions": []map[string]interface{}{{"version": "v0alpha1"}, {"version": "v1beta1"}},
 			})
+		case r.Method == http.MethodGet && p == strings.TrimSuffix(testFilesPrefix, "/files/"):
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"metadata": map[string]interface{}{"name": "repo-1"},
+				"spec":     map[string]interface{}{"type": "git", "git": map[string]interface{}{"branch": "main"}},
+			})
 		case strings.HasPrefix(p, testFilesPrefix):
 			call := gitSyncRequest{Method: r.Method, Path: strings.TrimPrefix(p, testFilesPrefix), Query: map[string]string{}}
 			for k := range r.URL.Query() {
@@ -91,7 +96,12 @@ func repoManaged(sourcePath string) map[string]interface{} {
 }
 
 func TestUpdateDashboard_PatchOnRepoManagedDashboardCommitsFile(t *testing.T) {
-	for _, ref := range []string{"", "mcp/edit"} {
+	for _, tc := range []struct{ ref, sentRef string }{
+		{"", ""},
+		{"mcp/edit", "mcp/edit"},
+		{"main", ""}, // the configured branch: an ordinary live commit
+	} {
+		ref := tc.ref
 		t.Run("ref="+ref, func(t *testing.T) {
 			ctx, calls := newGitSyncServer(t, map[string]map[string]interface{}{
 				"d1": k8sObject("Dashboard", "d1", repoManaged("team/d1.json"), map[string]interface{}{"title": "Old", "id": 7, "version": 3, "panels": []interface{}{}}),
@@ -110,7 +120,7 @@ func TestUpdateDashboard_PatchOnRepoManagedDashboardCommitsFile(t *testing.T) {
 			assert.Equal(t, http.MethodPut, call.Method)
 			assert.Equal(t, "team/d1.json", call.Path)
 			assert.Equal(t, "rename", call.Query["message"])
-			assert.Equal(t, ref, call.Query["ref"])
+			assert.Equal(t, tc.sentRef, call.Query["ref"])
 			assert.Equal(t, "dashboard.grafana.app/v1beta1", call.Body["apiVersion"])
 			assert.Equal(t, map[string]interface{}{"name": "d1"}, call.Body["metadata"])
 			spec := call.Body["spec"].(map[string]interface{})
@@ -118,12 +128,66 @@ func TestUpdateDashboard_PatchOnRepoManagedDashboardCommitsFile(t *testing.T) {
 			assert.NotContains(t, spec, "id")
 			assert.NotContains(t, spec, "version")
 			assert.Equal(t, "d1", *res.UID)
-			if ref != "" {
+			if tc.sentRef != "" {
 				assert.Contains(t, *res.Status, "merged")
 				assert.Nil(t, res.URL, "a review-branch commit has no live dashboard to link to")
+			} else {
+				assert.Equal(t, statusSuccess, *res.Status)
 			}
 		})
 	}
+}
+
+func TestUpdateDashboard_RefOutsideRepoIsRejected(t *testing.T) {
+	unmanaged := map[string]interface{}{"grafana.app/folder": "f-mine"}
+
+	t.Run("patch", func(t *testing.T) {
+		ctx, calls := newGitSyncServer(t, map[string]map[string]interface{}{
+			"d2": k8sObject("Dashboard", "d2", unmanaged, map[string]interface{}{"title": "Mine", "panels": []interface{}{}}),
+		}, nil)
+		_, err := updateDashboard(ctx, UpdateDashboardParams{
+			UID:        "d2",
+			Operations: []PatchOperation{{Op: "replace", Path: "$.title", Value: "New"}},
+			Ref:        "mcp/edit",
+		})
+		require.ErrorContains(t, err, "omit 'ref'")
+		assert.Empty(t, *calls, "nothing is written")
+	})
+
+	t.Run("full JSON", func(t *testing.T) {
+		ctx, calls := newGitSyncServer(t, nil, nil)
+		_, err := updateDashboard(ctx, UpdateDashboardParams{
+			Dashboard: map[string]interface{}{"uid": "x", "title": "X", "panels": []interface{}{}},
+			Ref:       "mcp/edit",
+		})
+		require.ErrorContains(t, err, "omit 'ref'")
+		assert.Empty(t, *calls, "nothing is written")
+	})
+}
+
+func TestSaveFullJSONToRepoIfManaged_DiscoveryError(t *testing.T) {
+	ts := httptest.NewServer(withFrontendSettings("default", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	t.Cleanup(ts.Close)
+	k8s := &mcpgrafana.KubernetesClient{BaseURL: ts.URL, HTTPClient: ts.Client()}
+	ctx := mcpgrafana.WithKubernetesClient(mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: ts.URL}), k8s)
+
+	t.Run("new v1 dashboard without uid keeps the regular save path", func(t *testing.T) {
+		res, handled, err := saveFullJSONToRepoIfManaged(ctx, UpdateDashboardParams{
+			Dashboard: map[string]interface{}{"title": "New", "panels": []interface{}{}},
+		})
+		require.NoError(t, err)
+		assert.False(t, handled)
+		assert.Nil(t, res)
+	})
+
+	t.Run("dashboard with uid still fails closed", func(t *testing.T) {
+		_, _, err := saveFullJSONToRepoIfManaged(ctx, UpdateDashboardParams{
+			Dashboard: map[string]interface{}{"uid": "x", "title": "X", "panels": []interface{}{}},
+		})
+		require.ErrorContains(t, err, "capability")
+	})
 }
 
 func TestUpdateDashboard_FullJSONIntoRepoManagedFolder(t *testing.T) {

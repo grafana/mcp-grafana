@@ -25,6 +25,12 @@ const (
 
 	folderAPIGroup   = "folder.grafana.app"
 	folderAPIVersion = "v1beta1"
+
+	provisioningAPIGroup   = "provisioning.grafana.app"
+	provisioningAPIVersion = "v0alpha1"
+
+	// statusSuccess is the save status of a change that is live right away.
+	statusSuccess = "success"
 )
 
 // repoSource locates a Git Sync managed resource: the repository slug and the
@@ -99,6 +105,19 @@ func saveDashboardToRepo(ctx context.Context, method string, src repoSource, api
 		return nil, fmt.Errorf("encode dashboard: %w", err)
 	}
 
+	// A ref naming the configured branch is an ordinary, immediately applied
+	// commit; only another branch is a review branch.
+	reviewRef := ""
+	if args.Ref != "" {
+		branch, err := repositoryBranch(ctx, src.Repo)
+		if err != nil {
+			return nil, err
+		}
+		if args.Ref != branch {
+			reviewRef = args.Ref
+		}
+	}
+
 	title := safeString(spec, "title")
 	message := args.Message
 	if message == "" {
@@ -108,8 +127,8 @@ func saveDashboardToRepo(ctx context.Context, method string, src repoSource, api
 		}
 	}
 	query := url.Values{"message": []string{message}}
-	if args.Ref != "" {
-		query.Set("ref", args.Ref)
+	if reviewRef != "" {
+		query.Set("ref", reviewRef)
 	}
 
 	status, respBody, err := provisioningFileRequest(ctx, method, src.Repo, src.Path, query, body)
@@ -120,11 +139,45 @@ func saveDashboardToRepo(ctx context.Context, method string, src repoSource, api
 		return nil, fmt.Errorf("commit dashboard %q to repository %q at %s: %s", uid, src.Repo, src.Path, provisioningErrorMessage(status, respBody))
 	}
 
-	result := "success"
-	if args.Ref != "" {
-		result = fmt.Sprintf("committed to branch %q of repository %q at %s; Grafana applies it when the branch is merged", args.Ref, src.Repo, src.Path)
+	result := statusSuccess
+	if reviewRef != "" {
+		result = fmt.Sprintf("committed to branch %q of repository %q at %s; Grafana applies it when the branch is merged", reviewRef, src.Repo, src.Path)
 	}
 	return &models.PostDashboardOKBody{UID: &uid, Title: &title, Status: &result}, nil
+}
+
+// repositoryBranch returns the branch a provisioning repository syncs from.
+func repositoryBranch(ctx context.Context, repo string) (string, error) {
+	k8s := mcpgrafana.KubernetesClientFromContext(ctx)
+	if k8s == nil {
+		return "", fmt.Errorf("look up repository %q: Kubernetes API client unavailable", repo)
+	}
+	ns, err := mcpgrafana.GrafanaNamespace(ctx)
+	if err != nil {
+		return "", err
+	}
+	desc := mcpgrafana.ResourceDescriptor{Group: provisioningAPIGroup, Version: provisioningAPIVersion, Resource: "repositories"}
+	obj, err := k8s.Get(ctx, desc, ns, repo)
+	if err != nil {
+		return "", fmt.Errorf("look up repository %q: %w", repo, err)
+	}
+	// The branch sits in the block named after the repository type
+	// (github, git, gitlab, bitbucket); a local repository has none.
+	spec := safeObject(obj, "spec")
+	branch := safeString(safeObject(spec, safeString(spec, "type")), "branch")
+	if branch == "" {
+		return "", fmt.Errorf("repository %q has no branch, so 'ref' cannot be used; omit it", repo)
+	}
+	return branch, nil
+}
+
+// errRefOutsideRepo rejects 'ref' on a save that does not go through Git Sync,
+// where it would be silently ignored and the save would land live.
+func errRefOutsideRepo(uid string) error {
+	if uid == "" {
+		return fmt.Errorf("'ref' applies only to dashboards in a Git Sync repository folder; this dashboard is not, so omit 'ref'")
+	}
+	return fmt.Errorf("'ref' applies only to dashboards in a Git Sync repository folder; dashboard %q is not, so omit 'ref'", uid)
 }
 
 // saveFullJSONToRepoIfManaged routes a full-JSON save through Git Sync when
@@ -132,12 +185,19 @@ func saveDashboardToRepo(ctx context.Context, method string, src repoSource, api
 // neither is, and the caller should use the regular save path.
 func saveFullJSONToRepoIfManaged(ctx context.Context, args UpdateDashboardParams) (result *models.PostDashboardOKBody, handled bool, err error) {
 	k8s := mcpgrafana.KubernetesClientFromContext(ctx)
-	if ok, err := gitSyncCapable(ctx, k8s); !ok || err != nil {
+	isV2 := isV2DashboardJSON(args.Dashboard)
+	uid, _ := args.Dashboard["uid"].(string)
+
+	ok, err := gitSyncCapable(ctx, k8s)
+	if err != nil && uid == "" && !isV2 {
+		// A new v1 dashboard without a uid needs no Kubernetes API on the
+		// regular save path, so a failing discovery must not block it.
+		return nil, false, nil
+	}
+	if !ok || err != nil {
 		return nil, false, err
 	}
 
-	isV2 := isV2DashboardJSON(args.Dashboard)
-	uid, _ := args.Dashboard["uid"].(string)
 	spec := maps.Clone(args.Dashboard)
 	if isV2 {
 		delete(spec, "uid")
