@@ -218,7 +218,12 @@ func ToolCallLogMiddleware(logger *slog.Logger) mcp.Middleware {
 			lookup := startIdentityLookup(ctx)
 			result, err := next(ctx, method, req)
 			d := time.Since(start)
-			logToolCall(ctx, logger, call, result, err, d, lookup.wait(ctx))
+			// Log from a goroutine so the result is not held for the lookup.
+			// WithoutCancel keeps the log's identity once the request ends.
+			logCtx := context.WithoutCancel(ctx)
+			go func() {
+				logToolCall(logCtx, logger, call, result, err, d, lookup.wait(logCtx))
+			}()
 			return result, err
 		}
 	}
@@ -228,7 +233,7 @@ func ToolCallLogMiddleware(logger *slog.Logger) mcp.Middleware {
 type identityLookup struct{ done chan identityResult }
 
 // startIdentityLookup runs the lookup in a goroutine so a slow Grafana does not
-// delay the tool result. The goroutine ends within callerIdentityTimeout and
+// delay the tool result; the log line is written once it finishes. The goroutine ends within callerIdentityTimeout and
 // sends on a buffered channel, so it cannot leak if nobody waits.
 func startIdentityLookup(ctx context.Context) identityLookup {
 	done := make(chan identityResult, 1)
