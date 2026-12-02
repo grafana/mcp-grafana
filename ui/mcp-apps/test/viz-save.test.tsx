@@ -1,35 +1,18 @@
-import type { App } from "@modelcontextprotocol/ext-apps";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import type { App } from '@modelcontextprotocol/ext-apps';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { GrafanaApplication } from "../app/GrafanaApplication";
-import { createAppHostState } from "../app/appHostState";
-import { readVizFixture } from "./vizFixtures";
+import { GrafanaApplication } from '../app/GrafanaApplication';
+import { createAppHostState } from '../app/appHostState';
+import { readVizFixture } from './vizFixtures';
 
-const renderer = vi.hoisted(() => ({
-  render: vi.fn(),
-  update: vi.fn(),
-  setRefreshed: vi.fn(),
-  destroy: vi.fn(),
-}));
+const renderer = vi.hoisted(() => ({ render: vi.fn(), update: vi.fn(), setRefreshed: vi.fn(), destroy: vi.fn() }));
 
-vi.mock("../app/loadRenderer", () => ({
+vi.mock('../app/loadRenderer', () => ({
   loadRenderer: async () => ({
     render: (...args: unknown[]) => {
       renderer.render(...args);
-      return {
-        update: renderer.update,
-        setRefreshed: renderer.setRefreshed,
-        destroy: renderer.destroy,
-      };
+      return { update: renderer.update, setRefreshed: renderer.setRefreshed, destroy: renderer.destroy };
     },
   }),
 }));
@@ -42,16 +25,13 @@ afterEach(() => {
 type Call = { name: string; arguments: Record<string, unknown> };
 type Options = {
   toolbarStart: HTMLElement;
-  onRefresh: (request: { id: string; cause: "refresh" }) => void;
+  onRefresh: (request: { id: string; cause: 'refresh' }) => void;
   onMessage: (request: unknown) => void;
 };
 
-const lineArgs = readVizFixture("prometheus-line", "args.json");
-const lineResult = readVizFixture("prometheus-line", "result.json");
-const withSave = (available: boolean) => ({
-  ...lineResult,
-  save: { available },
-});
+const lineArgs = readVizFixture('prometheus-line', 'args.json');
+const lineResult = readVizFixture('prometheus-line', 'result.json');
+const withSave = (available: boolean) => ({ ...lineResult, save: { available } });
 
 /** The search tools of the form, and a fake save_chart. Other calls go to `other`, as a refresh. */
 function tools({
@@ -64,21 +44,11 @@ function tools({
   other?: (call: Call) => unknown;
 } = {}) {
   return vi.fn(async (call: Call) => {
-    if (call.name === "save_chart") return save(call.arguments);
-    if (call.name === "search_dashboards")
-      return {
-        structuredContent: {
-          dashboards: hits.filter((h) => h.type === "dash-db"),
-        },
-        content: [],
-      };
-    if (call.name === "search_folders")
-      return {
-        structuredContent: {
-          dashboards: hits.filter((h) => h.type === "dash-folder"),
-        },
-        content: [],
-      };
+    if (call.name === 'save_chart') return save(call.arguments);
+    if (call.name === 'search_dashboards')
+      return { structuredContent: { dashboards: hits.filter((h) => h.type === 'dash-db') }, content: [] };
+    if (call.name === 'search_folders')
+      return { structuredContent: { dashboards: hits.filter((h) => h.type === 'dash-folder') }, content: [] };
     return other(call);
   });
 }
@@ -109,9 +79,7 @@ async function view(
   } as unknown as App;
   const host = createAppHostState(app);
   act(() => {
-    app.ontoolinput?.({
-      arguments: { toolName: "query_datasource", arguments: args, ...input },
-    } as never);
+    app.ontoolinput?.({ arguments: { toolName: 'query_datasource', arguments: args, ...input } } as never);
     app.ontoolresult?.({ structuredContent: result, content: [] } as never);
   });
   render(<GrafanaApplication host={host} />);
@@ -122,98 +90,55 @@ async function view(
   return { app, options };
 }
 
-const saveButton = () => screen.queryByRole("button", { name: "Save" });
-const form = () => screen.getByRole("dialog", { name: "Save to a dashboard" });
+const saveButton = () => screen.queryByRole('button', { name: 'Save' });
+const form = () => screen.getByRole('dialog', { name: 'Save to a dashboard' });
 const refresh = async (options: Options, call: ReturnType<typeof vi.fn>) => {
   const before = call.mock.calls.length;
-  act(() => options.onRefresh({ id: `r${before}`, cause: "refresh" }));
+  act(() => options.onRefresh({ id: `r${before}`, cause: 'refresh' }));
   await waitFor(() => expect(call.mock.calls.length).toBe(before + 1));
   // The answer goes to update or to setRefreshed.
-  await waitFor(() =>
-    expect(
-      renderer.update.mock.calls.length +
-        renderer.setRefreshed.mock.calls.length,
-    ).toBe(1),
-  );
+  await waitFor(() => expect(renderer.update.mock.calls.length + renderer.setRefreshed.mock.calls.length).toBe(1));
 };
 
 /** Picks the target of save-args.json in the form: a dashboard of the search, or a title and a folder. */
-async function pickTarget(target: {
-  dashboardUid?: string;
-  title?: string;
-  folderUid?: string;
-}) {
+async function pickTarget(target: { dashboardUid?: string; title?: string; folderUid?: string }) {
   if (target.dashboardUid) {
-    fireEvent.click(
-      within(form()).getByRole("radio", { name: "Existing dashboard" }),
-    );
-    fireEvent.click(
-      await within(form()).findByRole("option", {
-        name: `Dashboard ${target.dashboardUid}`,
-      }),
-    );
+    fireEvent.click(within(form()).getByRole('radio', { name: 'Existing dashboard' }));
+    fireEvent.click(await within(form()).findByRole('option', { name: `Dashboard ${target.dashboardUid}` }));
     return;
   }
-  fireEvent.change(within(form()).getByRole("textbox", { name: "Title" }), {
-    target: { value: target.title },
-  });
+  fireEvent.change(within(form()).getByRole('textbox', { name: 'Title' }), { target: { value: target.title } });
   if (target.folderUid) {
-    fireEvent.click(
-      await within(form()).findByRole("option", {
-        name: `Folder ${target.folderUid}`,
-      }),
-    );
+    fireEvent.click(await within(form()).findByRole('option', { name: `Folder ${target.folderUid}` }));
   }
 }
 
 const targetHits = (target: { dashboardUid?: string; folderUid?: string }) => [
-  ...(target.dashboardUid
-    ? [
-        {
-          uid: target.dashboardUid,
-          title: `Dashboard ${target.dashboardUid}`,
-          type: "dash-db",
-        },
-      ]
-    : []),
-  ...(target.folderUid
-    ? [
-        {
-          uid: target.folderUid,
-          title: `Folder ${target.folderUid}`,
-          type: "dash-folder",
-        },
-      ]
-    : []),
+  ...(target.dashboardUid ? [{ uid: target.dashboardUid, title: `Dashboard ${target.dashboardUid}`, type: 'dash-db' }] : []),
+  ...(target.folderUid ? [{ uid: target.folderUid, title: `Folder ${target.folderUid}`, type: 'dash-folder' }] : []),
 ];
 
-describe("Save control (save.58, fixtures.37)", () => {
-  it("shows for a result whose save is available, after the chart picker", async () => {
+describe('Save control (save.58, fixtures.37)', () => {
+  it('shows for a result whose save is available, after the chart picker', async () => {
     const { options } = await view(tools(), withSave(true));
-    expect(
-      within(options.toolbarStart)
-        .getAllByRole("button")
-        .map((b) => b.textContent),
-    ).toEqual(["Time series", "Save"]);
+    expect(within(options.toolbarStart).getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Time series',
+      'Save',
+    ]);
   });
 
   it.each([
-    ["save-not-available", withSave(false)],
-    ["no save, as from an older Source", lineResult],
-  ])("shows none for %s", async (_name, result) => {
+    ['save-not-available', withSave(false)],
+    ['no save, as from an older Source', lineResult],
+  ])('shows none for %s', async (_name, result) => {
     const { options } = await view(tools(), result);
     // The picker shows, so the slot is drawn.
-    expect(
-      within(options.toolbarStart).getByRole("button", { name: /^Chart:/ }),
-    ).toBeTruthy();
+    expect(within(options.toolbarStart).getByRole('button', { name: /^Chart:/ })).toBeTruthy();
     expect(saveButton()).toBeNull();
   });
 
-  it("goes when a refresh gives a save that is not available, and comes back when it is", async () => {
-    const other = vi.fn(async () => ({
-      structuredContent: withSave(false),
-      content: [],
-    }));
+  it('goes when a refresh gives a save that is not available, and comes back when it is', async () => {
+    const other = vi.fn(async () => ({ structuredContent: withSave(false), content: [] }));
     const call = tools({ other });
     const { options } = await view(call, withSave(true));
     expect(saveButton()).toBeTruthy();
@@ -221,125 +146,87 @@ describe("Save control (save.58, fixtures.37)", () => {
     await refresh(options, call);
     await waitFor(() => expect(saveButton()).toBeNull());
 
-    other.mockImplementation(async () => ({
-      structuredContent: withSave(true),
-      content: [],
-    }));
+    other.mockImplementation(async () => ({ structuredContent: withSave(true), content: [] }));
     renderer.update.mockClear();
     await refresh(options, call);
-    expect(await screen.findByRole("button", { name: "Save" })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Save' })).toBeTruthy();
   });
 
-  it("keeps an open form after a refresh that hides the control, and goes when the form closes", async () => {
-    const save = vi.fn(async () => ({
-      isError: true,
-      content: [{ type: "text", text: "save-forbidden: No." }],
-    }));
-    const other = vi.fn(async () => ({
-      structuredContent: withSave(false),
-      content: [],
-    }));
+  it('keeps an open form after a refresh that hides the control, and goes when the form closes', async () => {
+    const save = vi.fn(async () => ({ isError: true, content: [{ type: 'text', text: 'save-forbidden: No.' }] }));
+    const other = vi.fn(async () => ({ structuredContent: withSave(false), content: [] }));
     const call = tools({ save, other });
     const { options } = await view(call, withSave(true));
     fireEvent.click(saveButton()!);
     await refresh(options, call);
 
     // The user can still save from the form.
-    fireEvent.change(within(form()).getByRole("textbox", { name: "Title" }), {
-      target: { value: "Mine" },
-    });
-    fireEvent.click(within(form()).getByRole("button", { name: "Save" }));
-    expect(await within(form()).findByRole("alert")).toHaveProperty(
-      "textContent",
-      "No.",
-    );
+    fireEvent.change(within(form()).getByRole('textbox', { name: 'Title' }), { target: { value: 'Mine' } });
+    fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
+    expect(await within(form()).findByRole('alert')).toHaveProperty('textContent', 'No.');
     expect(save).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(within(form()).getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(within(form()).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(saveButton()).toBeNull();
   });
 
-  it.each([true, false])(
-    "stays as it was after a refresh that fails (available %s)",
-    async (available) => {
-      const other = vi.fn(async () => ({
-        isError: true,
-        content: [{ type: "text", text: "boom" }],
-      }));
-      const call = tools({ other });
-      const { options } = await view(call, withSave(available));
-      // The picker shows, so the slot is drawn.
-      expect(
-        within(options.toolbarStart).getByRole("button", { name: /^Chart:/ }),
-      ).toBeTruthy();
-      expect(!!saveButton()).toBe(available);
+  it.each([true, false])('stays as it was after a refresh that fails (available %s)', async (available) => {
+    const other = vi.fn(async () => ({ isError: true, content: [{ type: 'text', text: 'boom' }] }));
+    const call = tools({ other });
+    const { options } = await view(call, withSave(available));
+    // The picker shows, so the slot is drawn.
+    expect(within(options.toolbarStart).getByRole('button', { name: /^Chart:/ })).toBeTruthy();
+    expect(!!saveButton()).toBe(available);
 
-      await refresh(options, call);
-      expect(renderer.setRefreshed).toHaveBeenCalledWith(
-        expect.any(String),
-        false,
-        "boom",
-      );
-      expect(!!saveButton()).toBe(available);
-    },
-  );
+    await refresh(options, call);
+    expect(renderer.setRefreshed).toHaveBeenCalledWith(expect.any(String), false, 'boom');
+    expect(!!saveButton()).toBe(available);
+  });
 });
 
 // fixtures.33. The set save-invalid-options needs the retry of save.51, which comes in its own change.
 describe.each([
-  "save-conflict",
-  "save-forbidden",
-  "save-forbidden-read",
-  "save-not-found",
-  "save-not-found-folder",
-  "save-result",
-  "save-result-new",
-  "save-result-new-folder",
-])("save of the set %s (fixtures.33)", (set) => {
-  const saveArgs = readVizFixture(set, "save-args.json");
-  const saveResult = readVizFixture(set, "save-result.json");
+  'save-conflict',
+  'save-forbidden',
+  'save-forbidden-read',
+  'save-not-found',
+  'save-not-found-folder',
+  'save-result',
+  'save-result-new',
+  'save-result-new-folder',
+])('save of the set %s (fixtures.33)', (set) => {
+  const saveArgs = readVizFixture(set, 'save-args.json');
+  const saveResult = readVizFixture(set, 'save-result.json');
   const { chart, ...target } = saveArgs;
 
-  it("calls save_chart with save-args.json once, and shows the answer (save.48, save.50, save.52)", async () => {
+  it('calls save_chart with save-args.json once, and shows the answer (save.48, save.50, save.52)', async () => {
     const save = vi.fn(async () => saveResult);
     let args = chart;
     try {
-      args = readVizFixture(set, "args.json");
+      args = readVizFixture(set, 'args.json');
     } catch {
       // With no args.json, the last tool arguments are the chart of save-args.json.
     }
-    const { app } = await view(
-      tools({ save, hits: targetHits(target) }),
-      withSave(true),
-      args,
-    );
+    const { app } = await view(tools({ save, hits: targetHits(target) }), withSave(true), args);
     fireEvent.click(saveButton()!);
     await pickTarget(target);
-    fireEvent.click(within(form()).getByRole("button", { name: "Save" }));
+    fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     expect(save).toHaveBeenCalledWith(saveArgs);
     if (saveResult.isError) {
-      const message = saveResult.content[0].text.replace(/^[a-z][a-z-]*: /, "");
-      expect(await within(form()).findByRole("alert")).toHaveProperty(
-        "textContent",
-        message,
-      );
+      const message = saveResult.content[0].text.replace(/^[a-z][a-z-]*: /, '');
+      expect(await within(form()).findByRole('alert')).toHaveProperty('textContent', message);
       return;
     }
     // A save closes the form, and the banner shows the dashboard, its link and the dropped options.
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const { dashboard, dropped } = saveResult.structuredContent;
-    expect(
-      screen.getByText(new RegExp(`Saved to ${dashboard.title}\\.`)),
-    ).toBeTruthy();
-    const link = screen.queryByRole("link", { name: "Open dashboard" });
-    expect(link?.getAttribute("href") ?? undefined).toBe(dashboard.url);
-    for (const path of dropped)
-      expect(
-        screen.getByText(new RegExp(path.replaceAll(".", "\\."))),
-      ).toBeTruthy();
+    expect(screen.getByText(new RegExp(`Saved to ${dashboard.title}\\.`))).toBeTruthy();
+    const link = screen.queryByRole('link', { name: 'Open dashboard' });
+    expect(link?.getAttribute('href') ?? undefined).toBe(dashboard.url);
+    for (const path of dropped) expect(screen.getByText(new RegExp(path.replaceAll('.', '\\.')))).toBeTruthy();
     if (link) {
       fireEvent.click(link);
       expect(app.openLink).toHaveBeenCalledWith({ url: dashboard.url });
@@ -347,243 +234,143 @@ describe.each([
   });
 });
 
-describe("save", () => {
-  it("saves one time while it waits for the Host (save.49)", async () => {
+describe('save', () => {
+  it('saves one time while it waits for the Host (save.49)', async () => {
     let answer!: (result: object) => void;
     const save = vi.fn(() => new Promise((resolve) => (answer = resolve)));
     await view(tools({ save }), withSave(true));
     fireEvent.click(saveButton()!);
-    fireEvent.change(within(form()).getByRole("textbox", { name: "Title" }), {
-      target: { value: "Mine" },
-    });
-    const submit = within(form()).getByRole("button", { name: "Save" });
+    fireEvent.change(within(form()).getByRole('textbox', { name: 'Title' }), { target: { value: 'Mine' } });
+    const submit = within(form()).getByRole('button', { name: 'Save' });
     fireEvent.click(submit);
-    await waitFor(() =>
-      expect(
-        within(form()).getByRole("button", { name: "Saving…" }),
-      ).toBeTruthy(),
-    );
-    fireEvent.click(within(form()).getByRole("button", { name: "Saving…" }));
+    await waitFor(() => expect(within(form()).getByRole('button', { name: 'Saving…' })).toBeTruthy());
+    fireEvent.click(within(form()).getByRole('button', { name: 'Saving…' }));
     expect(save).toHaveBeenCalledTimes(1);
 
-    await act(async () =>
-      answer(readVizFixture("save-result-new", "save-result.json")),
-    );
+    await act(async () => answer(readVizFixture('save-result-new', 'save-result.json')));
     expect(await screen.findByText(/Saved to HTTP requests\./)).toBeTruthy();
   });
 
-  it("shows that it could not save when the Host answers with a JSON-RPC error (save.53)", async () => {
+  it('shows that it could not save when the Host answers with a JSON-RPC error (save.53)', async () => {
     const save = vi.fn(async () => {
-      throw new Error("Method not found");
+      throw new Error('Method not found');
     });
     await view(tools({ save }), withSave(true));
     fireEvent.click(saveButton()!);
-    fireEvent.change(within(form()).getByRole("textbox", { name: "Title" }), {
-      target: { value: "Mine" },
-    });
-    fireEvent.click(within(form()).getByRole("button", { name: "Save" }));
-    expect(await within(form()).findByRole("alert")).toHaveProperty(
-      "textContent",
-      "The App could not save the chart. Ask in the chat to save it.",
+    fireEvent.change(within(form()).getByRole('textbox', { name: 'Title' }), { target: { value: 'Mine' } });
+    fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
+    expect(await within(form()).findByRole('alert')).toHaveProperty(
+      'textContent',
+      'The App could not save the chart. Ask in the chat to save it.',
     );
   });
 
-  it("needs a title for a new dashboard, and a picked dashboard for one that exists", async () => {
-    await view(
-      tools({ hits: targetHits({ dashboardUid: "d1" }) }),
-      withSave(true),
-    );
+  it('needs a title for a new dashboard, and a picked dashboard for one that exists', async () => {
+    await view(tools({ hits: targetHits({ dashboardUid: 'd1' }) }), withSave(true));
     fireEvent.click(saveButton()!);
-    const submit = () =>
-      within(form()).getByRole("button", { name: "Save" }) as HTMLButtonElement;
-    fireEvent.change(within(form()).getByRole("textbox", { name: "Title" }), {
-      target: { value: "  " },
-    });
+    const submit = () => within(form()).getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    fireEvent.change(within(form()).getByRole('textbox', { name: 'Title' }), { target: { value: '  ' } });
     expect(submit().disabled).toBe(true);
 
-    fireEvent.click(
-      within(form()).getByRole("radio", { name: "Existing dashboard" }),
-    );
+    fireEvent.click(within(form()).getByRole('radio', { name: 'Existing dashboard' }));
     expect(submit().disabled).toBe(true);
-    fireEvent.click(
-      await within(form()).findByRole("option", { name: "Dashboard d1" }),
-    );
+    fireEvent.click(await within(form()).findByRole('option', { name: 'Dashboard d1' }));
     expect(submit().disabled).toBe(false);
   });
 
-  it("searches the dashboards with the typed text, and shows a failed search", async () => {
+  it('searches the dashboards with the typed text, and shows a failed search', async () => {
     const call = tools();
     await view(call, withSave(true));
     fireEvent.click(saveButton()!);
-    fireEvent.click(
-      within(form()).getByRole("radio", { name: "Existing dashboard" }),
-    );
-    fireEvent.change(
-      within(form()).getByRole("searchbox", { name: "Search dashboards" }),
-      {
-        target: { value: " http " },
-      },
-    );
+    fireEvent.click(within(form()).getByRole('radio', { name: 'Existing dashboard' }));
+    fireEvent.change(within(form()).getByRole('searchbox', { name: 'Search dashboards' }), {
+      target: { value: ' http ' },
+    });
     await waitFor(() =>
-      expect(call).toHaveBeenCalledWith({
-        name: "search_dashboards",
-        arguments: { query: "http", limit: 20 },
-      }),
+      expect(call).toHaveBeenCalledWith({ name: 'search_dashboards', arguments: { query: 'http', limit: 20 } }),
     );
 
-    call.mockImplementation(async () => ({
-      isError: true,
-      content: [{ type: "text", text: "search is off" }],
-    }));
-    fireEvent.change(
-      within(form()).getByRole("searchbox", { name: "Search dashboards" }),
-      {
-        target: { value: "api" },
-      },
-    );
-    expect(await within(form()).findByText("search is off")).toBeTruthy();
+    call.mockImplementation(async () => ({ isError: true, content: [{ type: 'text', text: 'search is off' }] }));
+    fireEvent.change(within(form()).getByRole('searchbox', { name: 'Search dashboards' }), {
+      target: { value: 'api' },
+    });
+    expect(await within(form()).findByText('search is off')).toBeTruthy();
   });
 
-  it("does not submit the form on Enter in a search", async () => {
+  it('does not submit the form on Enter in a search', async () => {
     const save = vi.fn();
     await view(tools({ save }), withSave(true));
     fireEvent.click(saveButton()!);
-    fireEvent.change(within(form()).getByRole("textbox", { name: "Title" }), {
-      target: { value: "Mine" },
-    });
-    const search = within(form()).getByRole("searchbox", {
-      name: "Search folders",
-    });
+    fireEvent.change(within(form()).getByRole('textbox', { name: 'Title' }), { target: { value: 'Mine' } });
+    const search = within(form()).getByRole('searchbox', { name: 'Search folders' });
     // false: the default action, the submit of the form, is prevented.
-    expect(fireEvent.keyDown(search, { key: "Enter" })).toBe(false);
+    expect(fireEvent.keyDown(search, { key: 'Enter' })).toBe(false);
     expect(save).not.toHaveBeenCalled();
   });
 
-  it("clears the pick when the search text changes", async () => {
-    await view(
-      tools({ hits: targetHits({ dashboardUid: "d1", folderUid: "f1" }) }),
-      withSave(true),
-    );
+  it('clears the pick when the search text changes', async () => {
+    await view(tools({ hits: targetHits({ dashboardUid: 'd1', folderUid: 'f1' }) }), withSave(true));
     fireEvent.click(saveButton()!);
-    const folder = await within(form()).findByRole("option", {
-      name: "Folder f1",
-    });
+    const folder = await within(form()).findByRole('option', { name: 'Folder f1' });
     fireEvent.click(folder);
-    expect(folder.getAttribute("aria-selected")).toBe("true");
-    fireEvent.change(
-      within(form()).getByRole("searchbox", { name: "Search folders" }),
-      { target: { value: "x" } },
+    expect(folder.getAttribute('aria-selected')).toBe('true');
+    fireEvent.change(within(form()).getByRole('searchbox', { name: 'Search folders' }), { target: { value: 'x' } });
+    expect(within(form()).getByRole('option', { name: 'Dashboards (no folder)' }).getAttribute('aria-selected')).toBe(
+      'true',
     );
-    expect(
-      within(form())
-        .getByRole("option", { name: "Dashboards (no folder)" })
-        .getAttribute("aria-selected"),
-    ).toBe("true");
 
-    fireEvent.click(
-      within(form()).getByRole("radio", { name: "Existing dashboard" }),
-    );
-    fireEvent.click(
-      await within(form()).findByRole("option", { name: "Dashboard d1" }),
-    );
-    fireEvent.change(
-      within(form()).getByRole("searchbox", { name: "Search dashboards" }),
-      { target: { value: "x" } },
-    );
-    expect(
-      (
-        within(form()).getByRole("button", {
-          name: "Save",
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(true);
+    fireEvent.click(within(form()).getByRole('radio', { name: 'Existing dashboard' }));
+    fireEvent.click(await within(form()).findByRole('option', { name: 'Dashboard d1' }));
+    fireEvent.change(within(form()).getByRole('searchbox', { name: 'Search dashboards' }), { target: { value: 'x' } });
+    expect((within(form()).getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("searches and saves in the org of the chart", async () => {
-    const save = vi.fn(async () =>
-      readVizFixture("save-result-new", "save-result.json"),
-    );
+  it('searches and saves in the org of the chart', async () => {
+    const save = vi.fn(async () => readVizFixture('save-result-new', 'save-result.json'));
     const call = tools({ save });
     await view(call, withSave(true), lineArgs, { input: { orgId: 2 } });
     fireEvent.click(saveButton()!);
     await waitFor(() =>
-      expect(call).toHaveBeenCalledWith({
-        name: "search_folders",
-        arguments: { query: "", orgId: 2 },
-      }),
+      expect(call).toHaveBeenCalledWith({ name: 'search_folders', arguments: { query: '', orgId: 2 } }),
     );
-    fireEvent.click(
-      within(form()).getByRole("radio", { name: "Existing dashboard" }),
-    );
+    fireEvent.click(within(form()).getByRole('radio', { name: 'Existing dashboard' }));
     await waitFor(() =>
-      expect(call).toHaveBeenCalledWith({
-        name: "search_dashboards",
-        arguments: { limit: 20, orgId: 2 },
-      }),
+      expect(call).toHaveBeenCalledWith({ name: 'search_dashboards', arguments: { limit: 20, orgId: 2 } }),
     );
-    fireEvent.click(
-      within(form()).getByRole("radio", { name: "New dashboard" }),
-    );
-    fireEvent.change(within(form()).getByRole("textbox", { name: "Title" }), {
-      target: { value: "Mine" },
-    });
-    fireEvent.click(within(form()).getByRole("button", { name: "Save" }));
-    await waitFor(() =>
-      expect(save).toHaveBeenCalledWith(
-        expect.objectContaining({ title: "Mine", orgId: 2 }),
-      ),
-    );
+    fireEvent.click(within(form()).getByRole('radio', { name: 'New dashboard' }));
+    fireEvent.change(within(form()).getByRole('textbox', { name: 'Title' }), { target: { value: 'Mine' } });
+    fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ title: 'Mine', orgId: 2 })));
   });
 
-  it("says that search is not available when the server has no search tools", async () => {
+  it('says that search is not available when the server has no search tools', async () => {
     const call = tools();
     call.mockImplementation(async () => {
       throw new Error('MCP error -32602: unknown tool "search_folders"');
     });
     await view(call, withSave(true));
     fireEvent.click(saveButton()!);
-    expect(
-      await within(form()).findByText(
-        "Search is not available on this server.",
-      ),
-    ).toBeTruthy();
+    expect(await within(form()).findByText('Search is not available on this server.')).toBeTruthy();
   });
 
-  it("takes the color mode of the shell, out of it on the body", async () => {
-    await view(tools(), withSave(true), lineArgs, {
-      context: { theme: "dark" },
-    });
-    await waitFor(() =>
-      expect(document.querySelector('[data-color-mode="dark"]')).toBeTruthy(),
-    );
+  it('takes the color mode of the shell, out of it on the body', async () => {
+    await view(tools(), withSave(true), lineArgs, { context: { theme: 'dark' } });
+    await waitFor(() => expect(document.querySelector('[data-color-mode="dark"]')).toBeTruthy());
     fireEvent.click(saveButton()!);
-    expect(form().getAttribute("data-color-mode")).toBe("dark");
+    expect(form().getAttribute('data-color-mode')).toBe('dark');
   });
 
-  it("shows a save after an Ask in chat that failed", async () => {
-    const sendMessage = vi.fn(async () =>
-      Promise.reject(new Error("Method not found")),
-    );
-    const save = vi.fn(async () =>
-      readVizFixture("save-result-new", "save-result.json"),
-    );
-    const { options } = await view(tools({ save }), withSave(true), lineArgs, {
-      sendMessage,
-    });
-    const request = readVizFixture("hostile-message", "message.json").cases[3]
-      .request;
+  it('shows a save after an Ask in chat that failed', async () => {
+    const sendMessage = vi.fn(async () => Promise.reject(new Error('Method not found')));
+    const save = vi.fn(async () => readVizFixture('save-result-new', 'save-result.json'));
+    const { options } = await view(tools({ save }), withSave(true), lineArgs, { sendMessage });
+    const request = readVizFixture('hostile-message', 'message.json').cases[3].request;
     act(() => options.onMessage(request));
-    await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toContain(
-        "The chat did not take the message.",
-      ),
-    );
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('The chat did not take the message.'));
 
     fireEvent.click(saveButton()!);
-    fireEvent.change(within(form()).getByRole("textbox", { name: "Title" }), {
-      target: { value: "Mine" },
-    });
-    fireEvent.click(within(form()).getByRole("button", { name: "Save" }));
+    fireEvent.change(within(form()).getByRole('textbox', { name: 'Title' }), { target: { value: 'Mine' } });
+    fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
     expect(await screen.findByText(/Saved to HTTP requests\./)).toBeTruthy();
   });
 });
