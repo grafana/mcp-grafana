@@ -24,7 +24,7 @@ export type QueryBlockProps = {
 export const COPY_RESULT_MS = 1500;
 
 const COPY = {
-  idle: { label: 'Copy query', Icon: Copy },
+  idle: { label: 'Copy', Icon: Copy },
   copied: { label: 'Query copied', Icon: Check },
   failed: { label: 'Could not copy the query', Icon: CircleAlert },
 } as const;
@@ -84,8 +84,8 @@ export function QueryBlock({ datasource, queries, meta, onAsk, askBusy }: QueryB
             variant="ghost"
             size="xs"
             className={styles.iconButton}
-            aria-label="Explain query"
-            title="Explain query"
+            aria-label="Explain"
+            title="Explain"
             disabled={askBusy}
             onClick={onAsk}
           >
