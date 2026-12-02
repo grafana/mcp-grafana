@@ -1395,22 +1395,15 @@ func TestServiceAccountTokenFromFile(t *testing.T) {
 		return path
 	}
 
-	t.Run("reads token from file", func(t *testing.T) {
+	t.Run("file-only returns the path with no inline token", func(t *testing.T) {
 		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN", "")
 		t.Setenv("GRAFANA_API_KEY", "")
-		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE", writeToken(t, "file-token"))
+		path := writeToken(t, "file-token")
+		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE", path)
 
-		_, apiKey := urlAndAPIKeyFromEnv(logger)
-		assert.Equal(t, "file-token", apiKey)
-	})
-
-	t.Run("trims surrounding whitespace and newlines", func(t *testing.T) {
-		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN", "")
-		t.Setenv("GRAFANA_API_KEY", "")
-		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE", writeToken(t, "  file-token\n"))
-
-		_, apiKey := urlAndAPIKeyFromEnv(logger)
-		assert.Equal(t, "file-token", apiKey)
+		_, apiKey, tokenFile := urlAndAPIKeyFromEnv(logger)
+		assert.Empty(t, apiKey)
+		assert.Equal(t, path, tokenFile)
 	})
 
 	t.Run("direct token takes precedence over file", func(t *testing.T) {
@@ -1418,17 +1411,20 @@ func TestServiceAccountTokenFromFile(t *testing.T) {
 		t.Setenv("GRAFANA_API_KEY", "")
 		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE", writeToken(t, "file-token"))
 
-		_, apiKey := urlAndAPIKeyFromEnv(logger)
+		_, apiKey, tokenFile := urlAndAPIKeyFromEnv(logger)
 		assert.Equal(t, "direct-token", apiKey)
+		assert.Empty(t, tokenFile)
 	})
 
 	t.Run("file takes precedence over deprecated api key", func(t *testing.T) {
 		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN", "")
 		t.Setenv("GRAFANA_API_KEY", "deprecated-key")
-		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE", writeToken(t, "file-token"))
+		path := writeToken(t, "file-token")
+		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE", path)
 
-		_, apiKey := urlAndAPIKeyFromEnv(logger)
-		assert.Equal(t, "file-token", apiKey)
+		_, apiKey, tokenFile := urlAndAPIKeyFromEnv(logger)
+		assert.Empty(t, apiKey)
+		assert.Equal(t, path, tokenFile)
 	})
 
 	t.Run("falls back to deprecated api key when file is missing", func(t *testing.T) {
@@ -1436,8 +1432,9 @@ func TestServiceAccountTokenFromFile(t *testing.T) {
 		t.Setenv("GRAFANA_API_KEY", "deprecated-key")
 		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE", filepath.Join(t.TempDir(), "does-not-exist"))
 
-		_, apiKey := urlAndAPIKeyFromEnv(logger)
+		_, apiKey, tokenFile := urlAndAPIKeyFromEnv(logger)
 		assert.Equal(t, "deprecated-key", apiKey)
+		assert.Empty(t, tokenFile)
 	})
 
 	t.Run("empty file falls back to deprecated api key", func(t *testing.T) {
@@ -1445,22 +1442,9 @@ func TestServiceAccountTokenFromFile(t *testing.T) {
 		t.Setenv("GRAFANA_API_KEY", "deprecated-key")
 		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE", writeToken(t, "\n  \n"))
 
-		_, apiKey := urlAndAPIKeyFromEnv(logger)
+		_, apiKey, tokenFile := urlAndAPIKeyFromEnv(logger)
 		assert.Equal(t, "deprecated-key", apiKey)
-	})
-
-	t.Run("rotated file is picked up on subsequent reads", func(t *testing.T) {
-		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN", "")
-		t.Setenv("GRAFANA_API_KEY", "")
-		path := writeToken(t, "old-token")
-		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE", path)
-
-		_, apiKey := urlAndAPIKeyFromEnv(logger)
-		require.Equal(t, "old-token", apiKey)
-
-		require.NoError(t, os.WriteFile(path, []byte("new-token"), 0o600))
-		_, apiKey = urlAndAPIKeyFromEnv(logger)
-		assert.Equal(t, "new-token", apiKey)
+		assert.Empty(t, tokenFile)
 	})
 }
 
@@ -2914,7 +2898,7 @@ func TestEnvIgnoresUnsubstitutedMCPBPlaceholders(t *testing.T) {
 		t.Setenv("GRAFANA_USERNAME", "admin")
 		t.Setenv("GRAFANA_PASSWORD", "secret")
 
-		_, apiKey := urlAndAPIKeyFromEnv(logger)
+		_, apiKey, _ := urlAndAPIKeyFromEnv(logger)
 		assert.Empty(t, apiKey)
 		auth := userAndPassFromEnv()
 		require.NotNil(t, auth)
@@ -3001,4 +2985,168 @@ func TestBuildingGrafanaClientMakesNoRequests(t *testing.T) {
 func TestGrafanaConfigTimeoutOr(t *testing.T) {
 	assert.Equal(t, 30*time.Second, GrafanaConfig{}.TimeoutOr(30*time.Second))
 	assert.Equal(t, 5*time.Second, GrafanaConfig{Timeout: 5 * time.Second}.TimeoutOr(30*time.Second))
+}
+
+// writeTokenFile writes contents to a fresh token file and returns its path.
+func writeTokenFile(t *testing.T, contents string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "token")
+	require.NoError(t, os.WriteFile(path, []byte(contents), 0o600))
+	return path
+}
+
+// TestTokenFileRefreshMiddlewareRotates pins the bug in #1768: over stdio the
+// token file was read once at startup, so a rotation was ignored until restart.
+// The middleware must re-read it on every call.
+func TestTokenFileRefreshMiddlewareRotates(t *testing.T) {
+	path := writeTokenFile(t, "t1\n")
+
+	var seen []string
+	inner := func(ctx context.Context, _ string, _ mcp.Request) (mcp.Result, error) {
+		seen = append(seen, GrafanaConfigFromContext(ctx).APIKey)
+		return NewToolResultText("ok"), nil
+	}
+	handler := TokenFileRefreshMiddleware()(inner)
+
+	ctx := WithGrafanaConfig(context.Background(), GrafanaConfig{URL: "http://grafana.test", TokenFile: path, APIKey: "old"})
+	_, err := handler(ctx, "tools/call", nil)
+	require.NoError(t, err)
+
+	// Surrounding whitespace is trimmed, as at startup.
+	require.NoError(t, os.WriteFile(path, []byte("t2"), 0o600))
+	_, err = handler(ctx, "tools/call", nil)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"t1", "t2"}, seen)
+}
+
+// TestTokenFileRefreshMiddlewareUnreadableKeepsPrevious verifies a transient
+// read error (a mounted Secret mid-update) never fails the call or drops auth.
+func TestTokenFileRefreshMiddlewareUnreadableKeepsPrevious(t *testing.T) {
+	path := writeTokenFile(t, "t1")
+
+	var seen []string
+	inner := func(ctx context.Context, _ string, _ mcp.Request) (mcp.Result, error) {
+		seen = append(seen, GrafanaConfigFromContext(ctx).APIKey)
+		return NewToolResultText("ok"), nil
+	}
+	handler := TokenFileRefreshMiddleware()(inner)
+
+	ctx := WithGrafanaConfig(context.Background(), GrafanaConfig{URL: "http://grafana.test", TokenFile: path, APIKey: "old"})
+	_, err := handler(ctx, "tools/call", nil)
+	require.NoError(t, err)
+
+	require.NoError(t, os.Remove(path))
+	_, err = handler(ctx, "tools/call", nil)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"t1", "t1"}, seen)
+}
+
+// TestTokenFileRefreshMiddlewareNoFileIsPassThrough verifies the middleware
+// leaves inline-token and basic-auth connections completely untouched.
+func TestTokenFileRefreshMiddlewareNoFileIsPassThrough(t *testing.T) {
+	var got GrafanaConfig
+	inner := func(ctx context.Context, _ string, _ mcp.Request) (mcp.Result, error) {
+		got = GrafanaConfigFromContext(ctx)
+		return NewToolResultText("ok"), nil
+	}
+	handler := TokenFileRefreshMiddleware()(inner)
+
+	ctx := WithGrafanaConfig(context.Background(), GrafanaConfig{URL: "http://grafana.test", APIKey: "inline"})
+	_, err := handler(ctx, "tools/call", nil)
+	require.NoError(t, err)
+
+	assert.Equal(t, "inline", got.APIKey)
+	assert.Empty(t, got.TokenFile)
+}
+
+// TestTokenFileRefreshMiddlewareRebuildsIncidentClient covers the second
+// client built once at startup from the token value: the Incident client bakes
+// its bearer token into BeforeRequest, so it must be rebuilt on rotation too.
+func TestTokenFileRefreshMiddlewareRebuildsIncidentClient(t *testing.T) {
+	path := writeTokenFile(t, "t1")
+	t.Setenv("GRAFANA_URL", "http://grafana.test")
+	t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN", "")
+	t.Setenv("GRAFANA_API_KEY", "")
+	t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE", path)
+
+	ctx := ExtractGrafanaInfoFromEnv(context.Background())
+	ctx = ExtractIncidentClientFromEnv(ctx)
+
+	var incidentAuth []string
+	inner := func(ctx context.Context, _ string, _ mcp.Request) (mcp.Result, error) {
+		c := IncidentClientFromContext(ctx)
+		require.NotNil(t, c)
+		if c.BeforeRequest != nil {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			require.NoError(t, c.BeforeRequest(req))
+			incidentAuth = append(incidentAuth, req.Header.Get("Authorization"))
+		} else {
+			incidentAuth = append(incidentAuth, "")
+		}
+		return NewToolResultText("ok"), nil
+	}
+	handler := TokenFileRefreshMiddleware()(inner)
+
+	_, err := handler(ctx, "tools/call", nil)
+	require.NoError(t, err)
+
+	require.NoError(t, os.WriteFile(path, []byte("t2"), 0o600))
+	_, err = handler(ctx, "tools/call", nil)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"Bearer t1", "Bearer t2"}, incidentAuth)
+}
+
+// TestURLAndAPIKeyFromEnvTokenFile pins the token-source precedence now that a
+// file-backed token is carried as a path rather than read into APIKey.
+func TestURLAndAPIKeyFromEnvTokenFile(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+
+	t.Run("file only returns the path with an empty api key", func(t *testing.T) {
+		path := writeTokenFile(t, "file-token\n")
+		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN", "")
+		t.Setenv("GRAFANA_API_KEY", "")
+		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE", path)
+
+		_, apiKey, tokenFile := urlAndAPIKeyFromEnv(logger)
+		assert.Empty(t, apiKey)
+		assert.Equal(t, path, tokenFile)
+	})
+
+	t.Run("inline token wins over the file", func(t *testing.T) {
+		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN", "inline-token")
+		t.Setenv("GRAFANA_API_KEY", "")
+		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE", writeTokenFile(t, "file-token"))
+
+		_, apiKey, tokenFile := urlAndAPIKeyFromEnv(logger)
+		assert.Equal(t, "inline-token", apiKey)
+		assert.Empty(t, tokenFile)
+	})
+
+	t.Run("neither returns empties", func(t *testing.T) {
+		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN", "")
+		t.Setenv("GRAFANA_API_KEY", "")
+		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE", "")
+
+		_, apiKey, tokenFile := urlAndAPIKeyFromEnv(logger)
+		assert.Empty(t, apiKey)
+		assert.Empty(t, tokenFile)
+	})
+}
+
+// TestExtractGrafanaInfoFromEnvWithTokenFile verifies the path reaches the
+// config while APIKey stays empty, so the seed value is never reused as the
+// per-request token.
+func TestExtractGrafanaInfoFromEnvWithTokenFile(t *testing.T) {
+	path := writeTokenFile(t, "file-token\n")
+	t.Setenv("GRAFANA_URL", "http://grafana.test")
+	t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN", "")
+	t.Setenv("GRAFANA_API_KEY", "")
+	t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE", path)
+
+	config := GrafanaConfigFromContext(ExtractGrafanaInfoFromEnv(context.Background()))
+	assert.Empty(t, config.APIKey)
+	assert.Equal(t, path, config.TokenFile)
 }
