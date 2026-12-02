@@ -268,3 +268,15 @@ test('interactive chart controls render icons without network requests (delivery
   expect(requests).toEqual([]);
   expect(await app.locator('body').evaluate(() => (window as unknown as { cspViolations: string[] }).cspViolations)).toEqual([]);
 });
+
+test('Ask in chat in the query block sends the queries to the chat (state.38, state.39)', async ({ page }) => {
+  await page.goto('/');
+  const app = appFrame(page);
+  await rendered(app);
+  await app.getByRole('button', { name: 'Ask in chat' }).click();
+  await expect.poll(() => events(page, 'message')).toHaveLength(1);
+  const [message] = await events(page, 'message');
+  expect(message.role).toBe('user');
+  expect(message.content).toEqual([{ type: 'text', text: expect.stringContaining(`Explain the queries ${JSON.stringify(args.queries).slice(0, 20)}`) }]);
+  expect(message.content[0].text).toContain(`of the data source ${JSON.stringify(args.datasourceUid)}`);
+});

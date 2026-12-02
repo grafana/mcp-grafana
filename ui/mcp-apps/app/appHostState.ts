@@ -10,7 +10,7 @@ import { applyHostContext } from './hostContext';
 import { loadRenderer, type Renderer } from './loadRenderer';
 import { extractToolPayload, parsePrometheusResult } from './parsePrometheusResult';
 import { parseTraceResult } from './parseTraceResult';
-import { vizMessageText } from './vizMessage';
+import { vizMessageText, vizQueryMessageText } from './vizMessage';
 import { vizFailureContext, vizModelContext } from './vizModelContext';
 import { runVizRefresh, withType } from './vizRefresh';
 import {
@@ -90,6 +90,8 @@ export type AppHostState = {
   reportVizFailure: (message: string, generation: number) => void;
   /** Sends a point of the chart to the conversation (state.21 to state.27). */
   askVizPoint: (spec: VizSpec, request: MessageRequest) => void;
+  /** Sends the queries of the chart to the chat with Ask in chat (state.39). */
+  askVizQuery: (spec: VizSpec) => void;
   /** Closes the error and the text box of a failed Ask in chat (state.27). */
   closeVizMessage: () => void;
   /** Shows another chart of the result and tells the model (state.14). */
@@ -399,6 +401,18 @@ export function createAppHostState(app: App): AppHostState {
       set({ vizMessage: { error: MESSAGE_TOO_LONG } });
       return;
     }
+    sendVizMessage(text);
+  };
+
+  // state.39 to state.41: the App shows the control only when the text fits (state.40).
+  const askVizQuery = (spec: VizSpec) => {
+    if (snapshot.vizMessage && 'sending' in snapshot.vizMessage) return;
+    const text = vizQueryMessageText(spec);
+    if (text !== undefined) sendVizMessage(text);
+  };
+
+  // state.26, state.27: one message at a time, and the text to copy if the Host refuses it.
+  const sendVizMessage = (text: string) => {
     const id = ++lastMessage;
     const answer = (failed: boolean) => {
       clearTimeout(timeout);
@@ -460,6 +474,7 @@ export function createAppHostState(app: App): AppHostState {
     reportVizState,
     reportVizFailure,
     askVizPoint,
+    askVizQuery,
     closeVizMessage,
     pickVizChart,
     askAboutRange,

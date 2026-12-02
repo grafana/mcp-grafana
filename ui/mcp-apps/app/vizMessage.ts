@@ -74,3 +74,24 @@ export function vizMessageText(spec: VizSpec, { series, point }: MessageRequest)
   }
   return undefined;
 }
+
+const MAX_QUERY_CHARS = constants.maxQueryMessageChars.value;
+// state.35: a lone surrogate goes before state.23, because a language can write it in more than one way.
+const LONE_SURROGATE = /\p{Cs}/gu;
+
+/**
+ * The text of Ask in chat for the queries (state.39), or undefined when it is longer than maxQueryMessageChars
+ * (state.40). The targets and the uid are the tool arguments of the model, so they go in as they are.
+ */
+export function vizQueryMessageText(spec: VizSpec): string | undefined {
+  const values: Record<string, string> = {
+    queries: JSON.stringify(spec.panel.targets),
+    datasource: JSON.stringify(spec.panel.datasource.uid),
+    chart: quote((spec.panel.title || spec.panel.type).replace(LONE_SURROGATE, '')),
+    from: new Date(spec.data.range.from).toISOString(),
+    to: new Date(spec.data.range.to).toISOString(),
+  };
+  // One pass, so a placeholder in a value stays as it is.
+  const text = PATTERNS.get('query')!.replace(/<(\w+)>/g, (match, name: string) => values[name] ?? match);
+  return [...text].length <= MAX_QUERY_CHARS ? text : undefined;
+}

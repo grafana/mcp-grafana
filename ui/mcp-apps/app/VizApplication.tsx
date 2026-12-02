@@ -8,6 +8,7 @@ import '../styles.css';
 import type { AppHostState } from './appHostState';
 import { ChartPicker } from './ChartPicker';
 import { VizMessageError } from './VizMessageError';
+import { vizQueryMessageText } from './vizMessage';
 import { queryMeta } from './queryMeta';
 import type { Renderer } from './loadRenderer';
 import { buildVizSpec, shownChart, type VizArgs, type VizSpec, vizCharts } from './vizSpec';
@@ -46,6 +47,11 @@ export function VizApplication({ host }: { host: AppHostState }) {
     () => (vizArgs && viz ? queryMeta(vizArgs, viz, timeZone) : undefined),
     [vizArgs, viz, timeZone],
   );
+  // state.38, state.40: Ask in chat for the queries, when the Host takes text and the text fits.
+  const askQuery = useMemo(
+    () => (spec && state.messages && vizQueryMessageText(spec) !== undefined ? () => host.askVizQuery(spec) : undefined),
+    [host, spec, state.messages],
+  );
   const messageFeedback: McpAppFeedback | undefined = !vizMessage
     ? undefined
     : 'sending' in vizMessage
@@ -83,7 +89,15 @@ export function VizApplication({ host }: { host: AppHostState }) {
               : messageFeedback
       }
     >
-      {vizArgs && <QueryBlock datasource={vizArgs.datasourceUid} queries={queries} meta={meta} />}
+      {vizArgs && (
+        <QueryBlock
+          datasource={vizArgs.datasourceUid}
+          queries={queries}
+          meta={meta}
+          onAsk={askQuery}
+          askBusy={!!vizMessage && 'sending' in vizMessage}
+        />
+      )}
       {spec && !loadFailure ? (
         <RendererView
           spec={spec}
