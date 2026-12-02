@@ -273,7 +273,7 @@ test('Ask in chat in the query block sends the queries to the chat (state.38, st
   await page.goto('/');
   const app = appFrame(page);
   await rendered(app);
-  await app.getByRole('button', { name: 'Ask in chat' }).click();
+  await app.getByRole('button', { name: 'Explain query' }).click();
   await expect.poll(() => events(page, 'message')).toHaveLength(1);
   const [message] = await events(page, 'message');
   expect(message.role).toBe('user');

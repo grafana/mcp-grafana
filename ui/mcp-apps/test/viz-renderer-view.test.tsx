@@ -457,7 +457,7 @@ describe('query block', () => {
 });
 
 describe('Ask in chat for the queries (state.38 to state.41)', () => {
-  const button = () => screen.queryByRole<HTMLButtonElement>('button', { name: 'Ask in chat' });
+  const button = () => screen.queryByRole<HTMLButtonElement>('button', { name: 'Explain query' });
 
   it('sends the query text of the drawn spec as a user message (state.39)', async () => {
     const sendMessage = vi.fn(async () => ({}));

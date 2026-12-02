@@ -84,8 +84,8 @@ export function QueryBlock({ datasource, queries, meta, onAsk, askBusy }: QueryB
             variant="ghost"
             size="xs"
             className={styles.iconButton}
-            aria-label="Ask in chat"
-            title="Ask in chat"
+            aria-label="Explain query"
+            title="Explain query"
             disabled={askBusy}
             onClick={onAsk}
           >

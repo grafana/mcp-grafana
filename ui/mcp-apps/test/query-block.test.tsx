@@ -113,16 +113,16 @@ describe('QueryBlock Ask in chat', () => {
   it('shows Ask in chat only with onAsk, and calls it on a click', () => {
     const onAsk = vi.fn();
     const { rerender } = render(<QueryBlock datasource="prometheus" queries={queries} />);
-    expect(screen.queryByRole('button', { name: 'Ask in chat' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Explain query' })).toBeNull();
     rerender(<QueryBlock datasource="prometheus" queries={queries} onAsk={onAsk} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Ask in chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Explain query' }));
     expect(onAsk).toHaveBeenCalledTimes(1);
   });
 
   it('turns Ask in chat off while busy', () => {
     const onAsk = vi.fn();
     render(<QueryBlock datasource="prometheus" queries={queries} onAsk={onAsk} askBusy />);
-    const ask = screen.getByRole<HTMLButtonElement>('button', { name: 'Ask in chat' });
+    const ask = screen.getByRole<HTMLButtonElement>('button', { name: 'Explain query' });
     expect(ask.disabled).toBe(true);
     fireEvent.click(ask);
     expect(onAsk).not.toHaveBeenCalled();
