@@ -215,6 +215,17 @@ func queryDatasource(ctx context.Context, args QueryDatasourceParams) (*mcp.Call
 	if err != nil {
 		return nil, err
 	}
+	// Best effort, and alongside the query so the chart does not wait for it: without the name the App shows the UID.
+	name := make(chan string, 1)
+	go func() {
+		defer close(name)
+		if mcpgrafana.GrafanaClientFromContext(ctx) == nil {
+			return
+		}
+		if ds, err := datasource.ByUID(ctx, args.DatasourceUID); err == nil {
+			name <- ds.Name
+		}
+	}()
 	// The raw body, so that data.results is the results object of the response with no change (tool.15). The
 	// results are in the structured content as they came, and Grafana writes compact JSON, so a body past the budget
 	// gives a result past it: stop reading there (tool.24).
@@ -262,12 +273,7 @@ func queryDatasource(ctx context.Context, args QueryDatasourceParams) (*mcp.Call
 	if url, err := grafanaBaseURLFromContext(ctx); err == nil {
 		result.GrafanaURL = url
 	}
-	// Best effort: without the name the App shows the UID.
-	if mcpgrafana.GrafanaClientFromContext(ctx) != nil {
-		if ds, err := datasource.ByUID(ctx, args.DatasourceUID); err == nil {
-			result.DatasourceName = ds.Name
-		}
-	}
+	result.DatasourceName = <-name
 	// Past the budget the Source gives the too-large tool error, and no structured content (tool.24). The size is that
 	// of the result with the results as they came, so they are not encoded again here; json.Marshal compacts them
 	// later, so the result is never larger.

@@ -83,7 +83,10 @@ export function VizApplication({ host }: { host: AppHostState }) {
               : messageFeedback
       }
     >
-      {vizArgs && <QueryBlock datasource={vizDatasourceLabel(vizArgs, viz)} queries={queries} meta={meta} />}
+      {vizArgs && <QueryBlock
+          datasource={vizDatasourceLabel(vizArgs, viz)}
+          datasourceTitle={vizArgs.datasourceUid}
+          queries={queries} meta={meta} />}
       {spec && !loadFailure ? (
         <RendererView
           spec={spec}
