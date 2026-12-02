@@ -74,7 +74,11 @@ jobs:
             -e MCP_GRAFANA_BINARY=/work/dist/mcp-grafana \
             -v "$GITHUB_WORKSPACE:/work" -w /work/ui/mcp-apps \
             mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579 \
-            pnpm run test:e2e --reporter=list,html,json
+            sh -ec '
+              npm install --global --prefix /tmp/pnpm "$(node -p "require(\"/work/package.json\").packageManager")"
+              export PATH="/tmp/pnpm/bin:$PATH"
+              pnpm run test:e2e --reporter=list,html,json
+            '
       - name: Report browser tests to Bench
         if: ${{ !cancelled() && hashFiles('ui/mcp-apps/test-results/bench-e2e.json') != '' }}
         run: |
