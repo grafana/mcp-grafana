@@ -268,6 +268,11 @@ func (f *fakeSaveGrafana) serve(t *testing.T) *httptest.Server {
 			answer(200, saveV2Dashboard())
 		case strings.HasPrefix(path, "/apis/"+dashboardAPIGroup+"/v2beta1/") && r.Method == http.MethodPost:
 			decode()
+			if f.write == "not-found" {
+				// Grafana answers a missing folder of a new dashboard with a 404 NotFound of the folder.
+				k8sStatus(404, "NotFound")
+				return
+			}
 			created := maps.Clone(f.written)
 			created["metadata"] = map[string]any{"name": "new-v2-uid", "generation": 1}
 			answer(201, created)
@@ -490,6 +495,14 @@ func TestSaveChartLegacyRows(t *testing.T) {
 	require.True(t, got.IsError)
 	assert.Contains(t, saveResultText(got), "old rows layout")
 	assert.Zero(t, f.writes)
+}
+
+// A v2 create into a missing folder is the save-not-found refusal of the folder, as a v1 create is.
+func TestSaveChartNewDashboardSchemaV2MissingFolder(t *testing.T) {
+	f := &fakeSaveGrafana{schemaV2: true, write: "not-found", version: "13.0.0"}
+	got := callSaveChart(t, f, saveArgs(t, map[string]any{"title": "HTTP requests", "folderUid": "gone"}, saveTestChart()))
+	require.True(t, got.IsError)
+	assert.Equal(t, errSaveNotFound("folder").Error(), saveResultText(got))
 }
 
 // With --dashboard-schema v2, a new dashboard has the v2 schema, as update_dashboard requires.
