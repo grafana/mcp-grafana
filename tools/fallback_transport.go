@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 )
 
 // datasourceFallbackTransport is an http.RoundTripper that tries a primary
@@ -60,9 +61,68 @@ func (t *datasourceFallbackTransport) shouldRetry(status int) bool {
 }
 
 // fallbackEndpoints caches which datasource proxy paths need the fallback
-// endpoint. Key is the primary base path plus request path suffix, value is
-// true if fallback is needed.
+// endpoint. The key is the primary base path plus the request path suffix;
+// the value is a fallbackEntry. Entries expire after fallbackEndpointTTL, so
+// one transient primary failure doesn't pin the fallback until restart, and
+// each datasource holds at most maxFallbackEntriesPerDatasource entries, so
+// distinct paths (trace IDs, label names) can't grow the cache without bound.
 var fallbackEndpoints sync.Map
+
+// fallbackStoreMu serializes cap checks and stores in fallbackEndpoints.
+var fallbackStoreMu sync.Mutex
+
+type fallbackEntry struct {
+	primaryBase string
+	expires     time.Time
+}
+
+const (
+	fallbackEndpointTTL             = time.Hour
+	maxFallbackEntriesPerDatasource = 64
+)
+
+// fallbackNow is the clock for fallback cache expiry; tests replace it.
+var fallbackNow = time.Now
+
+// lookupFallback reports whether a live entry exists for key, deleting it if
+// it has expired.
+func lookupFallback(key string) bool {
+	v, ok := fallbackEndpoints.Load(key)
+	if !ok {
+		return false
+	}
+	if fallbackNow().Before(v.(fallbackEntry).expires) {
+		return true
+	}
+	fallbackEndpoints.CompareAndDelete(key, v)
+	return false
+}
+
+// storeFallback records that key needs the fallback. A new key is refused
+// when the datasource already holds the maximum number of live entries;
+// expired entries for that datasource are dropped while counting.
+func storeFallback(primaryBase, key string) {
+	fallbackStoreMu.Lock()
+	defer fallbackStoreMu.Unlock()
+	now := fallbackNow()
+	_, exists := fallbackEndpoints.Load(key)
+	if !exists {
+		count := 0
+		fallbackEndpoints.Range(func(k, v any) bool {
+			e := v.(fallbackEntry)
+			if !now.Before(e.expires) {
+				fallbackEndpoints.Delete(k)
+			} else if e.primaryBase == primaryBase {
+				count++
+			}
+			return true
+		})
+		if count >= maxFallbackEntriesPerDatasource {
+			return
+		}
+	}
+	fallbackEndpoints.Store(key, fallbackEntry{primaryBase: primaryBase, expires: now.Add(fallbackEndpointTTL)})
+}
 
 func newDatasourceFallbackTransport(wrapped http.RoundTripper, primaryBase, fallbackBase string) http.RoundTripper {
 	return &datasourceFallbackTransport{
@@ -90,11 +150,13 @@ func newLegacyDatasourceFallbackTransport(wrapped http.RoundTripper, primaryBase
 }
 
 func (t *datasourceFallbackTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	cacheKey := t.fallbackCacheKey(req)
+	// Requests outside primaryBase have no cache key and are never cached.
+	cacheKey, cacheable := t.fallbackCacheKey(req)
+	cacheable = cacheable && !t.legacy
 
 	// Check cache: if we already know the fallback works, use it directly.
-	if !t.legacy {
-		if useFallback, ok := fallbackEndpoints.Load(cacheKey); ok && useFallback.(bool) {
+	if cacheable {
+		if lookupFallback(cacheKey) {
 			return t.wrapped.RoundTrip(t.rewriteRequest(req, t.primaryBase, t.fallbackBase))
 		}
 	}
@@ -157,8 +219,8 @@ func (t *datasourceFallbackTransport) RoundTrip(req *http.Request) (*http.Respon
 	// successful (2xx) response.  A 4xx from the fallback means neither path
 	// is working for this particular request; caching it would silently break
 	// all subsequent calls that would otherwise succeed via the primary path.
-	if !t.legacy && retryResp.StatusCode >= 200 && retryResp.StatusCode < 300 {
-		fallbackEndpoints.Store(cacheKey, true)
+	if cacheable && retryResp.StatusCode >= 200 && retryResp.StatusCode < 300 {
+		storeFallback(t.primaryBase, cacheKey)
 	}
 
 	return retryResp, nil
@@ -178,18 +240,20 @@ func isHTMLResponse(resp *http.Response) bool {
 	return err == nil && mediaType == "text/html"
 }
 
-func (t *datasourceFallbackTransport) fallbackCacheKey(req *http.Request) string {
+// fallbackCacheKey returns the cache key for req. ok is false when the
+// request path doesn't start with primaryBase; such requests aren't cached.
+func (t *datasourceFallbackTransport) fallbackCacheKey(req *http.Request) (key string, ok bool) {
 	path := req.URL.EscapedPath()
 	if path == "" {
 		path = req.URL.Path
 	}
 
-	suffix, ok := strings.CutPrefix(path, t.primaryBase)
-	if !ok {
-		return t.primaryBase + "\x00" + path
+	suffix, found := strings.CutPrefix(path, t.primaryBase)
+	if !found {
+		return "", false
 	}
 
-	return t.primaryBase + suffix
+	return t.primaryBase + suffix, true
 }
 
 func (t *datasourceFallbackTransport) rewriteRequest(req *http.Request, from, to string) *http.Request {

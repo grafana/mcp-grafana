@@ -1,10 +1,12 @@
 package tools
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -407,4 +409,83 @@ func TestDatasourceProxyPaths(t *testing.T) {
 	resources, proxy := datasourceProxyPaths("my-uid-123")
 	assert.Equal(t, "/api/datasources/uid/my-uid-123/resources", resources)
 	assert.Equal(t, "/api/datasources/proxy/uid/my-uid-123", proxy)
+}
+
+func countFallbackEntries() int {
+	n := 0
+	fallbackEndpoints.Range(func(_, _ any) bool { n++; return true })
+	return n
+}
+
+func TestDatasourceFallbackTransport_CacheBoundedPerDatasource(t *testing.T) {
+	resetFallbackCache()
+	const primary = "/api/datasources/uid/test-uid/resources"
+	const fallback = "/api/datasources/proxy/uid/test-uid"
+	mock := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if strings.HasPrefix(req.URL.Path, primary) {
+			return newMockResponse(http.StatusForbidden), nil
+		}
+		return newMockResponse(http.StatusOK), nil
+	})
+	rt := newDatasourceFallbackTransport(mock, primary, fallback)
+
+	for i := 0; i < maxFallbackEntriesPerDatasource*2; i++ {
+		req, _ := http.NewRequest("GET", fmt.Sprintf("http://grafana.example.com%s/api/traces/%d", primary, i), nil)
+		resp, err := rt.RoundTrip(req)
+		require.NoError(t, err)
+		assert.Equal(t, http.StatusOK, resp.StatusCode)
+	}
+	assert.Equal(t, maxFallbackEntriesPerDatasource, countFallbackEntries())
+}
+
+func TestDatasourceFallbackTransport_RequestOutsidePrimaryBaseNotCached(t *testing.T) {
+	resetFallbackCache()
+	mock := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		return newMockResponse(http.StatusOK), nil
+	})
+	rt := newDatasourceFallbackTransport(mock, "/api/datasources/uid/a/resources", "/api/datasources/proxy/uid/a")
+	// Not under primaryBase, so even a retried success must not be stored.
+	ft := rt.(*datasourceFallbackTransport)
+	req, _ := http.NewRequest("GET", "http://grafana.example.com/other/path", nil)
+	_, ok := ft.fallbackCacheKey(req)
+	assert.False(t, ok)
+	_, err := rt.RoundTrip(req)
+	require.NoError(t, err)
+	assert.Equal(t, 0, countFallbackEntries())
+}
+
+func TestDatasourceFallbackTransport_ExpiredEntryTriesPrimaryAgain(t *testing.T) {
+	resetFallbackCache()
+	now := time.Now()
+	fallbackNow = func() time.Time { return now }
+	t.Cleanup(func() { fallbackNow = time.Now })
+
+	mock := &mockTransport{
+		responses: map[string]*http.Response{
+			"/api/datasources/uid/test-uid/resources": newMockResponse(http.StatusForbidden),
+			"/api/datasources/proxy/uid/test-uid":     newMockResponse(http.StatusOK),
+		},
+	}
+	rt := newDatasourceFallbackTransport(mock,
+		"/api/datasources/uid/test-uid/resources",
+		"/api/datasources/proxy/uid/test-uid",
+	)
+	newReq := func() *http.Request {
+		r, _ := http.NewRequest("GET", "http://grafana.example.com/api/datasources/uid/test-uid/resources/api/v1/labels", nil)
+		return r
+	}
+
+	_, err := rt.RoundTrip(newReq())
+	require.NoError(t, err)
+	require.Len(t, mock.requests, 2)
+
+	_, err = rt.RoundTrip(newReq())
+	require.NoError(t, err)
+	require.Len(t, mock.requests, 3, "live entry goes straight to the fallback")
+
+	now = now.Add(fallbackEndpointTTL + time.Second)
+	_, err = rt.RoundTrip(newReq())
+	require.NoError(t, err)
+	require.Len(t, mock.requests, 5, "expired entry tries the primary again")
+	assert.Contains(t, mock.requests[3].URL.Path, "/api/datasources/uid/test-uid/resources")
 }
