@@ -37,6 +37,15 @@ func mustLoadCoreRegistry() ([]coreRow, string) {
 	return panels.Charts, version
 }
 
+func coreRowByName(chart string) *coreRow {
+	for i := range coreRows {
+		if coreRows[i].Chart == chart {
+			return &coreRows[i]
+		}
+	}
+	return nil
+}
+
 type corePanel struct {
 	panel   map[string]any
 	dropped []string
@@ -44,12 +53,7 @@ type corePanel struct {
 
 // coreSavePanel makes the core panel of the chart (save.2, save.10), or refuses a chart with none (save.7).
 func coreSavePanel(chart QueryDatasourceParams) (corePanel, error) {
-	var row *coreRow
-	for i := range coreRows {
-		if coreRows[i].Chart == string(chart.Type) {
-			row = &coreRows[i]
-		}
-	}
+	row := coreRowByName(string(chart.Type))
 	if row == nil || row.Panel == "none" {
 		var with []string
 		for _, r := range coreRows {
@@ -65,7 +69,7 @@ func coreSavePanel(chart QueryDatasourceParams) (corePanel, error) {
 	}
 
 	defaults := map[string]any{}
-	var dropped []string
+	dropped := []string{}
 	if chart.Unit != "" {
 		if slices.Contains(row.FieldOptions, "unit") {
 			defaults["unit"] = chart.Unit
@@ -82,7 +86,7 @@ func coreSavePanel(chart QueryDatasourceParams) (corePanel, error) {
 	if title := chart.Title.text(); title != "" {
 		panel["title"] = title
 	}
-	return corePanel{panel: panel, dropped: append([]string{}, dropped...)}, nil
+	return corePanel{panel: panel, dropped: dropped}, nil
 }
 
 // checkCoreVersion refuses a save to a Grafana older than coreVersion, or of a version that is not known (save.9).

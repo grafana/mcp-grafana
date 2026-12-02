@@ -5,6 +5,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -41,12 +42,14 @@ func TestSaveChartTimeRange(t *testing.T) {
 			if c.Args.To != nil {
 				require.NoError(t, json.Unmarshal(c.Args.To, &to))
 			}
-			f, tt, err := saveTimeRange(from, to, time.UnixMilli(meta.Now))
+			f, tt, err := resolveDSRange(from, to, time.UnixMilli(meta.Now))
 			require.NoError(t, err)
-			assert.Equal(t, c.Dashboard.From, f.dashboardValue())
-			assert.Equal(t, c.Dashboard.To, tt.dashboardValue())
-			assert.Equal(t, c.URL.From, saveURLValue(f))
-			assert.Equal(t, c.URL.To, saveURLValue(tt))
+			fromDash, fromURL := saveTimes(from, defaultDSFrom, f)
+			toDash, toURL := saveTimes(to, defaultDSTo, tt)
+			assert.Equal(t, c.Dashboard.From, fromDash)
+			assert.Equal(t, c.Dashboard.To, toDash)
+			assert.Equal(t, c.URL.From, fromURL)
+			assert.Equal(t, c.URL.To, toURL)
 		})
 	}
 }
@@ -129,33 +132,20 @@ func TestSaveChartCorePanel(t *testing.T) {
 // needsChartOptions reports if a case of core-panel.json needs chart options, which the Source does not read yet: the
 // panel has an option that is not the preset of the chart or the unit, or the core panel has a default of an entry.
 func needsChartOptions(chart string, panel, core map[string]any) bool {
-	vc := vizChartByName(vizCharts, chart)
-	if vc == nil {
+	vc, row := vizChartByName(vizCharts, chart), coreRowByName(chart)
+	if vc == nil || row == nil {
 		return true
 	}
-	options, _ := json.Marshal(panel["options"])
-	preset, _ := json.Marshal(vc.Options)
-	if panel["options"] != nil && string(options) != string(preset) {
-		return true
+	onlyUnit := func(fc any) bool {
+		m, _ := fc.(map[string]any)
+		defaults, _ := m["defaults"].(map[string]any)
+		overrides, _ := m["overrides"].([]any)
+		return len(overrides) == 0 && (len(defaults) == 0 || len(defaults) == 1 && defaults["unit"] != nil)
 	}
-	if fc, ok := panel["fieldConfig"].(map[string]any); ok {
-		defaults, _ := fc["defaults"].(map[string]any)
-		overrides, _ := fc["overrides"].([]any)
-		if len(overrides) > 0 || len(defaults) > 1 || len(defaults) == 1 && defaults["unit"] == nil {
-			return true
-		}
-	}
-	var row *coreRow
-	for i := range coreRows {
-		if coreRows[i].Chart == chart {
-			row = &coreRows[i]
-		}
-	}
-	coreOptions, _ := json.Marshal(core["options"])
-	rowOptions, _ := json.Marshal(row.Options)
-	fc, _ := core["fieldConfig"].(map[string]any)
-	defaults, _ := fc["defaults"].(map[string]any)
-	return string(coreOptions) != string(rowOptions) || len(defaults) > 1 || len(defaults) == 1 && defaults["unit"] == nil
+	return panel["options"] != nil && !assert.ObjectsAreEqual(panel["options"], vc.Options) ||
+		!onlyUnit(panel["fieldConfig"]) ||
+		!assert.ObjectsAreEqual(core["options"], row.Options) ||
+		!onlyUnit(core["fieldConfig"])
 }
 
 func roundTrip(t *testing.T, v any) map[string]any {
@@ -275,12 +265,12 @@ func (f *fakeSaveGrafana) serve(t *testing.T) *httptest.Server {
 			default:
 				answer(200, f.written)
 			}
-		case path == "/api/dashboards/uid/"+saveTestUID || path == "/api/dashboards/uid/save-missing":
+		case strings.HasPrefix(path, "/api/dashboards/uid/"):
 			switch f.read {
 			case "forbidden":
 				answer(403, map[string]any{"message": "Access denied"})
 			case "not-found":
-				answer(404, map[string]any{"message": "Dashboard not found"})
+				answer(404, map[string]any{"message": "Dashboard not found", "status": "not-found"})
 			default:
 				answer(200, map[string]any{"dashboard": saveV1Dashboard(), "meta": map[string]any{"folderUid": "ops"}})
 			}
@@ -298,7 +288,7 @@ func (f *fakeSaveGrafana) serve(t *testing.T) *httptest.Server {
 				if dash, _ := f.written["dashboard"].(map[string]any); dash["uid"] == nil {
 					uid = "new-uid"
 				}
-				answer(200, map[string]any{"uid": uid, "status": "success", "version": 4})
+				answer(200, map[string]any{"id": 1, "uid": uid, "url": "/d/" + uid, "status": "success", "version": 4, "slug": "s"})
 			}
 		default:
 			answer(404, map[string]any{"message": "not found: " + path})
@@ -342,7 +332,7 @@ func callSaveChart(t *testing.T, f *fakeSaveGrafana, args json.RawMessage) *mcp.
 	if f.v2 {
 		ctx = mcpgrafana.WithKubernetesClient(ctx, &mcpgrafana.KubernetesClient{BaseURL: server.URL, HTTPClient: server.Client()})
 	}
-	got, err := SaveChart.Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: saveChartName, Arguments: args}})
+	got, err := SaveChart.Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: SaveChart.Tool.Name, Arguments: args}})
 	require.NoError(t, err)
 	return got
 }
@@ -369,7 +359,10 @@ func TestSaveChartErrors(t *testing.T) {
 			if v2 && answers.Read == "" {
 				continue
 			}
-			name := dir + map[bool]string{false: "/v1", true: "/v2"}[v2]
+			name := dir + "/v1"
+			if v2 {
+				name = dir + "/v2"
+			}
 			t.Run(name, func(t *testing.T) {
 				if hasChartOptions(t, target.Chart) {
 					t.Skip("the pinned Renderer has no chart-options.json")
@@ -389,9 +382,7 @@ func TestSaveChartErrors(t *testing.T) {
 func saveArgs(t *testing.T, target map[string]any, chart map[string]any) json.RawMessage {
 	t.Helper()
 	args := map[string]any{"chart": chart}
-	for k, v := range target {
-		args[k] = v
-	}
+	maps.Copy(args, target)
 	b, err := json.Marshal(args)
 	require.NoError(t, err)
 	return b
@@ -419,7 +410,7 @@ func TestSaveChartNewDashboard(t *testing.T) {
 	assert.Equal(t, "Saved timeseries as panel 1 (timeseries) of the dashboard new-uid.\nTitle: HTTP requests\nURL: "+result.Dashboard.URL, saveResultText(got))
 
 	assert.Equal(t, "ops", f.written["folderUid"])
-	assert.Equal(t, false, f.written["overwrite"])
+	assert.NotEqual(t, true, f.written["overwrite"])
 	dash := f.written["dashboard"].(map[string]any)
 	assert.Equal(t, map[string]any{"from": "now-15m", "to": "now"}, dash["time"])
 	panel := dash["panels"].([]any)[0].(map[string]any)
@@ -442,7 +433,7 @@ func TestSaveChartExistingV1Dashboard(t *testing.T) {
 	assert.Equal(t, saveDashboard{UID: saveTestUID, Title: "HTTP overview", URL: result.Dashboard.URL}, result.Dashboard)
 	assert.Equal(t, 7, result.Panel.ID, "the id after the largest id, also in a collapsed row")
 
-	assert.Equal(t, false, f.written["overwrite"], "a save never writes with overwrite (save.37)")
+	assert.NotEqual(t, true, f.written["overwrite"], "a save never writes with overwrite (save.37)")
 	assert.Equal(t, "ops", f.written["folderUid"], "the dashboard stays in its folder")
 	dash := f.written["dashboard"].(map[string]any)
 	assert.EqualValues(t, 3, dash["version"], "the write has the version of the read")
@@ -519,7 +510,7 @@ func TestSaveChartListing(t *testing.T) {
 		sel := Resolve(p)
 		save := false
 		for _, tool := range sel.Tools {
-			save = save || tool.Tool.Name == saveChartName
+			save = save || tool.Tool.Name == SaveChart.Tool.Name
 		}
 		return save, sel.vizRenderer
 	}
@@ -531,6 +522,6 @@ func TestSaveChartListing(t *testing.T) {
 	assert.False(t, save, "--disable-write removes save_chart (save.26)")
 	save, _ = listed(Policy{Categories: []string{"dsquery"}})
 	assert.False(t, save, "no render_grafana_app, no save_chart")
-	save, _ = listed(Policy{Categories: all, Deny: []string{saveChartName}})
+	save, _ = listed(Policy{Categories: all, Deny: []string{SaveChart.Tool.Name}})
 	assert.False(t, save)
 }

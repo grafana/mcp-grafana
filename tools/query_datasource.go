@@ -215,6 +215,9 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, saveLi
 	if err != nil {
 		return nil, err
 	}
+	// The check of save.available runs next to the query (tool.51).
+	canSave := make(chan bool, 1)
+	go func() { canSave <- saveListed && saveAllowed(ctx) }()
 	client, baseURL, err := newDSQueryHTTPClient(ctx)
 	if err != nil {
 		return nil, err
@@ -260,7 +263,7 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, saveLi
 			CapturedAt: capturedAt,
 			Results:    rawResults,
 		},
-		Save:  dsSave{Available: saveListed && saveAllowed(userActions(ctx))},
+		Save:  dsSave{Available: <-canSave},
 		notes: failedQueryNotes(results),
 	}
 	// The App links to Grafana when the Source knows a URL a browser can open (tool.27).
