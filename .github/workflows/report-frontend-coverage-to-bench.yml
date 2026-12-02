@@ -23,7 +23,7 @@ jobs:
           tools: node pnpm
       - name: Install frontend dependencies
         working-directory: ui/mcp-apps
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        run: pnpm install --frozen-lockfile
       - name: Collect frontend coverage
         working-directory: ui/mcp-apps
         run: pnpm test --config vitest.coverage.config.ts --coverage

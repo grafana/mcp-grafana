@@ -127,18 +127,20 @@ are written directly into the checkout, owned by the current user.
 
 ```sh
 snapshot_tmp="$(mktemp -d)"
-mkdir "$snapshot_tmp/node_modules"
+mkdir "$snapshot_tmp/node_modules" "$snapshot_tmp/root_node_modules" "$snapshot_tmp/panel_node_modules"
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o "$snapshot_tmp/mcp-grafana" ./cmd/mcp-grafana
 
 docker run --rm --init --ipc=host --platform linux/arm64 \
   --user "$(id -u):$(id -g)" \
   -e HOME=/tmp -e CI=true -e MCP_GRAFANA_BINARY=/tmp/mcp-grafana \
   -v "$PWD:/work" \
+  -v "$snapshot_tmp/root_node_modules:/work/node_modules" \
+  -v "$snapshot_tmp/panel_node_modules:/work/ui/panel-viewer/node_modules" \
   -v "$snapshot_tmp/node_modules:/work/ui/mcp-apps/node_modules" \
   -v "$snapshot_tmp/mcp-grafana:/tmp/mcp-grafana:ro" \
   -w /work/ui/mcp-apps \
   mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579 \
-  sh -c 'npm install --global --prefix /tmp/pnpm pnpm@12.15.0 && export PATH="/tmp/pnpm/bin:$PATH" && pnpm install --frozen-lockfile --ignore-scripts && pnpm run test:e2e viz-screenshots.spec.ts --update-snapshots "$@"' \
+  sh -c 'npm install --global --prefix /tmp/pnpm pnpm@12.15.0 && export PATH="/tmp/pnpm/bin:$PATH" && pnpm install --frozen-lockfile && pnpm run test:e2e viz-screenshots.spec.ts --update-snapshots "$@"' \
   sh --grep 'visual smoke:'
 
 rm -r "$snapshot_tmp"

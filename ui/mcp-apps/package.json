@@ -66,6 +66,5 @@
     "dist",
     "styles.css",
     "README.md"
-  ],
-  "packageManager": "pnpm@12.15.0"
+  ]
 }

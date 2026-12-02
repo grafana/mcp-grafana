@@ -12,7 +12,7 @@ wheels/
 .cursor/
 
 # UI app build artifacts
-ui/*/node_modules/
+node_modules/
 ui/**/coverage/
 
 # Virtual environments

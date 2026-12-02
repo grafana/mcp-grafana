@@ -2,10 +2,14 @@
 
 ## Frontend validation
 
+The UI packages share a root `pnpm-workspace.yaml` and `pnpm-lock.yaml`. Run `pnpm install`
+from the repository root to install both. Install lifecycle scripts are disabled in workspace settings.
+Use `pnpm --filter @mcp-grafana/mcp-apps <command>` from the root, or run commands in the package directory.
+
 From `ui/mcp-apps`:
 
 ```bash
-pnpm install --frozen-lockfile --ignore-scripts
+pnpm install --frozen-lockfile
 pnpm run typecheck
 pnpm test
 ```
@@ -52,7 +56,7 @@ To run the App:
    If the Verify UI bundles check fails, the bundles do not match the source. That blocks
    approval until the author pushes rebuilt bundles. Do not review a local rebuild in their place.
 2. Open the App in a host:
-   - **Preview host.** From `ui/mcp-apps`, run `pnpm install --frozen-lockfile --ignore-scripts`, then `pnpm run dev`.
+   - **Preview host.** From `ui/mcp-apps`, run `pnpm install --frozen-lockfile`, then `pnpm run dev`.
      Go must be on the PATH, because the host builds the Go server. Open http://127.0.0.1:5194
      and select a scenario: chart, trace, panel, error, or a visualization fixture.
      The fixtures do not query Grafana. Use a checkout whose path has no directory that starts

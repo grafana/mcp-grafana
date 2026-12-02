@@ -5,7 +5,7 @@ Reusable React shell, a visualization library, and the shared, self-contained Gr
 ## Build and check
 
 ```sh
-pnpm install --frozen-lockfile --ignore-scripts
+pnpm install --frozen-lockfile
 pnpm run typecheck
 pnpm test
 pnpm run build

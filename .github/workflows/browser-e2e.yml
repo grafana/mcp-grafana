@@ -28,6 +28,9 @@ jobs:
           filters: |
             browser:
               - 'ui/**'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'package.json'
               - 'scripts/bench/**'
               - '.github/actions/setup-bench/**'
               - 'ui_*.go'

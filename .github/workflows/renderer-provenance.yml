@@ -10,13 +10,19 @@ on:
     paths:
       - 'ui/mcp-apps/renderer/RENDERER'
       - 'ui/mcp-apps/scripts/renderer.mjs'
-      - 'ui/mcp-apps/package-lock.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'package.json'
+      - 'ui/mcp-apps/package.json'
       - '.github/workflows/renderer-provenance.yml'
   pull_request:
     paths:
       - 'ui/mcp-apps/renderer/RENDERER'
       - 'ui/mcp-apps/scripts/renderer.mjs'
-      - 'ui/mcp-apps/package-lock.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'package.json'
+      - 'ui/mcp-apps/package.json'
       - '.github/workflows/renderer-provenance.yml'
 
 permissions:
@@ -39,7 +45,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: ui/mcp-apps
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        run: pnpm install --frozen-lockfile
 
       # The trusted repository and signer are constants in scripts/renderer.mjs, not values from RENDERER, so a pin
       # that names another repository or workflow fails here.

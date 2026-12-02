@@ -44,5 +44,5 @@ runs:
           ~/go/pkg/mod
           ~/.local/share/pnpm/store
           ~/.cache/uv
-        key: deps-${{ runner.os }}-${{ github.job }}-${{ hashFiles('mise.toml', '**/go.sum', 'ui/*/pnpm-lock.yaml', 'tests/uv.lock') }}
+        key: deps-${{ runner.os }}-${{ github.job }}-${{ hashFiles('mise.toml', '**/go.sum', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '**/package.json', 'tests/uv.lock') }}
         restore-keys: deps-${{ runner.os }}-${{ github.job }}-

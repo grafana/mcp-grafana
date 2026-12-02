@@ -67,7 +67,7 @@ dependencies are available from public npm.
 
 ```sh
 cd ui/mcp-apps
-pnpm install --frozen-lockfile --ignore-scripts
+pnpm install --frozen-lockfile
 pnpm test
 pnpm run build
 ```

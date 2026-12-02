@@ -79,4 +79,4 @@ build is in place. The next command without `RENDERER_LOCAL_DIR` replaces it wit
 ## Proxy
 
 The download reads `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`. If your network allows traffic only through a proxy,
-set them before the first `pnpm test` or `pnpm run build`. pnpm uses its own proxy configuration for `pnpm install --frozen-lockfile --ignore-scripts`.
+set them before the first `pnpm test` or `pnpm run build`. pnpm uses its own proxy configuration for `pnpm install --frozen-lockfile`.

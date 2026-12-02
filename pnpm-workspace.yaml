@@ -1,0 +1,5 @@
+packages:
+  - 'ui/*'
+
+# Preserve the repository policy: installs never execute lifecycle scripts.
+ignoreScripts: true

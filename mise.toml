@@ -47,16 +47,7 @@ run = "docker build -t mcp-grafana:latest ."
 
 [tasks.build-ui]
 description = "Rebuild MCP App UI bundles under ui/. The built artifacts are committed for `go:embed`, so this only needs to run when ui/*/src changes"
-run = """
-#!/usr/bin/env bash
-set -euo pipefail
-for dir in ui/*/; do
-  if [ -f "$dir/package.json" ]; then
-    echo "Building $dir..."
-    (cd "$dir" && pnpm install --frozen-lockfile --ignore-scripts && pnpm run build)
-  fi
-done
-"""
+run = ["pnpm install --frozen-lockfile", "pnpm -r run build"]
 
 # =============================================================================
 # LINT
