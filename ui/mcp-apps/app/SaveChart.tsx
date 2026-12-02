@@ -1,5 +1,5 @@
-import { css } from '@emotion/css';
-import { Save } from 'lucide-react';
+import { css } from "@emotion/css";
+import { Save } from "lucide-react";
 import {
   type CSSProperties,
   type FormEvent,
@@ -9,14 +9,14 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-} from 'react';
-import { createPortal } from 'react-dom';
+} from "react";
+import { createPortal } from "react-dom";
 
-import { Button, getDesignTokens } from '../src/design';
-import { placeMenu } from '../src/Picker';
-import { getPickerStyles } from '../src/Picker.styles';
-import type { AppHostSnapshot } from './appHostState';
-import type { SaveSearchHit, SaveTarget } from './vizSave';
+import { Button, getDesignTokens } from "../src/design";
+import { placeMenu } from "../src/Picker";
+import { getPickerStyles } from "../src/Picker.styles";
+import type { AppHostSnapshot } from "./appHostState";
+import type { SaveSearchHit, SaveTarget } from "./vizSave";
 
 /** The wait after the last key of a search before the App calls the search tool. */
 const SEARCH_DELAY_MS = 250;
@@ -27,10 +27,10 @@ const getStyles = () => {
     semantic: { colors },
   } = getDesignTokens();
   const input = {
-    width: '100%',
-    boxSizing: 'border-box' as const,
+    width: "100%",
+    boxSizing: "border-box" as const,
     padding: `${spacing[1]} ${spacing[2]}`,
-    font: 'inherit',
+    font: "inherit",
     color: colors.surface.foreground,
     background: colors.surface.background,
     border: `${borderWidth.thin} solid ${colors.line.input}`,
@@ -39,15 +39,15 @@ const getStyles = () => {
   return {
     // On the body, as the menu of Picker, so the Renderer toolbar cannot cut it.
     form: css({
-      position: 'fixed',
+      position: "fixed",
       zIndex: 1000,
-      display: 'flex',
-      flexDirection: 'column',
+      display: "flex",
+      flexDirection: "column",
       gap: spacing[2],
       width: 280,
       maxWidth: `calc(100vw - ${spacing[3]})`,
-      overflowY: 'auto',
-      boxSizing: 'border-box',
+      overflowY: "auto",
+      boxSizing: "border-box",
       padding: spacing[3],
       fontFamily: typography.fontFamily.ui,
       fontSize: typography.fontSize.ui.sm,
@@ -55,38 +55,71 @@ const getStyles = () => {
       background: colors.surface.background,
       border: `${borderWidth.thin} solid ${colors.line.border}`,
       borderRadius: borderRadius.md,
-      boxShadow: '0 4px 16px rgb(0 0 0 / 12%)',
+      boxShadow: "0 4px 16px rgb(0 0 0 / 12%)",
     }),
-    heading: css({ margin: 0, fontSize: typography.fontSize.ui.md, fontWeight: typography.fontWeight.semibold }),
-    kinds: css({ display: 'flex', flexWrap: 'wrap', gap: spacing[3], margin: 0, padding: 0, border: 0 }),
-    kind: css({ display: 'inline-flex', alignItems: 'center', gap: spacing[1], whiteSpace: 'nowrap' }),
+    heading: css({
+      margin: 0,
+      fontSize: typography.fontSize.ui.md,
+      fontWeight: typography.fontWeight.semibold,
+    }),
+    kinds: css({
+      display: "flex",
+      flexWrap: "wrap",
+      gap: spacing[3],
+      margin: 0,
+      padding: 0,
+      border: 0,
+    }),
+    kind: css({
+      display: "inline-flex",
+      alignItems: "center",
+      gap: spacing[1],
+      whiteSpace: "nowrap",
+    }),
     // Named for assistive technology only; the heading names the form on screen.
-    hidden: css({ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)' }),
-    field: css({ display: 'flex', flexDirection: 'column', gap: spacing[1] }),
+    hidden: css({
+      position: "absolute",
+      width: 1,
+      height: 1,
+      overflow: "hidden",
+      clipPath: "inset(50%)",
+    }),
+    field: css({ display: "flex", flexDirection: "column", gap: spacing[1] }),
     input: css(input),
     list: css({
       maxHeight: 132,
-      overflowY: 'auto',
+      overflowY: "auto",
       margin: 0,
       padding: 0,
-      listStyle: 'none',
+      listStyle: "none",
       border: `${borderWidth.thin} solid ${colors.line.border}`,
       borderRadius: borderRadius.sm,
     }),
     option: css({
-      width: '100%',
-      justifyContent: 'space-between',
+      width: "100%",
+      justifyContent: "space-between",
       borderRadius: 0,
       '&[aria-selected="true"]': { background: colors.interactive.accent },
     }),
-    folder: css({ color: colors.interactive.mutedForeground, overflow: 'hidden', textOverflow: 'ellipsis' }),
+    folder: css({
+      color: colors.interactive.mutedForeground,
+      overflow: "hidden",
+      textOverflow: "ellipsis",
+    }),
     status: css({ margin: 0, color: colors.interactive.mutedForeground }),
     error: css({ margin: 0, color: colors.status.destructiveSubtleForeground }),
-    actions: css({ display: 'flex', justifyContent: 'flex-end', gap: spacing[2] }),
+    actions: css({
+      display: "flex",
+      justifyContent: "flex-end",
+      gap: spacing[2],
+    }),
   };
 };
 
-type Search = (kind: 'dashboard' | 'folder', query: string) => Promise<SaveSearchHit[]>;
+type Search = (
+  kind: "dashboard" | "folder",
+  query: string,
+) => Promise<SaveSearchHit[]>;
 
 /**
  * A search of dashboards or folders as a listbox of hits (save.47). `none` is a first option with no UID, for the root
@@ -100,7 +133,7 @@ function SearchList({
   onChange,
   search,
 }: {
-  kind: 'dashboard' | 'folder';
+  kind: "dashboard" | "folder";
   label: string;
   none?: string;
   value?: string;
@@ -108,7 +141,7 @@ function SearchList({
   search: Search;
 }) {
   const styles = getStyles();
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SaveSearchHit[]>();
   const [failure, setFailure] = useState<string>();
   const last = useRef(0);
@@ -132,7 +165,10 @@ function SearchList({
     return () => clearTimeout(timer);
   }, [kind, query, search]);
 
-  const options = [...(none ? [{ uid: '', title: none }] : []), ...(hits ?? [])];
+  const options = [
+    ...(none ? [{ uid: "", title: none }] : []),
+    ...(hits ?? []),
+  ];
   return (
     <div className={styles.field}>
       <input
@@ -141,7 +177,13 @@ function SearchList({
         aria-label={`Search ${label.toLowerCase()}`}
         placeholder={`Search ${label.toLowerCase()}`}
         value={query}
-        onChange={(event) => setQuery(event.target.value)}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          // A new search hides the pick, so it no longer holds.
+          onChange(undefined);
+        }}
+        // The search runs as the user types; Enter would submit the form.
+        onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
       />
       <ul className={styles.list} role="listbox" aria-label={label}>
         {options.map((hit) => (
@@ -152,11 +194,13 @@ function SearchList({
               size="xs"
               className={styles.option}
               role="option"
-              aria-selected={(value ?? '') === hit.uid}
+              aria-selected={(value ?? "") === hit.uid}
               onClick={() => onChange(hit.uid || undefined)}
             >
               {hit.title}
-              {hit.folderTitle && <span className={styles.folder}>{hit.folderTitle}</span>}
+              {hit.folderTitle && (
+                <span className={styles.folder}>{hit.folderTitle}</span>
+              )}
             </Button>
           </li>
         ))}
@@ -191,7 +235,7 @@ export function SaveChart({
   onOpenChange: (open: boolean) => void;
   /** The title of a new dashboard, before the user types one. */
   defaultTitle: string;
-  save: AppHostSnapshot['vizSave'];
+  save: AppHostSnapshot["vizSave"];
   onSave: (target: SaveTarget) => Promise<boolean>;
   search: Search;
 }) {
@@ -200,11 +244,12 @@ export function SaveChart({
   const formRef = useRef<HTMLFormElement>(null);
   const headingId = useId();
   const [position, setPosition] = useState<CSSProperties>();
-  const [kind, setKind] = useState<'new' | 'existing'>('new');
+  const [colorMode, setColorMode] = useState<string>();
+  const [kind, setKind] = useState<"new" | "existing">("new");
   const [title, setTitle] = useState(defaultTitle);
   const [folderUid, setFolderUid] = useState<string>();
   const [dashboardUid, setDashboardUid] = useState<string>();
-  const saving = !!save && 'saving' in save;
+  const saving = !!save && "saving" in save;
 
   // Placed before paint, below the control, and again when the frame changes size.
   useLayoutEffect(() => {
@@ -213,24 +258,42 @@ export function SaveChart({
       const wrapper = wrapperRef.current;
       const form = formRef.current;
       if (!wrapper || !form) return;
-      const frame = { width: document.documentElement.clientWidth, height: document.documentElement.clientHeight };
-      setPosition(placeMenu(wrapper.getBoundingClientRect(), form.offsetWidth, frame, 'start'));
+      const frame = {
+        width: document.documentElement.clientWidth,
+        height: document.documentElement.clientHeight,
+      };
+      setPosition(
+        placeMenu(
+          wrapper.getBoundingClientRect(),
+          form.offsetWidth,
+          frame,
+          "start",
+        ),
+      );
     };
     place();
+    // The body is out of the shell, whose color mode switches the tokens of the form.
+    setColorMode(
+      wrapperRef.current
+        ?.closest("[data-color-mode]")
+        ?.getAttribute("data-color-mode") ?? undefined,
+    );
     // The first field to type in: the title of a new dashboard.
-    formRef.current?.querySelector<HTMLElement>('input:not([type="radio"])')?.focus({ preventScroll: true });
-    window.addEventListener('resize', place);
-    return () => window.removeEventListener('resize', place);
+    formRef.current
+      ?.querySelector<HTMLElement>('input:not([type="radio"])')
+      ?.focus({ preventScroll: true });
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
   }, [open]);
 
   if (!available && !open) return null;
 
   const close = () => {
     onOpenChange(false);
-    wrapperRef.current?.querySelector('button')?.focus({ preventScroll: true });
+    wrapperRef.current?.querySelector("button")?.focus({ preventScroll: true });
   };
   const target: SaveTarget | undefined =
-    kind === 'existing'
+    kind === "existing"
       ? dashboardUid
         ? { dashboardUid }
         : undefined
@@ -245,7 +308,7 @@ export function SaveChart({
     });
   };
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') close();
+    if (event.key === "Escape") close();
   };
 
   return (
@@ -269,6 +332,7 @@ export function SaveChart({
             ref={formRef}
             className={styles.form}
             style={position}
+            data-color-mode={colorMode}
             role="dialog"
             aria-labelledby={headingId}
             onSubmit={submit}
@@ -280,19 +344,33 @@ export function SaveChart({
             <fieldset className={styles.kinds}>
               <legend className={styles.hidden}>Dashboard</legend>
               <label className={styles.kind}>
-                <input type="radio" name="kind" checked={kind === 'new'} onChange={() => setKind('new')} />
+                <input
+                  type="radio"
+                  name="kind"
+                  checked={kind === "new"}
+                  onChange={() => setKind("new")}
+                />
                 New dashboard
               </label>
               <label className={styles.kind}>
-                <input type="radio" name="kind" checked={kind === 'existing'} onChange={() => setKind('existing')} />
+                <input
+                  type="radio"
+                  name="kind"
+                  checked={kind === "existing"}
+                  onChange={() => setKind("existing")}
+                />
                 Existing dashboard
               </label>
             </fieldset>
-            {kind === 'new' ? (
+            {kind === "new" ? (
               <>
                 <label className={styles.field}>
                   Title
-                  <input className={styles.input} value={title} onChange={(event) => setTitle(event.target.value)} />
+                  <input
+                    className={styles.input}
+                    value={title}
+                    onChange={(event) => setTitle(event.target.value)}
+                  />
                 </label>
                 <SearchList
                   kind="folder"
@@ -312,7 +390,7 @@ export function SaveChart({
                 search={search}
               />
             )}
-            {save && 'error' in save && (
+            {save && "error" in save && (
               <p className={styles.error} role="alert">
                 {save.error}
               </p>
@@ -328,7 +406,7 @@ export function SaveChart({
                 aria-disabled={saving || undefined}
                 aria-busy={saving || undefined}
               >
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? "Saving…" : "Save"}
               </Button>
             </div>
           </form>,
