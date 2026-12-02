@@ -99,6 +99,7 @@ func (dt *disabledTools) disabledByFlag() map[string]bool {
 		"provisioning":  dt.provisioning,
 		"agento11y":     dt.agento11y,
 		"assistant":     dt.assistant,
+		"dbo11y":        dt.dbo11y,
 		"docs":          dt.docs,
 		"user":          dt.user,
 	}
@@ -147,7 +148,7 @@ type disabledTools struct {
 	pyroscope, navigation, tempo, annotations, rendering, cloudwatch, xray, cloudlogging, azuremonitor, write, query, enableQuery,
 	snapshot, examples, sql, graphite, dsquery,
 	runpanelquery, plugin, api, config, provisioning,
-	agento11y, assistant, docs, user bool
+	agento11y, assistant, dbo11y, docs, user bool
 }
 
 type grafanaConfig struct {
@@ -238,6 +239,7 @@ func (dt *disabledTools) addFlags() {
 	flag.BoolVar(&dt.provisioning, "disable-provisioning", false, "Disable provisioning tools")
 	flag.BoolVar(&dt.agento11y, "disable-agento11y", false, "Disable Agent Observability tools")
 	flag.BoolVar(&dt.assistant, "disable-assistant", false, "Disable Grafana Assistant tools")
+	flag.BoolVar(&dt.dbo11y, "disable-dbo11y", false, "Disable Database Observability tools")
 	flag.BoolVar(&dt.docs, "disable-docs", false, "Disable documentation tools")
 	flag.BoolVar(&dt.user, "disable-user", false, "Disable user info tools")
 }
@@ -272,7 +274,7 @@ func (gc *grafanaConfig) addFlags() {
 	flag.StringVar(&gc.lokiEnforcedMatchers, "loki-enforced-matchers", "", "LogQL label matchers AND-ed into every native-Loki query to restrict readable streams (e.g. `namespace!~\"vault|payments\"`). Queries that cannot be parsed are rejected. Requires --disable-api to be effective, otherwise it can be bypassed via the raw datasource proxy.")
 	flag.StringVar(&gc.lokiLabelEnumerationFallback, "loki-label-enumeration-fallback", tools.LabelEnumFallbackReject, "Behaviour of list_loki_label_names/list_loki_label_values when --loki-enforced-matchers cannot scope them (purely-negative matchers only): 'reject' (fail closed) or 'unfiltered' (allow unscoped enumeration of label metadata; never exposes log lines).")
 
-	flag.StringVar(&gc.dashboardSchema, "dashboard-schema", "", "Set to 'v2' to make update_dashboard reject a classic v1 (panels[]) body that would create a new dashboard, when the connected Grafana serves dashboard schema v2. The error carries a minimal v2 body to retry with. Existing v1 dashboards stay editable, and a Grafana without v2 is unaffected. Empty (default) changes nothing. Falls back to the GRAFANA_DASHBOARD_SCHEMA environment variable when the flag is not set.")
+	flag.StringVar(&gc.dashboardSchema, "dashboard-schema", "", "Set to 'v2' to make update_dashboard reject a classic v1 (panels[]) body that would create a new dashboard, when the connected Grafana serves dashboard schema v2. The error carries a minimal v2 body to retry with. save_chart creates its new dashboards as v2. Existing v1 dashboards stay editable, and a Grafana without v2 is unaffected. Empty (default) changes nothing. Falls back to the GRAFANA_DASHBOARD_SCHEMA environment variable when the flag is not set.")
 
 	flag.BoolVar(&gc.includeArgsInSpans, "include-args-in-spans", false, "Include tool call arguments in OpenTelemetry spans. Only enable in non-production environments or when arguments are known not to contain PII.")
 	flag.DurationVar(&gc.timeout, "grafana-timeout", 0, "Time limit for requests made by the Grafana client. Accepts Go duration strings, e.g. 10s, 500ms. Unset, it is 30s.")
@@ -877,6 +879,7 @@ func warnPrometheusEnforcementBypasses(dt disabledTools) {
 		{"rendering", "--disable-rendering", "get_panel_image renders Prometheus panels server-side via the Grafana renderer, producing images that contain unrestricted metrics"},
 		{"dsquery", "--disable-dsquery", "render_grafana_app can use query_datasource to send unfiltered Prometheus queries"},
 		{"assistant", "--disable-assistant", "ask_assistant delegates to Grafana Assistant, which reads Prometheus server-side across all series; enforced matchers are not applied to what it reports back"},
+		{"dbo11y", "--disable-dbo11y", "the Database Observability tools read Prometheus through the Database Observability API, which runs its own queries server-side without these matchers"},
 	} {
 		if active[b.category] {
 			slog.Warn("Prometheus label-matcher enforcement can be bypassed by an enabled tool",
@@ -898,6 +901,7 @@ func warnLokiEnforcementBypasses(dt disabledTools) {
 		{"api", "--disable-api", "grafana_api_request can query the Loki datasource proxy directly, fully bypassing enforcement"},
 		{"rendering", "--disable-rendering", "get_panel_image renders Loki panels server-side via the Grafana renderer, producing images that contain unrestricted log lines"},
 		{"assistant", "--disable-assistant", "ask_assistant delegates to Grafana Assistant, which reads Loki server-side across all streams; enforced matchers are not applied to what it reports back"},
+		{"dbo11y", "--disable-dbo11y", "the Database Observability tools read Loki through the Database Observability API (query text, samples, explain plans, schema and wait events), which runs its own queries server-side without these matchers"},
 	} {
 		if active[b.category] {
 			slog.Warn("Loki label-matcher enforcement can be bypassed by an enabled tool",

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -100,6 +101,7 @@ type resolvedCategory struct {
 func Resolve(p Policy) Selection {
 	var sel Selection
 	var sources []mcpgrafana.Tool
+	saveListed := false
 	var resolved []resolvedCategory
 	for i := range catalog {
 		if !slices.Contains(p.Categories, catalog[i].name) {
@@ -133,6 +135,10 @@ func Resolve(p Policy) Selection {
 				r.appSourceOnly = true
 				continue
 			}
+			if spec.kind == appCompanion {
+				saveListed = true
+				continue
+			}
 			sel.Tools = append(sel.Tools, tool)
 			r.listed = true
 		}
@@ -141,6 +147,7 @@ func Resolve(p Policy) Selection {
 	}
 
 	viewerBuilt := !slices.Contains(p.Deny, appToolName) && len(sources) > 0 && slices.ContainsFunc(resolved, func(r resolvedCategory) bool { return r.hostsViewer })
+	sel.Tools, sources = withSaveChart(sel.Tools, sources, saveListed && viewerBuilt)
 	if viewerBuilt {
 		sel.Tools = append(sel.Tools, newAppTool(sources...))
 		sel.vizRenderer = readsVizRenderer(sources)
@@ -178,3 +185,17 @@ func (s Selection) Register(srv *mcp.Server) {
 		mcpgrafana.RegisterVizRendererTool(srv)
 	}
 }
+
+// withSaveChart lists save_chart only next to a render_grafana_app that draws query_datasource (save.26). Then
+// query_datasource tells the App that the user can save (tool.51).
+func withSaveChart(tools, sources []mcpgrafana.Tool, listed bool) ([]mcpgrafana.Tool, []mcpgrafana.Tool) {
+	i := slices.IndexFunc(sources, func(t mcpgrafana.Tool) bool { return t.Tool.Name == QueryDatasource.Tool.Name })
+	if !listed || i < 0 {
+		return tools, sources
+	}
+	sources = slices.Clone(sources)
+	sources[i] = queryDatasourceWithSave()
+	return append(tools, SaveChart), sources
+}
+
+var queryDatasourceWithSave = sync.OnceValue(func() mcpgrafana.Tool { return newQueryDatasource(true) })

@@ -34,12 +34,13 @@ Some tool categories are disabled by default:
 - **cloudwatch** – CloudWatch tools.
 - **xray** – AWS X-Ray trace search and trace tools (requires the `grafana-x-ray-datasource` plugin).
 - **cloudlogging** – Google Cloud Logging tools (requires the `googlecloud-logging-datasource` plugin, version 1.8.0 or later).
-- **azuremonitor** – Azure Monitor tools for Log Analytics and Resource Graph KQL queries.
+- **azuremonitor** – Azure Monitor tools for resource metrics and KQL queries in Log Analytics and Resource Graph.
 - **elasticsearch** – Elasticsearch query tool.
 - **quickwit** – Quickwit query tool.
 - **influxdb** – InfluxDB query tool (Flux and InfluxQL).
 - **agento11y** – Agent Observability tools for LLM conversations, generations, evaluation scores, agents, evaluators, eval rules, guards, saved conversations, collections, offline experiments, and the test suites those experiments run against.
 - **assistant** – Grafana Assistant tool (`ask_assistant`); requires the Grafana Assistant plugin and is write-gated.
+- **dbo11y** – Database Observability tools for monitored MySQL and PostgreSQL instances: instances and their sessions and wait events, top queries, per-query samples, explain plans, wait events, schema and timelines, and the recommendations raised about them. They respect `--disable-query`.
 - **admin** – Admin tools (teams, users, roles, permissions).
 
 `--enabled-tools` **replaces** the default list, so to add an optional category you must pass the full set. For example, to keep the defaults and also enable `runpanelquery` and `examples`:
