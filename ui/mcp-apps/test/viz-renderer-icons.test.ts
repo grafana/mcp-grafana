@@ -1,4 +1,4 @@
-import { fireEvent } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
@@ -16,10 +16,9 @@ window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEve
 // pinned tooltip.
 const NOT_IN_JSDOM = ['unicons/times', 'unicons/link'];
 
-// Icons that the Renderer shows but its icons.json lacks, so Icon requests them. The open time picker with no recent
-// ranges has an external "Read the documentation" link (grafana/dataViz#234). Remove an entry when a Renderer release
-// adds the icon.
-const MISSING_FROM_ICONS_JSON = ['unicons/external-link-alt'];
+// Icons of icons.json that the Renderer does not show: the compact time picker has no time shift buttons and no
+// clipboard controls. Remove an entry when a Renderer release drops it from icons.json.
+const UNUSED = ['unicons/angle-double-left', 'unicons/angle-double-right', 'unicons/clipboard-alt', 'unicons/copy'];
 
 const global = globalThis as Record<string, unknown>;
 
@@ -74,7 +73,11 @@ describe('dist/viz-renderer.js', () => {
       if (refresh) await vi.waitFor(() => expect(el.querySelector('[aria-label="Refresh"]')).not.toBeNull());
       if (openTimePicker) {
         fireEvent.click(el.querySelector('[data-testid="data-testid TimePicker Open Button"]')!);
-        await vi.waitFor(() => expect(document.getElementById('TimePickerContent')).not.toBeNull());
+        await vi.waitFor(() => expect(document.getElementById('TimeRangeSelector')).not.toBeNull());
+        for (const icon of await settledIcons()) drawn.add(icon);
+        // The calendar button is on the Absolute tab.
+        fireEvent.click(screen.getByRole('tab', { name: 'Absolute' }));
+        await vi.waitFor(() => expect(screen.queryAllByRole('button', { name: 'Open calendar' })).not.toHaveLength(0));
       }
       for (const icon of await settledIcons()) drawn.add(icon);
       handle.destroy();
@@ -88,7 +91,9 @@ describe('dist/viz-renderer.js', () => {
     await draw('prometheus-line', true, true);
 
     const names = (keys: string[]) => keys.map((key) => key.slice(key.indexOf('/') + 1)).sort();
-    expect([...drawn].sort()).toEqual(names(Object.keys(icons).filter((key) => !NOT_IN_JSDOM.includes(key))));
-    expect(requests).toEqual(MISSING_FROM_ICONS_JSON.map((key) => `public/build/img/icons/${key}.svg`));
+    const skipped = [...NOT_IN_JSDOM, ...UNUSED];
+    expect([...drawn].sort()).toEqual(names(Object.keys(icons).filter((key) => !skipped.includes(key))));
+    // Each icon comes from icons.json, so Icon requests none.
+    expect(requests).toEqual([]);
   });
 });
