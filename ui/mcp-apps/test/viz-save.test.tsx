@@ -617,14 +617,22 @@ describe('refused save', () => {
     expect(app.sendMessage).toHaveBeenCalledTimes(1);
   });
 
-  it('gives Send to chat in the banner after the form closes', async () => {
+  it('gives Close, not Send to chat, in the banner after the form closes', async () => {
     const { app } = await refusedSave();
-    // The Host answers later, so the wait shows (state.26).
-    vi.mocked(app.sendMessage).mockImplementationOnce(() => new Promise(() => {}));
     fireEvent.click(within(form()).getByRole('button', { name: 'Cancel' }));
     expect(screen.getByText('The App could not save the chart. Ask in the chat to save it.')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Send to chat' }));
-    expect(app.sendMessage).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText('Sending to the chat…')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Send to chat' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText('The App could not save the chart. Ask in the chat to save it.')).toBeNull();
+    expect(app.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('shows Send to chat only for the target of the refused save', async () => {
+    await refusedSave();
+    const title = within(form()).getByRole('textbox', { name: 'Title' });
+    fireEvent.change(title, { target: { value: 'Other' } });
+    expect(within(form()).queryByRole('button', { name: 'Send to chat' })).toBeNull();
+    fireEvent.change(title, { target: { value: 'Mine' } });
+    expect(within(form()).getByRole('button', { name: 'Send to chat' })).toBeTruthy();
   });
 });

@@ -128,9 +128,8 @@ export function VizApplication({ host }: { host: AppHostState }) {
       ? {
           tone: 'error',
           message: vizSave.error,
-          action: sendSaveToChat
-            ? { label: 'Send to chat', onClick: sendSaveToChat }
-            : { label: 'Close', onClick: host.closeVizSave },
+          // Close, also for a refused save: Send to chat is in the form (save.53).
+          action: { label: 'Close', onClick: host.closeVizSave },
         }
       : vizSave.saved
         ? {

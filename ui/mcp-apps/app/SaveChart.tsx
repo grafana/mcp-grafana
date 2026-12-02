@@ -215,6 +215,8 @@ export function SaveChart({
   const [folderUid, setFolderUid] = useState<string>();
   const [dashboardUid, setDashboardUid] = useState<string>();
   const saving = !!save?.saving;
+  // The target of the last submit. The chat text of a refused save holds it, so Send to chat shows only for it.
+  const [submitted, setSubmitted] = useState<string>();
 
   // Placed before paint, below the control, and again when the frame changes size.
   useLayoutEffect(() => {
@@ -252,6 +254,7 @@ export function SaveChart({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!target || saving) return;
+    setSubmitted(JSON.stringify(target));
     void onSave(target).then((saved) => {
       if (saved) onOpenChange(false);
     });
@@ -330,7 +333,7 @@ export function SaveChart({
                 {save.error}
               </p>
             )}
-            {onSendToChat && (
+            {onSendToChat && submitted === JSON.stringify(target) && (
               <Button
                 type="button"
                 variant="secondary"
