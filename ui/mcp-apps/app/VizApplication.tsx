@@ -10,7 +10,7 @@ import { ChartPicker } from './ChartPicker';
 import { VizMessageError } from './VizMessageError';
 import { queryMeta } from './queryMeta';
 import type { Renderer } from './loadRenderer';
-import { buildVizSpec, shownChart, type VizArgs, type VizSpec, vizCharts } from './vizSpec';
+import { buildVizSpec, shownChart, type VizArgs, type VizSpec, vizCharts, vizDatasourceLabel } from './vizSpec';
 
 // The query text of the common data sources: Prometheus and Loki, SQL, Graphite, and others.
 const QUERY_TEXT_FIELDS = ['expr', 'rawSql', 'query', 'queryText', 'target'];
@@ -83,7 +83,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
               : messageFeedback
       }
     >
-      {vizArgs && <QueryBlock datasource={vizArgs.datasourceUid} queries={queries} meta={meta} />}
+      {vizArgs && <QueryBlock datasource={vizDatasourceLabel(vizArgs, viz)} queries={queries} meta={meta} />}
       {spec && !loadFailure ? (
         <RendererView
           spec={spec}

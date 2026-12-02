@@ -16,6 +16,7 @@ import (
 
 	"github.com/grafana/grafana-plugin-sdk-go/backend/gtime"
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
+	"github.com/grafana/mcp-grafana/v2/internal/datasource"
 	"github.com/invopop/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -122,6 +123,8 @@ type QueryDatasourceResult struct {
 	Alternatives []dsAlternative `json:"alternatives"`
 	Data         dsData          `json:"data"`
 	GrafanaURL   string          `json:"grafanaUrl,omitempty"`
+	// DatasourceName is the display name of the data source, for the App to show in place of its UID.
+	DatasourceName string `json:"datasourceName,omitempty"`
 
 	// notes are for render_grafana_app, not for the App (tool.28, tool.29).
 	notes []string
@@ -258,6 +261,12 @@ func queryDatasource(ctx context.Context, args QueryDatasourceParams) (*mcp.Call
 	// The App links to Grafana when the Source knows a URL a browser can open (tool.27).
 	if url, err := grafanaBaseURLFromContext(ctx); err == nil {
 		result.GrafanaURL = url
+	}
+	// Best effort: without the name the App shows the UID.
+	if mcpgrafana.GrafanaClientFromContext(ctx) != nil {
+		if ds, err := datasource.ByUID(ctx, args.DatasourceUID); err == nil {
+			result.DatasourceName = ds.Name
+		}
 	}
 	// Past the budget the Source gives the too-large tool error, and no structured content (tool.24). The size is that
 	// of the result with the results as they came, so they are not encoded again here; json.Marshal compacts them

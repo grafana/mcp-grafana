@@ -34,6 +34,8 @@ export type VizResult = {
   alternatives: Array<{ chart: string; panel: VizPanel }>;
   data: { range: { from: number; to: number }; capturedAt: number; results: Record<string, unknown> };
   grafanaUrl?: string;
+  /** The display name of the data source, when the server could look it up. */
+  datasourceName?: string;
 };
 
 export type VizSpec = {
@@ -66,6 +68,10 @@ export function parseVizArgs(args: unknown): VizArgs | undefined {
   if (!isObject(args) || typeof args.datasourceUid !== 'string' || !Array.isArray(args.queries)) return undefined;
   return args as VizArgs;
 }
+
+/** The name of the data source if the result has one, else its UID. */
+export const vizDatasourceLabel = (args: VizArgs, result?: VizResult): string =>
+  typeof result?.datasourceName === 'string' && result.datasourceName ? result.datasourceName : args.datasourceUid;
 
 /** The charts a user can pick: the result's chart, then its alternatives (tool.23). */
 export function vizCharts(result: VizResult): string[] {
