@@ -117,10 +117,12 @@ export function VizApplication({ host }: { host: AppHostState }) {
   // The form of a save. A new call remounts this view, which closes it.
   const [saveOpen, setSaveOpen] = useState(false);
   // While the form is open, it shows the wait and a failed save itself (save.49, save.52). A saved panel shows also
-  // while a newer save waits (save.56); Close then waits too.
+  // while a newer save waits (save.56); Close then waits too. With the form closed, a failed save shows over it.
   const saveFeedback: McpAppFeedback | undefined = !vizSave
     ? undefined
-    : vizSave.saved
+    : !saveOpen && !vizSave.saving && vizSave.error
+      ? { tone: 'error', message: vizSave.error, action: { label: 'Close', onClick: host.closeVizSave } }
+      : vizSave.saved
       ? {
           tone: 'success',
           message: (
@@ -136,9 +138,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
         ? undefined
         : vizSave.saving
           ? { tone: 'info', message: 'Saving the chart…' }
-          : vizSave.error
-            ? { tone: 'error', message: vizSave.error, action: { label: 'Close', onClick: host.closeVizSave } }
-            : undefined;
+          : undefined;
   const controls = !!viz && !state.isError && !loadFailure;
 
   return (
