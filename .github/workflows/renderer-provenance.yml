@@ -45,7 +45,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: ui/mcp-apps
-        run: pnpm install --frozen-lockfile
+        run: pnpm --filter @mcp-grafana/mcp-apps... install --frozen-lockfile
 
       # The trusted repository and signer are constants in scripts/renderer.mjs, not values from RENDERER, so a pin
       # that names another repository or workflow fails here.

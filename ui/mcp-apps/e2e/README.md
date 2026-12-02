@@ -147,6 +147,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o "$snapshot_tmp/mcp-grafana" ./
 docker run --rm --init --ipc=host --platform linux/arm64 \
   --user "$(id -u):$(id -g)" \
   -e HOME=/tmp -e CI=true -e MCP_GRAFANA_BINARY=/tmp/mcp-grafana \
+  -e pnpm_config_store_dir=/tmp/pnpm-store \
   -v "$PWD:/work" \
   -v "$snapshot_tmp/pnpm:/usr/local/bin/pnpm:ro" \
   -v "$snapshot_tmp/root_node_modules:/work/node_modules" \

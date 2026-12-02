@@ -67,11 +67,12 @@ jobs:
         uses: ./.github/actions/setup-bench
       - name: Run browser contract tests in the pinned browser image
         run: |
-          # Reuse the Linux binary verified against mise.lock; no registry bootstrap in the container.
+          # Reuse the Linux binary verified against mise.lock; reuse the dependencies installed on the runner.
           pnpm_binary="$(mise which pnpm)"
           docker run --rm --init --ipc=host \
             --user "$(id -u):$(id -g)" \
             -e HOME=/tmp -e CI=true \
+            -e pnpm_config_verify_deps_before_run=false \
             -e PLAYWRIGHT_JSON_OUTPUT_FILE=test-results/bench-e2e.json \
             -e MCP_GRAFANA_BINARY=/work/dist/mcp-grafana \
             -v "$pnpm_binary:/usr/local/bin/pnpm:ro" \

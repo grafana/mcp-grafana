@@ -2,7 +2,7 @@
 
 ## Frontend validation
 
-The UI packages share a root `pnpm-workspace.yaml` and `pnpm-lock.yaml`. Run `pnpm install`
+The UI packages share a root `pnpm-workspace.yaml` and `pnpm-lock.yaml`. Run `pnpm install --frozen-lockfile`
 from the repository root to install both. Install lifecycle scripts are disabled in workspace settings.
 Use `pnpm --filter @mcp-grafana/mcp-apps <command>` from the root, or run commands in the package directory.
 
