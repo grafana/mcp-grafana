@@ -1,6 +1,6 @@
 declare const __MCP_SANDBOX_URL__: string;
 import { AppBridge, PostMessageTransport } from '@modelcontextprotocol/ext-apps/app-bridge';
-import { deliverScenario, refreshResult, chartNames } from './scenarios';
+import { deliverScenario, refreshResult, chartNames, saveResult, withSave } from './scenarios';
 
 const params = new URLSearchParams(location.search);
 const scenario = params.get('scenario') ?? 'viz';
@@ -102,8 +102,10 @@ const openView = async (resource: Awaited<ReturnType<typeof read>>) => {
     }
     if (scenario === 'go') return callGo(value);
     record('tool-call', value);
+    const saved = saveResult(params, value.name, value.arguments);
+    if (saved) return saved;
     if (params.get('refresh') === 'fail' || (params.get('refresh') === 'fail-once' && refreshAttempts++ === 0)) return { content: [{ type: 'text', text: 'The data source did not answer.' }], isError: true };
-    return refreshResult(value.name);
+    return withSave(params, refreshResult(value.name));
   };
   const ready = new Promise<void>(resolve => { bridge.oninitialized = () => { record('initialized'); resolve(); }; });
   // contentWindow is a WindowProxy whose identity survives navigation. Listen before
