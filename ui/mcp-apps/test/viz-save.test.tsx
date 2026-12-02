@@ -320,6 +320,24 @@ describe('save wait (save.56)', () => {
     expect(screen.getByText(/Saved to HTTP requests\./)).toBeTruthy();
   });
 
+  it('keeps a late saved panel through a newer save that fails', async () => {
+    const { answers } = await waitingSave();
+    await act(async () => answers[0](readVizFixture('save-result-new', 'save-result.json')));
+    fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
+    expect(screen.getByText(/Saved to HTTP requests\./)).toBeTruthy();
+    await act(async () => answers[1]({ isError: true, content: [{ type: 'text', text: 'save-conflict: Changed.' }] }));
+    expect(screen.getByText(/Saved to HTTP requests\./)).toBeTruthy();
+  });
+
+  it('does not replace the panel of a newer save with a late result', async () => {
+    const { answers } = await waitingSave();
+    fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
+    await act(async () => answers[1](readVizFixture('save-result', 'save-result.json')));
+    await act(async () => answers[0](readVizFixture('save-result-new', 'save-result.json')));
+    expect(screen.getByText(/Saved to HTTP overview\./)).toBeTruthy();
+    expect(screen.queryByText(/Saved to HTTP requests\./)).toBeNull();
+  });
+
   it('does nothing for a late tool error or a late JSON-RPC error', async () => {
     const { answers, refusals } = await waitingSave();
     await act(async () => answers[0]({ isError: true, content: [{ type: 'text', text: 'save-conflict: Changed.' }] }));

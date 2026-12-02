@@ -223,6 +223,9 @@ export function createAppHostState(app: App): AppHostState {
   let contextSent = false;
   // The id of the last message to the chat. Only its answer counts (state.26, state.27).
   let lastMessage = 0;
+  // The newest save started, and the save whose panel vizSave shows.
+  let lastSave = 0;
+  let shownSave = 0;
 
   const sendModelContext = (build: () => string) => {
     if (!app.getHostCapabilities()?.updateModelContext) return;
@@ -454,7 +457,9 @@ export function createAppHostState(app: App): AppHostState {
     if (!vizArgs || !viz || vizSave?.saving) return false;
     // An answer after a new tool call is about a chart that is gone.
     const stale = () => snapshot.generation !== generation;
-    set({ vizSave: { saving: true } });
+    const id = ++lastSave;
+    // A new save keeps the saved panel on screen until it has one of its own.
+    set({ vizSave: { saving: true, saved: vizSave?.saved, defaults: vizSave?.defaults } });
     const outcome = await runVizSave(
       (args) => app.callServerTool({ name: 'save_chart', arguments: withOrg(args) }),
       saveChartArgs(vizArgs, shownChart(viz, vizChart), target),
@@ -462,15 +467,18 @@ export function createAppHostState(app: App): AppHostState {
         timeoutMs: constants.saveTimeoutMs.value,
         stale,
         // save.56: a late result is a saved panel, also while a newer save waits.
+        // A late panel does not replace the panel of a newer save.
         late: (saved, defaults) => {
-          if (stale()) return;
+          if (stale() || id < shownSave) return;
+          shownSave = id;
           set({ vizSave: { saving: !!snapshot.vizSave?.saving, saved, defaults } });
           closeVizMessage();
         },
       },
     );
     if (stale()) return false;
-    // A failed save keeps a late saved panel that came while it waited: the start of this save cleared the older one.
+    // A failed save keeps the saved panel on screen.
+    if (outcome.saved) shownSave = id;
     const { saved, defaults } = outcome.saved ? outcome : (snapshot.vizSave ?? {});
     set({ vizSave: { saving: false, ...outcome, saved, defaults } });
     // An older Ask in chat error would hide the saved panel.
