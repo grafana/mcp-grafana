@@ -1310,6 +1310,10 @@ type GrafanaClient struct {
 
 	// identity caches /api/user for the tool call log; nil means no cache.
 	identity *identityCache
+
+	// permissions caches the caller's actions for the tool permission filter;
+	// nil means no cache.
+	permissions *permissionsCache
 }
 
 // loadSharedSettings returns the org-independent frontend settings for this
@@ -1869,6 +1873,7 @@ func NewGrafanaClient(ctx context.Context, grafanaURL, apiKey string, auth *url.
 		GrafanaHTTPAPI: grafanaClient,
 		settingsConfig: fetchCfg,
 		identity:       &identityCache{},
+		permissions:    &permissionsCache{},
 	}
 	// Fill the fields from the cache only; a miss is fetched on first use.
 	if cached, ok := sharedSettingsCache.Load(grafanaURL); ok {
