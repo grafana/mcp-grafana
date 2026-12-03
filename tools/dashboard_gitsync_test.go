@@ -25,16 +25,21 @@ type gitSyncRequest struct {
 
 // newGitSyncServer serves dashboard discovery, the given dashboards and
 // folders by name, and records every files API call and dashboard write.
-func newGitSyncServer(t *testing.T, dashboards, folders map[string]map[string]interface{}) (context.Context, *[]gitSyncRequest) {
+// extraVersions are added to the served dashboard API versions (e.g. v2beta1).
+func newGitSyncServer(t *testing.T, dashboards, folders map[string]map[string]interface{}, extraVersions ...string) (context.Context, *[]gitSyncRequest) {
 	t.Helper()
 	var calls []gitSyncRequest
+	versions := []map[string]interface{}{{"version": "v0alpha1"}, {"version": "v1beta1"}}
+	for _, v := range extraVersions {
+		versions = append(versions, map[string]interface{}{"version": v})
+	}
 	ts := httptest.NewServer(withFrontendSettings("default", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		p := r.URL.Path
 		switch {
 		case p == "/apis/"+dashboardAPIGroup:
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"versions": []map[string]interface{}{{"version": "v0alpha1"}, {"version": "v1beta1"}},
+				"versions": versions,
 			})
 		case r.Method == http.MethodGet && p == strings.TrimSuffix(testFilesPrefix, "/files/"):
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
@@ -136,6 +141,75 @@ func TestUpdateDashboard_PatchOnRepoManagedDashboardCommitsFile(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestUpdateDashboard_V2IntoRepoManagedFolder(t *testing.T) {
+	folders := map[string]map[string]interface{}{
+		"f-synced": k8sObject("Folder", "f-synced", repoManaged("team"), map[string]interface{}{"title": "team"}),
+	}
+	ctx, calls := newGitSyncServer(t, nil, folders, "v2beta1")
+
+	// A sparse v2 body: no links, tags, variables, or panel transformations.
+	_, err := updateDashboardContent(ctx, UpdateDashboardParams{
+		Dashboard: map[string]interface{}{
+			"title": "V2",
+			"elements": map[string]interface{}{
+				"p1": map[string]interface{}{"kind": "Panel", "spec": map[string]interface{}{
+					"id":    float64(1),
+					"title": "Up",
+					"data":  map[string]interface{}{"kind": "QueryGroup", "spec": map[string]interface{}{"queries": []interface{}{}}},
+				}},
+			},
+			"layout": map[string]interface{}{"kind": "GridLayout", "spec": map[string]interface{}{"items": []interface{}{}}},
+		},
+		FolderUID: "f-synced",
+	})
+	require.NoError(t, err)
+
+	require.Len(t, *calls, 1)
+	call := (*calls)[0]
+	assert.Equal(t, http.MethodPost, call.Method)
+	assert.Equal(t, "dashboard.grafana.app/v2beta1", call.Body["apiVersion"])
+	spec := call.Body["spec"].(map[string]interface{})
+	for _, k := range []string{"links", "tags", "variables"} {
+		assert.Equal(t, []interface{}{}, spec[k], "spec.%s is filled", k)
+	}
+	panel := spec["elements"].(map[string]interface{})["p1"].(map[string]interface{})["spec"].(map[string]interface{})
+	data := panel["data"].(map[string]interface{})["spec"].(map[string]interface{})
+	assert.Equal(t, []interface{}{}, data["transformations"], "panel transformations are filled")
+}
+
+func TestUpdateDashboard_NewV1IntoRepoFolderRespectsV2Schema(t *testing.T) {
+	folders := map[string]map[string]interface{}{
+		"f-synced": k8sObject("Folder", "f-synced", repoManaged("team"), map[string]interface{}{"title": "team"}),
+	}
+	ctx, calls := newGitSyncServer(t, nil, folders, "v2beta1")
+	cfg := mcpgrafana.GrafanaConfigFromContext(ctx)
+	cfg.DashboardSchema = mcpgrafana.DashboardSchemaV2
+	ctx = mcpgrafana.WithGrafanaConfig(ctx, cfg)
+
+	_, err := updateDashboardContent(ctx, UpdateDashboardParams{
+		Dashboard: map[string]interface{}{"title": "New", "panels": []interface{}{}},
+		FolderUID: "f-synced",
+	})
+	require.ErrorContains(t, err, "requires new dashboards to use dashboard schema v2")
+	assert.Empty(t, *calls, "nothing is committed")
+}
+
+func TestSaveDashboardToRepo_AppliedWithErrors(t *testing.T) {
+	ts := httptest.NewServer(withFrontendSettings("default", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusPartialContent)
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{"kind": "ResourceWrapper", "errors": []string{"spec.panels: invalid"}})
+	}))
+	t.Cleanup(ts.Close)
+	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: ts.URL})
+
+	res, err := saveDashboardToRepo(ctx, http.MethodPut, repoSource{Repo: "repo-1", Path: "team/d1.json"}, "v1beta1", "d1",
+		map[string]interface{}{"title": "D1"}, UpdateDashboardParams{})
+	require.ErrorContains(t, err, "spec.panels: invalid")
+	assert.Contains(t, err.Error(), "was committed")
+	assert.Nil(t, res)
 }
 
 func TestUpdateDashboard_RefOutsideRepoIsRejected(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"path"
 	"slices"
+	"strings"
 
 	"github.com/grafana/grafana-openapi-client-go/models"
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
@@ -94,6 +95,11 @@ func saveDashboardToRepo(ctx context.Context, method string, src repoSource, api
 	// Database identifiers have no meaning in a repository file.
 	delete(spec, "id")
 	delete(spec, "version")
+	// As on every other v2 write: Grafana stores an omitted list as null, and
+	// such a dashboard cannot be opened (see fillV2ListDefaults).
+	if strings.HasPrefix(apiVersion, "v2") {
+		spec = fillV2ListDefaults(spec)
+	}
 
 	body, err := json.Marshal(map[string]interface{}{
 		"apiVersion": dashboardAPIGroup + "/" + apiVersion,
@@ -137,6 +143,14 @@ func saveDashboardToRepo(ctx context.Context, method string, src repoSource, api
 	}
 	if status/100 != 2 {
 		return nil, fmt.Errorf("commit dashboard %q to repository %q at %s: %s", uid, src.Repo, src.Path, provisioningErrorMessage(status, respBody))
+	}
+	// The files API can commit the file and still answer 2xx (206) with errors
+	// from applying it; that is not a clean save.
+	var wrapper struct {
+		Errors []string `json:"errors"`
+	}
+	if json.Unmarshal(respBody, &wrapper) == nil && len(wrapper.Errors) > 0 {
+		return nil, fmt.Errorf("dashboard %q was committed to repository %q at %s, but Grafana reported errors applying it (HTTP %d): %s", uid, src.Repo, src.Path, status, strings.Join(wrapper.Errors, "; "))
 	}
 
 	result := statusSuccess
@@ -239,6 +253,10 @@ func saveFullJSONToRepoIfManaged(ctx context.Context, args UpdateDashboardParams
 	}
 	if existing != nil {
 		return nil, true, fmt.Errorf("dashboard %q already exists outside repository %q, and Git Sync will not take over an unmanaged dashboard. Delete the existing dashboard first, or save under a new uid", uid, folderSrc.Repo)
+	}
+	// A new dashboard: the same schema policy as the regular save path.
+	if err := rejectNewV1Dashboard(ctx, args.Dashboard); err != nil {
+		return nil, true, err
 	}
 
 	apiVersion := dashboardReadVersion
