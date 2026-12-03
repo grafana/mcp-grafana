@@ -18,6 +18,9 @@ import { buildVizSpec, shownChart, type VizArgs, type VizSpec, vizCharts, vizDat
 
 /** The controls of the App in the Renderer toolbar: one row that gives up width first (renderer.81, renderer.89). */
 const toolbarStartClass = css({ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 });
+// The Renderer root has the panel background of its theme, which the visual refresh theme makes darker than the card.
+// The card shows through, so the toolbar sits on the card above the chart, as it does in Grafana.
+const rendererClass = css({ '& > div': { background: 'transparent' } });
 /** The options that a save dropped, on their own line below the dashboard. */
 const droppedClass = css({ display: 'block' });
 
@@ -306,5 +309,5 @@ function RendererView({
   }, [spec]);
 
   if (failure) throw failure;
-  return <div ref={el} data-testid="viz-renderer" />;
+  return <div ref={el} className={rendererClass} data-testid="viz-renderer" />;
 }
