@@ -98,6 +98,15 @@ level=INFO msg="Tool call" tool=query_prometheus grafana_user=jane user_id=42 or
 - `datasource_uid` is added when the tool takes a `datasourceUid` argument. No other argument is logged, and neither are credentials or error messages.
 - `session` is added when the transport has a session ID.
 
+## List only the tools a caller can use
+
+`--filter-tools-by-permissions` (or `GRAFANA_FILTER_TOOLS_BY_PERMISSIONS`) leaves a tool out of `tools/list` when it declares required Grafana actions and the caller holds none of them in the connection's org. The actions come from Grafana's `/api/access-control/user/permissions` for the caller's credential, and each tool's declared actions are listed in the README's tool table.
+
+- One held action keeps a tool, because a tool declares every action its calls may need, including alternatives a route accepts. A write tool that also declares a read action, such as `update_dashboard` or `create_folder`, therefore stays visible to a Viewer. Use `--disable-write` to remove every write tool.
+- The caller's actions are cached for 1 minute on the cached Grafana client, which is keyed by credential and forwarded headers. Over SSE, which does not pass per-request credentials, they are the server's configured credentials. Failed lookups are not cached.
+- When the lookup fails, for example on a Grafana without the endpoint, the full list is returned. With `--dynamic-multi-org` nothing is filtered, because a call may target another org.
+- Tool calls are not affected: Grafana still refuses what the caller may not do.
+
 ## Select a Grafana URL per request
 
 {{< admonition type="warning" >}}
