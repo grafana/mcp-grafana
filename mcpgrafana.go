@@ -308,6 +308,17 @@ type GrafanaConfig struct {
 	// Credentials if user is using basic auth
 	BasicAuth *url.Userinfo
 
+	// SessionCookie authenticates requests with a Grafana browser session
+	// cookie (grafana_session), for instances that issue no API tokens.
+	// It is only consulted when no other credential is set; see
+	// SessionCookieSource for the rotation story.
+	SessionCookie *SessionCookieSource
+
+	// SessionCookieRotationInterval, when positive, rotates the session
+	// cookie on that cadence for as long as the server runs. The server
+	// entrypoint starts the loop; zero disables rotation.
+	SessionCookieRotationInterval time.Duration
+
 	// OrgID is the organization ID to use for multi-org support.
 	// When set, it will be sent as X-Grafana-Org-Id header regardless of authentication method.
 	// Works with service account tokens, API keys, and basic authentication.
@@ -808,19 +819,21 @@ func NewExtraHeadersRoundTripper(rt http.RoundTripper, headers map[string]string
 
 // AuthRoundTripper wraps an http.RoundTripper to add authentication headers.
 // It supports on-behalf-of (OBO) auth via access/ID tokens, API key bearer
-// auth, and HTTP basic auth, in that priority order.
+// auth, HTTP basic auth, and Grafana browser session cookies, in that
+// priority order.
 type AuthRoundTripper struct {
-	accessToken string
-	idToken     string
-	apiKey      string
-	basicAuth   *url.Userinfo
-	underlying  http.RoundTripper
+	accessToken   string
+	idToken       string
+	apiKey        string
+	basicAuth     *url.Userinfo
+	sessionCookie *SessionCookieSource
+	underlying    http.RoundTripper
 }
 
 func (rt *AuthRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	clonedReq := req.Clone(req.Context())
 
-	accessToken, idToken, apiKey, basicAuth := rt.accessToken, rt.idToken, rt.apiKey, rt.basicAuth
+	accessToken, idToken, apiKey, basicAuth, sessionCookie := rt.accessToken, rt.idToken, rt.apiKey, rt.basicAuth, rt.sessionCookie
 	cfg := GrafanaConfigFromContext(req.Context())
 	if cfg.AccessToken != "" {
 		accessToken = cfg.AccessToken
@@ -834,6 +847,9 @@ func (rt *AuthRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 	if cfg.BasicAuth != nil {
 		basicAuth = cfg.BasicAuth
 	}
+	if cfg.SessionCookie != nil {
+		sessionCookie = cfg.SessionCookie
+	}
 
 	if accessToken != "" && idToken != "" {
 		clonedReq.Header.Set("X-Access-Token", accessToken)
@@ -843,21 +859,24 @@ func (rt *AuthRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 	} else if basicAuth != nil {
 		password, _ := basicAuth.Password()
 		clonedReq.SetBasicAuth(basicAuth.Username(), password)
+	} else if sessionCookie != nil {
+		clonedReq.Header.Set("Cookie", sessionCookie.CookieHeader())
 	}
 
 	return rt.underlying.RoundTrip(clonedReq)
 }
 
-func NewAuthRoundTripper(rt http.RoundTripper, accessToken, idToken, apiKey string, basicAuth *url.Userinfo) *AuthRoundTripper {
+func NewAuthRoundTripper(rt http.RoundTripper, accessToken, idToken, apiKey string, basicAuth *url.Userinfo, sessionCookie *SessionCookieSource) *AuthRoundTripper {
 	if rt == nil {
 		rt = http.DefaultTransport
 	}
 	return &AuthRoundTripper{
-		accessToken: accessToken,
-		idToken:     idToken,
-		apiKey:      apiKey,
-		basicAuth:   basicAuth,
-		underlying:  rt,
+		accessToken:   accessToken,
+		idToken:       idToken,
+		apiKey:        apiKey,
+		basicAuth:     basicAuth,
+		sessionCookie: sessionCookie,
+		underlying:    rt,
 	}
 }
 
@@ -1104,7 +1123,7 @@ func BuildTransport(cfg *GrafanaConfig, base http.RoundTripper, opts ...Transpor
 
 	// Auth (innermost header layer — wins on conflicts with ExtraHeaders)
 	if !options.withoutAuth {
-		transport = NewAuthRoundTripper(transport, cfg.AccessToken, cfg.IDToken, cfg.APIKey, cfg.BasicAuth)
+		transport = NewAuthRoundTripper(transport, cfg.AccessToken, cfg.IDToken, cfg.APIKey, cfg.BasicAuth, cfg.SessionCookie)
 	}
 
 	// Extra headers (always included so per-request context overrides work)
@@ -1203,7 +1222,18 @@ var ExtractGrafanaInfoFromEnv StdioContextFunc = func(ctx context.Context) conte
 
 	extraHeaders := extraHeadersFromEnv(logger)
 
-	logger.Info("Using Grafana configuration", "url", parsedURL.Redacted(), "api_key_set", apiKey != "", "basic_auth_set", basicAuth != nil, "org_id", orgID, "extra_headers_count", len(extraHeaders))
+	// Session cookie auth is the credential of last resort: it only applies
+	// when no token or basic auth was resolved, so a configured service
+	// account keeps winning over an exported browser session.
+	if config.SessionCookie == nil && apiKey == "" && basicAuth == nil {
+		if sc, err := sessionCookieFromEnv(logger); err != nil {
+			logger.Warn("Invalid session cookie configuration, ignoring", "error", err)
+		} else {
+			config.SessionCookie = sc
+		}
+	}
+
+	logger.Info("Using Grafana configuration", "url", parsedURL.Redacted(), "api_key_set", apiKey != "", "basic_auth_set", basicAuth != nil, "session_cookie_set", config.SessionCookie != nil, "org_id", orgID, "extra_headers_count", len(extraHeaders))
 	config.URL = u
 	config.APIKey = apiKey
 	config.BasicAuth = basicAuth
@@ -1820,6 +1850,7 @@ func NewGrafanaClient(ctx context.Context, grafanaURL, apiKey string, auth *url.
 						Debug:                     config.Debug,
 						Logger:                    config.Logger,
 						UserAgent:                 config.UserAgent,
+						SessionCookie:             config.SessionCookie,
 					}
 					wrapped, err := BuildTransport(&oboConfig, base)
 					if err != nil {

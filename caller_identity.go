@@ -26,6 +26,8 @@ var sharedCredentialEnvVars = []string{
 	grafanaAPIEnvVar,
 	grafanaUsernameEnvVar,
 	grafanaPasswordEnvVar,
+	grafanaSessionCookieEnvVar,
+	grafanaSessionCookieFileEnvVar,
 }
 
 // grafanaAuthHeaders authenticate a request to Grafana when they are sent.

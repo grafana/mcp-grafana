@@ -191,6 +191,13 @@ type grafanaConfig struct {
 	lokiLabelEnumerationFallback string
 
 	dashboardSchema string
+
+	// Session-cookie authentication (instances that issue no API tokens)
+	// and its rotation cadence.
+	sessionCookie           string
+	sessionCookieFile       string
+	enableCookieRotation    bool
+	cookieRotationInterval  time.Duration
 }
 
 func (dt *disabledTools) addFlags() {
@@ -276,6 +283,11 @@ func (gc *grafanaConfig) addFlags() {
 
 	flag.StringVar(&gc.dashboardSchema, "dashboard-schema", "", "Set to 'v2' to make update_dashboard reject a classic v1 (panels[]) body that would create a new dashboard, when the connected Grafana serves dashboard schema v2. The error carries a minimal v2 body to retry with. save_chart creates its new dashboards as v2. Existing v1 dashboards stay editable, and a Grafana without v2 is unaffected. Empty (default) changes nothing. Falls back to the GRAFANA_DASHBOARD_SCHEMA environment variable when the flag is not set.")
 
+	flag.StringVar(&gc.sessionCookie, "session-cookie", "", "Grafana session cookie value (grafana_session) to authenticate with, for instances that authenticate the web UI with cookies only. Only consulted when no service account token, API key or basic auth is configured. Falls back to the "+mcpgrafana.SessionCookieEnvVar+" environment variable.")
+	flag.StringVar(&gc.sessionCookieFile, "session-cookie-file", "", "Path to a Netscape cookie file (the format browser extensions export) holding a grafana_session cookie. Wins over --session-cookie for reading, and is rewritten in place whenever the cookie rotates. Falls back to the "+mcpgrafana.SessionCookieFileEnvVar+" environment variable.")
+	flag.BoolVar(&gc.enableCookieRotation, "enable-cookie-rotation", false, "Keep the session cookie alive by rotating it through /api/user/auth-tokens/rotate every --cookie-rotation-interval, the way an open browser tab would. Requires a session cookie. Falls back to the "+mcpgrafana.EnableCookieRotationEnvVar+" environment variable.")
+	flag.DurationVar(&gc.cookieRotationInterval, "cookie-rotation-interval", time.Hour, "Interval between session cookie rotations. Accepts Go duration strings, e.g. 30m. Minimum "+mcpgrafana.MinCookieRotationInterval.String()+". Falls back to the "+mcpgrafana.CookieRotationIntervalEnvVar+" environment variable.")
+
 	flag.BoolVar(&gc.includeArgsInSpans, "include-args-in-spans", false, "Include tool call arguments in OpenTelemetry spans. Only enable in non-production environments or when arguments are known not to contain PII.")
 	flag.DurationVar(&gc.timeout, "grafana-timeout", 0, "Time limit for requests made by the Grafana client. Accepts Go duration strings, e.g. 10s, 500ms. Unset, it is 30s.")
 
@@ -311,6 +323,37 @@ func (gc *grafanaConfig) applyRedirectEnv(setFlags map[string]bool) error {
 			return fmt.Errorf("invalid GRAFANA_ALLOW_CROSS_ORIGIN_REDIRECTS: %w", err)
 		}
 		gc.allowCrossOriginRedirects = value
+	}
+	return nil
+}
+
+// applySessionCookieEnv fills the session-cookie options from their
+// environment variables for flags not set on the command line, keeping the
+// flag-over-environment precedence of the other Grafana options.
+func (gc *grafanaConfig) applySessionCookieEnv(setFlags map[string]bool) error {
+	if !setFlags["session-cookie"] {
+		gc.sessionCookie = os.Getenv(mcpgrafana.SessionCookieEnvVar)
+	}
+	if !setFlags["session-cookie-file"] {
+		gc.sessionCookieFile = os.Getenv(mcpgrafana.SessionCookieFileEnvVar)
+	}
+	if !setFlags["enable-cookie-rotation"] {
+		if raw, ok := os.LookupEnv(mcpgrafana.EnableCookieRotationEnvVar); ok {
+			value, err := strconv.ParseBool(raw)
+			if err != nil {
+				return fmt.Errorf("invalid %s: %w", mcpgrafana.EnableCookieRotationEnvVar, err)
+			}
+			gc.enableCookieRotation = value
+		}
+	}
+	if !setFlags["cookie-rotation-interval"] {
+		if raw := os.Getenv(mcpgrafana.CookieRotationIntervalEnvVar); raw != "" {
+			interval, err := time.ParseDuration(raw)
+			if err != nil {
+				return fmt.Errorf("invalid %s: %w", mcpgrafana.CookieRotationIntervalEnvVar, err)
+			}
+			gc.cookieRotationInterval = interval
+		}
 	}
 	return nil
 }
@@ -1129,6 +1172,7 @@ func grafanaTarget(ctx context.Context) usagestats.GrafanaTarget {
 			cfg.IDToken != "",
 			cfg.APIKey != "",
 			cfg.BasicAuth != nil,
+			cfg.SessionCookie != nil,
 		),
 	}
 }
@@ -1416,6 +1460,11 @@ func run(transport, addr, basePath, endpointPath string, logLevel slog.Level, dt
 	defer usage.Shutdown()
 	usage.Start(ctx)
 
+	if gc.SessionCookie != nil && gc.SessionCookieRotationInterval > 0 {
+		slog.Info("Starting Grafana session cookie rotation", "interval", gc.SessionCookieRotationInterval)
+		go gc.SessionCookie.Run(ctx, gc.SessionCookieRotationInterval)
+	}
+
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(sigChan)
@@ -1688,6 +1737,10 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}
+	if err := gc.applySessionCookieEnv(setFlags); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
 	if err := ca.applyEnv(setFlags); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
@@ -1761,6 +1814,26 @@ func main() {
 			CAFile:     gc.tlsCAFile,
 			SkipVerify: gc.tlsSkipVerify,
 		}
+	}
+
+	if gc.sessionCookie != "" || gc.sessionCookieFile != "" {
+		sessionCookie, err := mcpgrafana.NewSessionCookieSource(gc.sessionCookie, gc.sessionCookieFile, slog.Default())
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "invalid session cookie configuration: %v\n", err)
+			os.Exit(2)
+		}
+		grafanaConfig.SessionCookie = sessionCookie
+	}
+	if gc.enableCookieRotation {
+		if grafanaConfig.SessionCookie == nil {
+			fmt.Fprintln(os.Stderr, "--enable-cookie-rotation requires a session cookie: pass --session-cookie or --session-cookie-file")
+			os.Exit(2)
+		}
+		if gc.cookieRotationInterval < mcpgrafana.MinCookieRotationInterval {
+			fmt.Fprintf(os.Stderr, "invalid --cookie-rotation-interval %s: must be at least %s\n", gc.cookieRotationInterval, mcpgrafana.MinCookieRotationInterval)
+			os.Exit(2)
+		}
+		grafanaConfig.SessionCookieRotationInterval = gc.cookieRotationInterval
 	}
 
 	promEnforcedMatchers, err := tools.ParseEnforcedMatchers(gc.prometheusEnforcedMatchers)
