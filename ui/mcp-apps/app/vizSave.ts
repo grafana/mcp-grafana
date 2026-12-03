@@ -70,9 +70,6 @@ export function saveKinds(result: VizResult | undefined): SaveKind[] {
   return (['dashboard', 'notebook'] as const).filter((kind) => save[kind] === true);
 }
 
-/** The Save control shows only for a result whose save is available (save.58). */
-export const canSave = (result: VizResult | undefined) => saveKinds(result).length > 0;
-
 /** The arguments of save_chart: the target, and the last tool arguments with the chart on screen as type (save.48). */
 export function saveChartArgs(args: VizArgs, chart: string, target: SaveTarget): Record<string, unknown> {
   return { ...target, chart: withType(args, chart) };

@@ -118,7 +118,7 @@ func TestSaveChartNotebookRefusals(t *testing.T) {
 		{name: "forbidden read", notebook: "forbidden", target: map[string]any{"notebookUid": "nb-1"}, want: "save-forbidden:"},
 		{name: "forbidden create", notebook: "forbidden", target: map[string]any{"notebookTitle": "T"}, want: "save-forbidden:"},
 		{name: "not found", notebook: "not-found", target: map[string]any{"notebookUid": "nb-1"}, want: "save-not-found: The notebook"},
-		{name: "two targets", target: map[string]any{"notebookUid": "nb-1", "title": "T"}, want: "not both"},
+		{name: "two targets", target: map[string]any{"notebookUid": "nb-1", "title": "T"}, want: "only one target"},
 		{name: "folder with notebook", target: map[string]any{"notebookTitle": "T", "folderUid": "f"}, want: "folderUid needs title"},
 		{name: "blank title", target: map[string]any{"notebookTitle": " "}, want: "notebookTitle must have"},
 	} {

@@ -154,7 +154,7 @@ func checkSaveArgs(args SaveChartParams) (chart QueryDatasourceParams, from, to 
 	}
 	switch {
 	case targets > 1:
-		err = fmt.Errorf("give one target of dashboardUid, title, notebookUid and notebookTitle, not both or more")
+		err = fmt.Errorf("give only one target of dashboardUid, title, notebookUid and notebookTitle")
 	case targets == 0:
 		err = fmt.Errorf("give dashboardUid or title for a dashboard, or notebookUid or notebookTitle for a notebook")
 	case args.NotebookUID != nil && *args.NotebookUID == "":
