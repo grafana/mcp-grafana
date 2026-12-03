@@ -14,7 +14,7 @@ import { VizMessageError } from './VizMessageError';
 import { queryMeta } from './queryMeta';
 import { canSave, type SaveResult } from './vizSave';
 import type { Renderer } from './loadRenderer';
-import { buildVizSpec, shownChart, type VizArgs, type VizSpec, vizCharts } from './vizSpec';
+import { buildVizSpec, shownChart, type VizArgs, type VizSpec, vizCharts, vizDatasourceLabel } from './vizSpec';
 
 /** The controls of the App in the Renderer toolbar: one row that gives up width first (renderer.81, renderer.89). */
 const toolbarStartClass = css({ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 });
@@ -175,7 +175,10 @@ export function VizApplication({ host }: { host: AppHostState }) {
               : (messageFeedback ?? saveFeedback)
       }
     >
-      {vizArgs && <QueryBlock datasource={vizArgs.datasourceUid} queries={queries} meta={meta} />}
+      {vizArgs && <QueryBlock
+          datasource={vizDatasourceLabel(vizArgs, viz)}
+          datasourceTitle={vizArgs.datasourceUid}
+          queries={queries} meta={meta} />}
       {spec && !loadFailure ? (
         <RendererView
           spec={spec}

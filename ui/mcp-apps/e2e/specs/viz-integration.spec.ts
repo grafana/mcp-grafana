@@ -254,6 +254,9 @@ test('real Go tool result renders and refreshes through MCP', async ({ page }) =
   const app = appFrame(page);
   await rendered(app);
   await expect(app.getByText('Go integration chart')).toBeVisible();
+  // The chip shows the name that the fake Grafana gives, and keeps the UID in its tooltip.
+  const chip = app.getByRole('region', { name: 'Query' }).getByTitle(datasourceUid, { exact: true });
+  await expect(chip).toHaveText(`E2E ${datasourceUid}`);
   const expectedRequest = {
     from: String(result.data.range.from), to: String(result.data.range.to),
     queries: args.queries.map(query => ({ ...query, datasource: { uid: datasourceUid }, maxDataPoints: 1000, intervalMs: 1000 })),
@@ -262,7 +265,7 @@ test('real Go tool result renders and refreshes through MCP', async ({ page }) =
   const [initial] = await events(page, 'go-result');
   expect(initial.isError).not.toBe(true);
   expect(initial.structuredContent).toMatchObject({
-    chart: 'timeseries', panel: { ...result.panel, title: 'Go integration chart' },
+    chart: 'timeseries', panel: { ...result.panel, title: 'Go integration chart' }, datasourceName: `E2E ${datasourceUid}`,
     data: { range: result.data.range, results: result.data.results },
   });
   await app.getByRole('button', { name: 'Refresh', exact: true }).click();
