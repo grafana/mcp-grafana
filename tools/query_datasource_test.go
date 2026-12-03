@@ -29,7 +29,17 @@ func runQueryDatasource(t *testing.T, arguments, response string) (*mcp.CallTool
 	var posted map[string]any
 	grafana := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The handler runs outside the test goroutine, so it must not use require.
-		assert.Equal(t, "/api/ds/query", r.URL.Path)
+		// Only data source prom has a name; other lookups, and the frontend settings, are not found.
+		switch r.URL.Path {
+		case "/api/ds/query":
+		case "/api/datasources/uid/prom":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"uid":"prom","name":"Prometheus"}`))
+			return
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		body, _ := io.ReadAll(r.Body)
 		assert.NoError(t, json.Unmarshal(body, &posted))
 		w.Header().Set("Content-Type", "application/json")
@@ -37,6 +47,7 @@ func runQueryDatasource(t *testing.T, arguments, response string) (*mcp.CallTool
 	}))
 	t.Cleanup(grafana.Close)
 	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: grafana.URL})
+	ctx = mcpgrafana.WithGrafanaClient(ctx, mcpgrafana.NewGrafanaClient(ctx, grafana.URL, "", nil))
 	result, err := QueryDatasource.Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
 		Name: "query_datasource", Arguments: json.RawMessage(arguments),
 	}})
@@ -75,6 +86,20 @@ func TestQueryDatasourceResult(t *testing.T) {
 	assert.Equal(t, "{{job}}", first["legendFormat"])
 	// 6h over 1000 points is 21.6s, which Grafana rounds to 20s.
 	assert.Equal(t, float64(20000), first["intervalMs"])
+}
+
+func TestQueryDatasourceName(t *testing.T) {
+	result, _, err := runQueryDatasource(t, `{"datasourceUid":"prom","queries":[{"refId":"A","expr":"up"}]}`, dsQueryResponse)
+	require.NoError(t, err)
+	assert.Equal(t, "Prometheus", result.StructuredContent.(*QueryDatasourceResult).DatasourceName)
+}
+
+func TestQueryDatasourceNameMissing(t *testing.T) {
+	// A data source the lookup cannot find still charts, without a name.
+	result, _, err := runQueryDatasource(t, `{"datasourceUid":"other","queries":[{"refId":"A","expr":"up"}]}`, dsQueryResponse)
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	assert.Empty(t, result.StructuredContent.(*QueryDatasourceResult).DatasourceName)
 }
 
 func TestDSIntervalMsRoundsAsGrafana(t *testing.T) {

@@ -545,7 +545,7 @@ describe.each([
     const text = (content[0] as { text: string }).text;
     const [prefix, json] = text.split('Arguments: ');
     expect(prefix).toBe(
-      'Save this chart to a dashboard. Call save_chart with the arguments below. If you do not have the save_chart ' +
+      'Save this chart to Grafana. Call save_chart with the arguments below. If you do not have the save_chart ' +
         'tool, do not save the chart with another tool, and tell me that save is not available. ',
     );
     expect(JSON.parse(json)).toEqual(saveArgs);
@@ -600,7 +600,7 @@ describe('refused save', () => {
     vi.mocked(app.sendMessage).mockResolvedValueOnce({ isError: true });
     fireEvent.click(within(form()).getByRole('button', { name: 'Send to chat' }));
     const box = (await screen.findByRole('textbox', { name: 'Message text' })) as HTMLTextAreaElement;
-    expect(box.value).toMatch(/^Save this chart to a dashboard\./);
+    expect(box.value).toMatch(/^Save this chart to Grafana\./);
     expect(box.readOnly).toBe(true);
   });
 

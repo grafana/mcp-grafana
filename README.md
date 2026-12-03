@@ -551,6 +551,12 @@ level=INFO msg="Tool call" tool=query_prometheus grafana_user=jane user_id=42 or
 
 `status` is the HTTP status of the `/api/user` lookup (`401` with an empty `grafana_user` when Grafana rejects the caller, `0` when Grafana could not be reached). `result` is `ok` or `error` for the tool call itself.
 
+- `--filter-tools-by-permissions`: Leave a tool out of `tools/list` when it declares required Grafana actions (the tool table lists them) and the caller holds none of them in the connection's org, as `/api/access-control/user/permissions` reports. Falls back to `GRAFANA_FILTER_TOOLS_BY_PERMISSIONS`.
+  - One held action is enough to keep a tool, because a tool declares every action its calls may need, including alternatives a route accepts. So a write tool that also declares a read action, such as `create_folder` with `folders:read`, stays visible to a Viewer. Use `--disable-write` to remove every write tool.
+  - The caller's actions are cached for 1 minute on the cached client, so per credential and forwarded headers. Over SSE, which doesn't pass per-request credentials, they're the server's configured credentials.
+  - When the lookup fails, for example on a Grafana without the endpoint, the full list is returned. With `--dynamic-multi-org` nothing is filtered, because a call may target another org.
+  - Tool calls are unaffected: Grafana still refuses what the caller may not do.
+
 **Grafana URL overrides (streamable-http only):**
 
 > [!WARNING]

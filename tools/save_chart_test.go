@@ -124,7 +124,7 @@ func TestSaveChartCorePanel(t *testing.T) {
 			// The Source adds the data source and the queries of the chart to the saved panel itself.
 			delete(c.Core, "datasource")
 			delete(c.Core, "targets")
-			assert.Equal(t, c.Core, roundTrip(t, got.panel))
+			assert.Equal(t, c.Core, saveRoundTrip(t, got.panel))
 			assert.Equal(t, append([]string{}, c.Dropped...), got.dropped)
 		})
 	}
@@ -149,7 +149,7 @@ func needsChartOptions(chart string, panel, core map[string]any) bool {
 		!onlyUnit(core["fieldConfig"])
 }
 
-func roundTrip(t *testing.T, v any) map[string]any {
+func saveRoundTrip(t *testing.T, v any) map[string]any {
 	t.Helper()
 	b, err := json.Marshal(v)
 	require.NoError(t, err)

@@ -68,7 +68,7 @@ test('time picker sends range through bridge and updates model context (refresh.
   const app = appFrame(page);
   await rendered(app);
   await app.getByTestId('data-testid TimePicker Open Button').click();
-  await app.getByText('Last 6 hours', { exact: true }).click();
+  await app.getByText('6 hours', { exact: true }).click();
   await expect.poll(() => events(page, 'tool-call')).toEqual([
     expect.objectContaining({ name: 'render_grafana_app', arguments: {
       toolName: 'query_datasource', arguments: { ...args, from: 'now-6h', to: 'now' },
@@ -127,6 +127,28 @@ test('chart picker is at the start of the Renderer toolbar, on the row of Refres
   await app.getByRole('button', { name: 'Chart: Bar chart' }).click();
   await expectOptionsOnScreen(app);
   await info.attach('toolbar-narrow', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+});
+
+test('the toolbar and the chart sit on the card, in the dark theme too', async ({ page }, info) => {
+  await page.goto('/');
+  const app = appFrame(page);
+  await rendered(app);
+  await page.getByRole('button', { name: 'Toggle theme' }).click();
+  await expect(app.locator('article[data-color-mode]')).toHaveAttribute('data-color-mode', 'dark');
+  // The first background that an element has or shows through from an ancestor.
+  const shownBackground = (el: Element) => {
+    for (let at: Element | null = el; at; at = at.parentElement) {
+      const color = getComputedStyle(at).backgroundColor;
+      if (color !== 'rgba(0, 0, 0, 0)' && color !== 'transparent') return color;
+    }
+    return '';
+  };
+  const card = await app.getByTestId('viz-renderer').evaluate(shownBackground);
+  // Behind the Refresh button, not the button itself.
+  const refresh = app.getByRole('button', { name: 'Refresh', exact: true });
+  expect(await refresh.locator('xpath=..').evaluate(shownBackground)).toBe(card);
+  expect(await app.locator('canvas').first().evaluate(shownBackground)).toBe(card);
+  await info.attach('toolbar-dark', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
 });
 
 test('chart picker menu, on the body, takes the color mode of the shell, not of the root', async ({ page }, info) => {
@@ -232,6 +254,9 @@ test('real Go tool result renders and refreshes through MCP', async ({ page }) =
   const app = appFrame(page);
   await rendered(app);
   await expect(app.getByText('Go integration chart')).toBeVisible();
+  // The chip shows the name that the fake Grafana gives, and keeps the UID in its tooltip.
+  const chip = app.getByRole('region', { name: 'Query' }).getByTitle(datasourceUid, { exact: true });
+  await expect(chip).toHaveText(`E2E ${datasourceUid}`);
   const expectedRequest = {
     from: String(result.data.range.from), to: String(result.data.range.to),
     queries: args.queries.map(query => ({ ...query, datasource: { uid: datasourceUid }, maxDataPoints: 1000, intervalMs: 1000 })),
@@ -240,7 +265,7 @@ test('real Go tool result renders and refreshes through MCP', async ({ page }) =
   const [initial] = await events(page, 'go-result');
   expect(initial.isError).not.toBe(true);
   expect(initial.structuredContent).toMatchObject({
-    chart: 'timeseries', panel: { ...result.panel, title: 'Go integration chart' },
+    chart: 'timeseries', panel: { ...result.panel, title: 'Go integration chart' }, datasourceName: `E2E ${datasourceUid}`,
     data: { range: result.data.range, results: result.data.results },
   });
   await app.getByRole('button', { name: 'Refresh', exact: true }).click();
@@ -268,7 +293,8 @@ test('interactive chart controls render icons without network requests (delivery
   await page.getByRole('button', { name: 'Resize', exact: true }).click();
   await expect(page.locator('#app')).toHaveCSS('width', '520px');
   await app.getByTestId('data-testid TimePicker Open Button').click();
-  await expect(app.locator('#TimePickerContent')).toBeVisible();
+  await expect(app.locator('#TimeRangeSelector')).toBeVisible();
+  await app.getByRole('tab', { name: 'Absolute' }).click();
   await expect(app.getByRole('button', { name: 'Open calendar' }).first().locator('svg path')).not.toHaveCount(0);
   await page.keyboard.press('Escape');
   const canvas = app.locator('canvas').first();

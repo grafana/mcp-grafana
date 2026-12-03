@@ -26,6 +26,14 @@ export default defineConfig({
       // Only Grafana HTTP is stubbed. The Go server still handles actual MCP tool calls.
       const requests: { queries?: { datasource?: { uid?: string } }[] }[] = [];
       const grafana = createServer(async (req, res) => {
+        // The data source lookup of query_datasource: every UID has a name.
+        const lookup = req.method === 'GET' ? /^\/api\/datasources\/uid\/([^/?]+)$/.exec(req.url ?? '') : null;
+        if (lookup) {
+          const uid = decodeURIComponent(lookup[1]);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ uid, name: `E2E ${uid}` }));
+          return;
+        }
         if (req.method !== 'POST' || req.url !== '/api/ds/query') {
           res.writeHead(404).end('Unexpected Grafana request');
           return;
