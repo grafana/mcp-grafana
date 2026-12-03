@@ -177,9 +177,11 @@ func TestQueryDatasourceConformance(t *testing.T) {
 			require.NoError(t, err)
 			var gotResult map[string]any
 			require.NoError(t, json.Unmarshal(body, &gotResult))
-			// fixtures.8: grafanaUrl is not compared.
-			delete(wantResult, "grafanaUrl")
-			delete(gotResult, "grafanaUrl")
+			// fixtures.8: grafanaUrl and save are not compared.
+			for _, key := range []string{"grafanaUrl", "save"} {
+				delete(wantResult, key)
+				delete(gotResult, key)
+			}
 			adjustExpectedAlternatives(t, args, wantResult)
 			assert.Equal(t, wantResult, gotResult)
 		})

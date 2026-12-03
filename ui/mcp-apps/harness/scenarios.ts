@@ -2,6 +2,8 @@ import { instantResult, bucketResult, toolResult } from './metricsFixtures';
 import type { AppBridge } from '@modelcontextprotocol/ext-apps/app-bridge';
 import args from '@grafana/viz-contract/fixtures/prometheus-line/args.json';
 import result from '@grafana/viz-contract/fixtures/prometheus-line/result.json';
+import savedExisting from '@grafana/viz-contract/fixtures/save-result/save-result.json';
+import savedNew from '@grafana/viz-contract/fixtures/save-result-new/save-result.json';
 import type { VizSpec } from '../app/vizSpec';
 import { trace } from '../preview/traceFixture';
 
@@ -16,6 +18,24 @@ export function refreshResult(name: string) {
   if (name === 'query_prometheus') return toolResult(++refreshes);
   return { content: [], structuredContent: { ...result, panel: { ...result.panel, title: 'Refreshed request rate' } } };
 }
+
+/** With `save=available`, each result lets the user save (tool.51), and the save tools answer with fixtures. */
+export function saveResult(params: URLSearchParams, name: string, args: Record<string, unknown> = {}) {
+  if (params.get('save') !== 'available') return undefined;
+  if (name === 'search_dashboards') {
+    return { content: [], structuredContent: { dashboards: [{ uid: 'save-target', title: 'HTTP overview', type: 'dash-db', folderTitle: 'Ops' }] } };
+  }
+  if (name === 'search_folders') {
+    return { content: [], structuredContent: { dashboards: [{ uid: 'save-folder', title: 'Ops', type: 'dash-folder' }] } };
+  }
+  if (name === 'save_chart') return args.dashboardUid ? savedExisting : savedNew;
+  return undefined;
+}
+
+export const withSave = <T extends { structuredContent?: unknown }>(params: URLSearchParams, response: T): T =>
+  params.get('save') === 'available' && response.structuredContent
+    ? { ...response, structuredContent: { ...(response.structuredContent as object), save: { available: true } } }
+    : response;
 
 export async function deliverScenario(bridge: AppBridge, params: URLSearchParams, callGo: (call: { name: string; arguments: Record<string, unknown> }) => Promise<Parameters<AppBridge['sendToolResult']>[0]>) {
   const scenario = params.get('scenario') ?? 'viz';
@@ -65,6 +85,6 @@ if (scenario === 'go') {
   if (scenario === 'empty') payload.data.results.A.frames = [];
   await bridge.sendToolResult(scenario === 'error'
     ? { content: [{ type: 'text', text: 'Data source unavailable' }], isError: true }
-    : { content: [], structuredContent: payload });
+    : withSave(params, { content: [], structuredContent: payload }));
 }
 }

@@ -34,6 +34,8 @@ export type VizResult = {
   alternatives: Array<{ chart: string; panel: VizPanel }>;
   data: { range: { from: number; to: number }; capturedAt: number; results: Record<string, unknown> };
   grafanaUrl?: string;
+  /** If the user can save the chart (tool.51). An older Source gives none. */
+  save?: { available: boolean };
 };
 
 export type VizSpec = {
