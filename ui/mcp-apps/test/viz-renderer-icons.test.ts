@@ -12,9 +12,9 @@ type Renderer = typeof import('../renderer/renderer.js');
 // uPlot, which @grafana/ui loads, reads matchMedia at import; jsdom has none.
 window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as never;
 
-// Icons of icons.json that only a state with layout or a canvas shows: the close button and the Ask in chat link of a
-// pinned tooltip.
-const NOT_IN_JSDOM = ['unicons/times', 'unicons/link'];
+// Icons of icons.json that only a state with layout or a canvas shows: the close button, the Ask in chat link and the
+// action button of a pinned tooltip.
+const NOT_IN_JSDOM = ['unicons/times', 'unicons/link', 'unicons/comment-alt'];
 
 // Icons of icons.json that the Renderer does not show: the compact time picker has no time shift buttons and no
 // clipboard controls. Remove an entry when a Renderer release drops it from icons.json.
