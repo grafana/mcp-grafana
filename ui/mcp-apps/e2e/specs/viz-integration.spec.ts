@@ -489,6 +489,12 @@ test('Save opens a menu of targets, and saves the chart to a notebook', async ({
   await expect.poll(saves).toEqual([{ notebookUid: 'nb-2', chart: { ...args, type: 'timeseries' } }]);
   await expect(form).toHaveCount(0);
   await expect(app.getByText(/Saved to Error budget\./)).toBeVisible();
+  // The link in the message does not push the text below the icon and Close.
+  const banner = app.getByRole('status').filter({ hasText: 'Saved to Error budget.' });
+  const middle = async (l: typeof banner) => { const b = (await l.boundingBox())!; return b.y + b.height / 2; };
+  const line = await middle(banner);
+  expect(Math.abs(line - await middle(app.getByRole('button', { name: 'Close' })))).toBeLessThan(2);
+  expect(Math.abs(line - await middle(app.getByRole('link', { name: 'Open notebook' })))).toBeLessThan(2);
   await info.attach('saved-notebook', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
   await app.getByRole('link', { name: 'Open notebook' }).click();
   await expect.poll(() => events(page, 'open-link')).toEqual([

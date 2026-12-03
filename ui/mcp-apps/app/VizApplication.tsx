@@ -23,6 +23,9 @@ const toolbarStartClass = css({ display: 'flex', alignItems: 'center', gap: 4, m
 const rendererClass = css({ '& > div': { background: 'transparent' } });
 /** The options that a save dropped, on their own line below the dashboard. */
 const droppedClass = css({ display: 'block' });
+// The link is an xs button, taller than a line of the message: negative margins keep it in the line box, so the text
+// stays level with the icon and Close, as the action of the shell does.
+const openClass = css({ marginBlock: -6, verticalAlign: 'baseline' });
 
 // The query text of the common data sources: Prometheus and Loki, SQL, Graphite, and others.
 const QUERY_TEXT_FIELDS = ['expr', 'rawSql', 'query', 'queryText', 'target'];
@@ -64,6 +67,7 @@ function SavedMessage({
         <Button
           variant="ghost"
           size="xs"
+          className={openClass}
           render={
             <a
               href={url}

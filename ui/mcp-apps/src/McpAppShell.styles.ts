@@ -187,9 +187,13 @@ export const getMcpAppShellStyles = () => {
       flex: '1 1 auto',
       overflowWrap: 'anywhere',
     }),
+    // A box of one 18px line, as the icon: a taller button overflows it on both sides, so it stays centered on the
+    // first line of the message whatever its height.
     feedbackAction: css({
       flex: '0 0 auto',
-      marginBlock: `calc(${spacing[1.5]} * -1)`,
+      display: 'flex',
+      alignItems: 'center',
+      height: '18px',
     }),
     tip: css({
       display: 'flex',
@@ -231,7 +235,7 @@ export const getMcpAppShellStyles = () => {
     narrowFeedbackAction: css({
       '@container (max-width: 360px)': {
         width: '100%',
-        marginBlock: 0,
+        height: 'auto',
       },
     }),
     narrowActions: css({
