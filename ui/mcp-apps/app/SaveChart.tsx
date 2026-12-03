@@ -23,7 +23,7 @@ const SEARCH_DELAY_MS = 250;
 
 const getStyles = () => {
   const {
-    primitives: { borderRadius, borderWidth, spacing, typography },
+    primitives: { borderRadius, borderWidth, colors: palette, spacing, typography },
     semantic: { colors },
   } = getDesignTokens();
   const input = {
@@ -65,8 +65,37 @@ const getStyles = () => {
       fontWeight: typography.fontWeight.semibold,
     }),
     back: css({ marginLeft: `calc(-1 * ${spacing[1]})`, padding: 2 }),
-    kinds: css({ display: 'flex', flexWrap: 'wrap', gap: spacing[3], margin: 0, padding: 0, border: 0 }),
-    kind: css({ display: 'inline-flex', alignItems: 'center', gap: spacing[1], whiteSpace: 'nowrap' }),
+    // A button group of native radios, so the arrow keys and assistive technology work as for a radio group.
+    kinds: css({
+      display: 'flex',
+      alignSelf: 'flex-start',
+      gap: 2,
+      margin: 0,
+      padding: 2,
+      border: `${borderWidth.thin} solid ${colors.line.border}`,
+      borderRadius: borderRadius.sm,
+    }),
+    kind: css({
+      position: 'relative',
+      padding: `2px ${spacing[2]}`,
+      border: `${borderWidth.thin} solid transparent`,
+      borderRadius: borderRadius.xs,
+      color: colors.interactive.mutedForeground,
+      whiteSpace: 'nowrap',
+      cursor: 'pointer',
+      '&:hover': { color: colors.surface.foreground },
+      '&:has(input:checked)': {
+        color: palette.brandOrange[400],
+        background: colors.interactive.muted,
+        borderColor: palette.brandOrange[400],
+      },
+      '[data-color-mode="light"] &:has(input:checked)': {
+        color: palette.brandOrange[700],
+        borderColor: palette.brandOrange[700],
+      },
+      '&:has(input:focus-visible)': { outline: `${borderWidth.medium} solid ${colors.line.ring}`, outlineOffset: 1 },
+    }),
+    kindInput: css({ position: 'absolute', inset: 0, margin: 0, opacity: 0, cursor: 'pointer' }),
     // Named for assistive technology only; the heading names the form on screen.
     hidden: css({ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)' }),
     field: css({ display: 'flex', flexDirection: 'column', gap: spacing[1] }),
@@ -385,11 +414,23 @@ export function SaveChart({
       <fieldset className={styles.kinds}>
         <legend className={styles.hidden}>{notebook ? 'Notebook' : 'Dashboard'}</legend>
         <label className={styles.kind}>
-          <input type="radio" name="kind" checked={kind === 'new'} onChange={() => setKind('new')} />
+          <input
+            className={styles.kindInput}
+            type="radio"
+            name="kind"
+            checked={kind === 'new'}
+            onChange={() => setKind('new')}
+          />
           New {noun}
         </label>
         <label className={styles.kind}>
-          <input type="radio" name="kind" checked={kind === 'existing'} onChange={() => setKind('existing')} />
+          <input
+            className={styles.kindInput}
+            type="radio"
+            name="kind"
+            checked={kind === 'existing'}
+            onChange={() => setKind('existing')}
+          />
           Existing {noun}
         </label>
       </fieldset>
