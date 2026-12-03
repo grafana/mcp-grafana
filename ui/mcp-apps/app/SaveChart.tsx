@@ -21,7 +21,7 @@ import type { SaveKind, SaveSearchHit, SaveSearchKind, SaveTarget } from './vizS
 /** The wait after the last key of a search before the App calls the search tool. */
 const SEARCH_DELAY_MS = 250;
 
-const getStyles = () => {
+const buildStyles = () => {
   const {
     primitives: { borderRadius, borderWidth, colors: palette, spacing, typography },
     semantic: { colors },
@@ -121,6 +121,10 @@ const getStyles = () => {
     actions: css({ display: 'flex', justifyContent: 'flex-end', gap: spacing[2] }),
   };
 };
+
+// The tokens are static, so the classes are the same for every render: build them once.
+let cachedStyles: ReturnType<typeof buildStyles> | undefined;
+const getStyles = () => (cachedStyles ??= buildStyles());
 
 type Search = (kind: SaveSearchKind, query: string) => Promise<SaveSearchHit[]>;
 
