@@ -1,6 +1,16 @@
 import { css } from '@emotion/css';
 import { type CSSVariablesByColorMode, getDesignTokens } from './design';
 
+/** The background, border and icon color of each alert severity, as CSS variables. */
+const alertVariables = (tones: Record<string, [string, string, string]>) =>
+  Object.fromEntries(
+    Object.entries(tones).flatMap(([tone, [background, border, text]]) => [
+      [`mcp-alert-${tone}-background`, background],
+      [`mcp-alert-${tone}-border`, border],
+      [`mcp-alert-${tone}-text`, text],
+    ]),
+  );
+
 export const mcpAppShellCSSVariables: CSSVariablesByColorMode = (() => {
   const {
     primitives: { colors },
@@ -11,11 +21,28 @@ export const mcpAppShellCSSVariables: CSSVariablesByColorMode = (() => {
       'mcp-app-shell-summary-label': colors.brandOrange[700],
       // Quiet app-content surface; candidate for a semantic design token.
       'mcp-app-shell-content-surface': colors.neutral[50],
+      // Alerts, from the Freya subtle tokens: --{severity}-subtle-background and -border, and --{severity}-text.
+      ...alertVariables({
+        success: ['#ebf5ef', '#c7e1d2', '#2e7b57'],
+        warning: ['#fff5e7', '#f4daae', '#6a4f0e'],
+        error: ['#fff0f2', '#fad7d8', '#bb2a3b'],
+        info: ['#ebf5ff', '#d6e4fa', '#315185'],
+      }),
+      'mcp-alert-action-background': '#121111',
+      'mcp-alert-action-text': '#ffffff',
     },
     dark: {
       'mcp-app-shell-summary-label': colors.brandOrange[400],
       // Quiet app-content surface; candidate for a semantic design token.
       'mcp-app-shell-content-surface': colors.smoke[900],
+      ...alertVariables({
+        success: ['#0d2016', '#173426', '#59a880'],
+        warning: ['#1f1600', '#362805', '#c08e2e'],
+        error: ['#2c0b10', '#46191f', '#ea5f69'],
+        info: ['#0d1727', '#192a43', '#6e98db'],
+      }),
+      'mcp-alert-action-background': '#dadee3',
+      'mcp-alert-action-text': '#090b0f',
     },
   };
 })();
@@ -156,41 +183,71 @@ export const getMcpAppShellStyles = () => {
       gap: spacing[3],
       minWidth: 0,
     }),
+    // An alert of the Freya design: icon, message, action and Close in one row, on the subtle colors of its severity.
+    // The icon and the message start at the top, so a message of two lines keeps the icon on its first line; the
+    // action and Close center on the row. Below 480px the action goes under the message and Close stays top right.
     feedback: css({
-      display: 'flex',
-      alignItems: 'flex-start',
-      gap: spacing[2],
+      display: 'grid',
+      gridTemplateColumns: 'auto minmax(0, 1fr) auto auto',
+      gridTemplateAreas: '"icon message action close"',
+      alignItems: 'center',
+      columnGap: spacing[2],
+      rowGap: spacing[2],
       minWidth: 0,
-      padding: `${spacing[2]} ${spacing[3]}`,
+      padding: spacing[2],
+      border: `${borderWidth.thin} solid var(--alert-border)`,
       borderRadius: borderRadius.md,
+      backgroundColor: 'var(--alert-background)',
+      color: colors.surface.foreground,
+      '@container (max-width: 480px)': {
+        gridTemplateColumns: 'auto minmax(0, 1fr) auto',
+        gridTemplateAreas: '"icon message close" ". action ."',
+        alignItems: 'start',
+      },
     }),
-    feedbackSuccess: css({
-      backgroundColor: `color-mix(in oklab, ${colors.status.success} 15%, transparent)`,
-      color: colors.status.successSubtleForeground,
-    }),
-    feedbackError: css({
-      backgroundColor: `color-mix(in oklab, ${colors.status.destructive} 15%, transparent)`,
-      color: colors.status.destructiveSubtleForeground,
-    }),
-    feedbackInfo: css({
-      backgroundColor: `color-mix(in oklab, ${colors.status.info} 15%, transparent)`,
-      color: colors.status.infoSubtleForeground,
-    }),
+    ...Object.fromEntries(
+      (['success', 'warning', 'error', 'info'] as const).map((tone) => [
+        `feedback${tone[0].toUpperCase()}${tone.slice(1)}`,
+        css({
+          '--alert-background': `var(--mcp-alert-${tone}-background)`,
+          '--alert-border': `var(--mcp-alert-${tone}-border)`,
+          '--alert-text': `var(--mcp-alert-${tone}-text)`,
+        }),
+      ]),
+    ) as Record<'feedbackSuccess' | 'feedbackWarning' | 'feedbackError' | 'feedbackInfo', string>,
+    // The icon and the first 18px line of the message sit 3px down, centered in the 24px row of the action: level
+    // with it on one line, and on the first line of a longer message.
     feedbackIcon: css({
+      gridArea: 'icon',
+      alignSelf: 'start',
       display: 'inline-flex',
       alignItems: 'center',
-      height: '18px', // Aligns a 16px icon to the MCP Apps 18px body line box.
-      flex: '0 0 auto',
+      height: '18px',
+      marginTop: '3px',
+      color: 'var(--alert-text)',
     }),
     feedbackMessage: css({
+      gridArea: 'message',
+      alignSelf: 'start',
       minWidth: 0,
-      flex: '1 1 auto',
+      paddingBlock: '3px',
       overflowWrap: 'anywhere',
     }),
-    feedbackAction: css({
-      flex: '0 0 auto',
-      marginBlock: `calc(${spacing[1.5]} * -1)`,
+    tipMessage: css({ minWidth: 0, flex: '1 1 auto', overflowWrap: 'anywhere' }),
+    feedbackAction: css({ gridArea: 'action', display: 'flex', justifySelf: 'start' }),
+    feedbackPrimary: css({
+      minHeight: 24,
+      fontSize: typography.fontSize.ui.sm,
+      background: 'var(--mcp-alert-action-background)',
+      color: 'var(--mcp-alert-action-text)',
+      '&:hover:not(:disabled):not([aria-disabled="true"])': {
+        background: 'color-mix(in oklab, var(--mcp-alert-action-background) 85%, transparent)',
+      },
     }),
+    feedbackClose: css({ gridArea: 'close', padding: 4, color: colors.surface.foreground }),
+    // The action of a tip, which keeps the row of a flex layout.
+    tipAction: css({ flex: '0 0 auto', display: 'flex', alignItems: 'center', height: '18px' }),
+    tipIcon: css({ display: 'inline-flex', alignItems: 'center', height: '18px', flex: '0 0 auto' }),
     tip: css({
       display: 'flex',
       alignItems: 'flex-start',
@@ -231,7 +288,6 @@ export const getMcpAppShellStyles = () => {
     narrowFeedbackAction: css({
       '@container (max-width: 360px)': {
         width: '100%',
-        marginBlock: 0,
       },
     }),
     narrowActions: css({

@@ -355,7 +355,7 @@ test('Save in the Renderer toolbar saves the chart to a dashboard and links to i
   await expect(app.getByText(/Saved to HTTP overview\./)).toBeVisible();
   await expect(app.getByText(/Options not saved: options\.animation\.enabled/)).toBeVisible();
   await info.attach('saved', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
-  await app.getByRole('link', { name: 'Open dashboard' }).click();
+  await app.getByRole('button', { name: 'Open dashboard' }).click();
   await expect.poll(() => events(page, 'open-link')).toEqual([
     { url: 'http://localhost:3000/d/save-target?from=now-15m&to=now' },
   ]);

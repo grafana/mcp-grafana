@@ -236,8 +236,8 @@ describe.each([
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const { dashboard, dropped } = saveResult.structuredContent;
     expect(screen.getByText(new RegExp(`Saved to ${dashboard.title}\\.`))).toBeTruthy();
-    const link = screen.queryByRole('link', { name: 'Open dashboard' });
-    expect(link?.getAttribute('href') ?? undefined).toBe(dashboard.url);
+    const link = screen.queryByRole('button', { name: 'Open dashboard' });
+    expect(!!link).toBe(!!dashboard.url);
     for (const path of dropped) expect(screen.getByText(new RegExp(path.replaceAll('.', '\\.')))).toBeTruthy();
     expect(!!screen.queryByText(/The panel has the default options\./)).toBe(!!retryArgs);
     if (link) {
