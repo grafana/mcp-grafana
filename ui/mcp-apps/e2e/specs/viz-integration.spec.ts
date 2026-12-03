@@ -381,3 +381,44 @@ test('a save that gets invalid-options saves again with no options and says so (
   await expect(app.getByText(/Saved to HTTP requests\./)).toBeVisible();
   await expect(app.getByText('The options of this chart are not valid now. The panel has the default options.')).toBeVisible();
 });
+
+test('the banner of a refused save closes with Close (save.53)', async ({ page }) => {
+  await page.goto('/?save=available&save-answer=refuse');
+  const app = appFrame(page);
+  await rendered(app);
+  await app.getByRole('button', { name: 'Save', exact: true }).click();
+  const form = app.getByRole('dialog', { name: 'Save to a dashboard' });
+  await form.getByRole('textbox', { name: 'Title' }).fill('HTTP requests');
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(form.getByRole('alert')).toBeVisible();
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  const banner = app.getByText('The App could not save the chart. Ask in the chat to save it.');
+  await expect(banner).toBeVisible();
+  await expect(app.getByRole('button', { name: 'Send to chat' })).toHaveCount(0);
+  await app.getByRole('button', { name: 'Close' }).click();
+  await expect(banner).toHaveCount(0);
+  expect(await events(page, 'message')).toEqual([]);
+});
+
+test('a refused save goes to the chat only when the user asks (save.53, save.54)', async ({ page }, info) => {
+  await page.goto('/?save=available&save-answer=refuse');
+  const app = appFrame(page);
+  await rendered(app);
+  await app.getByRole('button', { name: 'Save', exact: true }).click();
+  const form = app.getByRole('dialog', { name: 'Save to a dashboard' });
+  await form.getByRole('textbox', { name: 'Title' }).fill('HTTP requests');
+  // The folder search answers while the Host refuses only save_chart.
+  await expect(form.getByRole('option', { name: 'Ops' })).toBeVisible();
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(form.getByRole('alert')).toHaveText('The App could not save the chart. Ask in the chat to save it.');
+  expect(await events(page, 'message')).toEqual([]);
+  await info.attach('refused-save', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+
+  await form.getByRole('button', { name: 'Send to chat' }).click();
+  await expect(form).toHaveCount(0);
+  await expect.poll(() => events(page, 'message')).toHaveLength(1);
+  const [message] = await events(page, 'message');
+  expect(message.role).toBe('user');
+  const text: string = message.content[0].text;
+  expect(JSON.parse(text.split('Arguments: ')[1])).toEqual({ title: 'HTTP requests', chart: { ...args, type: 'timeseries' } });
+});

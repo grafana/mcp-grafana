@@ -112,6 +112,11 @@ export type AppHostState = {
   searchVizSave: (kind: 'dashboard' | 'folder', query: string) => Promise<SaveSearchHit[]>;
   /** Closes the outcome of the last save, unless it still waits for the Host. */
   closeVizSave: () => void;
+  /**
+   * Sends a save that the Host refused to the chat, for the model to save (save.53, save.54). It closes the outcome of
+   * the save; the message then shows as Ask in chat does (state.26, state.27).
+   */
+  sendVizSave: () => void;
   /** Shows another chart of the result and tells the model (state.14). */
   pickVizChart: (chart: string) => void;
   /** Hand a brushed window back to the agent as a question. */
@@ -424,13 +429,10 @@ export function createAppHostState(app: App): AppHostState {
     }
   };
 
-  const askVizPoint = (spec: VizSpec, request: MessageRequest) => {
-    if (snapshot.vizMessage && 'sending' in snapshot.vizMessage) return;
-    const text = vizMessageText(spec, request);
-    if (text === undefined) {
-      set({ vizMessage: { error: MESSAGE_TOO_LONG } });
-      return;
-    }
+  const messageSending = () => !!snapshot.vizMessage && 'sending' in snapshot.vizMessage;
+
+  /** Sends a text to the conversation, one at a time, and shows its answer (state.26, state.27). */
+  const sendVizMessage = (text: string) => {
     const id = ++lastMessage;
     const answer = (failed: boolean) => {
       clearTimeout(timeout);
@@ -446,6 +448,20 @@ export function createAppHostState(app: App): AppHostState {
       (result) => answer(!!result.isError),
       () => answer(true),
     );
+  };
+
+  const askVizPoint = (spec: VizSpec, request: MessageRequest) => {
+    if (messageSending()) return;
+    const text = vizMessageText(spec, request);
+    if (text === undefined) set({ vizMessage: { error: MESSAGE_TOO_LONG } });
+    else sendVizMessage(text);
+  };
+
+  const sendVizSave = () => {
+    const text = snapshot.vizSave?.chat;
+    if (!text || snapshot.vizSave?.saving || messageSending()) return;
+    set({ vizSave: undefined });
+    sendVizMessage(text);
   };
 
   const closeVizMessage = () => {
@@ -551,6 +567,7 @@ export function createAppHostState(app: App): AppHostState {
     saveViz,
     searchVizSave,
     closeVizSave,
+    sendVizSave,
     pickVizChart,
     askAboutRange,
     openInGrafana,

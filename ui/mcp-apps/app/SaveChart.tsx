@@ -190,6 +190,7 @@ export function SaveChart({
   defaultTitle,
   save,
   onSave,
+  onSendToChat,
   search,
 }: {
   available: boolean;
@@ -199,6 +200,8 @@ export function SaveChart({
   defaultTitle: string;
   save: AppHostSnapshot['vizSave'];
   onSave: (target: SaveTarget) => Promise<boolean>;
+  /** Sends a refused save to the chat (save.53). With none, the form shows no control for it. */
+  onSendToChat?: () => void;
   search: Search;
 }) {
   const styles = getStyles();
@@ -212,6 +215,8 @@ export function SaveChart({
   const [folderUid, setFolderUid] = useState<string>();
   const [dashboardUid, setDashboardUid] = useState<string>();
   const saving = !!save?.saving;
+  // The target of the last submit. The chat text of a refused save holds it, so Send to chat shows only for it.
+  const [submitted, setSubmitted] = useState<string>();
 
   // Placed before paint, below the control, and again when the frame changes size.
   useLayoutEffect(() => {
@@ -249,6 +254,7 @@ export function SaveChart({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!target || saving) return;
+    setSubmitted(JSON.stringify(target));
     void onSave(target).then((saved) => {
       if (saved) onOpenChange(false);
     });
@@ -326,6 +332,19 @@ export function SaveChart({
               <p className={styles.error} role="alert">
                 {save.error}
               </p>
+            )}
+            {onSendToChat && submitted === JSON.stringify(target) && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="xs"
+                onClick={() => {
+                  onSendToChat();
+                  onOpenChange(false);
+                }}
+              >
+                Send to chat
+              </Button>
             )}
             <div className={styles.actions}>
               <Button type="button" variant="ghost" size="xs" onClick={close}>

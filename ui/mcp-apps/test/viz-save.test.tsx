@@ -65,13 +65,14 @@ async function view(
     input = {},
     context,
     sendMessage = vi.fn(async () => ({})),
-  }: { input?: object; context?: object; sendMessage?: unknown } = {},
+    capabilities = {},
+  }: { input?: object; context?: object; sendMessage?: unknown; capabilities?: object } = {},
 ) {
   const app = {
     connect: vi.fn(async () => {}),
     close: vi.fn(async () => {}),
     getHostContext: () => context,
-    getHostCapabilities: () => ({ serverTools: {} }),
+    getHostCapabilities: () => ({ serverTools: {}, ...capabilities }),
     callServerTool,
     sendMessage,
     openLink: vi.fn(async () => ({})),
@@ -504,5 +505,134 @@ describe('save', () => {
     fireEvent.change(within(form()).getByRole('textbox', { name: 'Title' }), { target: { value: 'Mine' } });
     fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
     expect(await screen.findByText(/Saved to HTTP requests\./)).toBeTruthy();
+  });
+});
+
+// fixtures.34
+describe.each([
+  'save-conflict',
+  'save-forbidden',
+  'save-forbidden-read',
+  'save-invalid-options',
+  'save-not-found',
+  'save-not-found-folder',
+  'save-result',
+  'save-result-new',
+  'save-result-new-folder',
+])('refused save of the set %s (fixtures.34)', (set) => {
+  const saveArgs = readVizFixture(set, 'save-args.json');
+  const { chart, ...target } = saveArgs;
+
+  it('sends the save to the chat only when the user asks, with the arguments of save-args.json (save.53, save.54)', async () => {
+    const save = vi.fn(async () => {
+      throw new Error('Method not found');
+    });
+    const { app } = await view(tools({ save, hits: targetHits(target) }), withSave(true), chart);
+    fireEvent.click(saveButton()!);
+    await pickTarget(target);
+    fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
+    expect(await within(form()).findByRole('alert')).toHaveProperty(
+      'textContent',
+      'The App could not save the chart. Ask in the chat to save it.',
+    );
+    expect(app.sendMessage).not.toHaveBeenCalled();
+
+    fireEvent.click(within(form()).getByRole('button', { name: 'Send to chat' }));
+    expect(app.sendMessage).toHaveBeenCalledTimes(1);
+    const [{ role, content }] = vi.mocked(app.sendMessage).mock.calls[0];
+    expect(role).toBe('user');
+    expect(content).toHaveLength(1);
+    const text = (content[0] as { text: string }).text;
+    const [prefix, json] = text.split('Arguments: ');
+    expect(prefix).toBe(
+      'Save this chart to a dashboard. Call save_chart with the arguments below. If you do not have the save_chart ' +
+        'tool, do not save the chart with another tool, and tell me that save is not available. ',
+    );
+    expect(JSON.parse(json)).toEqual(saveArgs);
+    // JSON with no white space, as JSON.stringify gives it.
+    expect(json).toBe(JSON.stringify(JSON.parse(json)));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});
+
+describe('refused save', () => {
+  const refuse = vi.fn(async () => {
+    throw new Error('Method not found');
+  });
+  /** Saves to a new dashboard, and the Host refuses the call. */
+  async function refusedSave(chart: object = lineArgs, capabilities: object = {}, save = refuse) {
+    const shown = await view(tools({ save }), withSave(true), chart, { capabilities });
+    fireEvent.click(saveButton()!);
+    fireEvent.change(within(form()).getByRole('textbox', { name: 'Title' }), { target: { value: 'Mine' } });
+    fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
+    await within(form()).findByRole('alert');
+    return shown;
+  }
+
+  it('shows no Send to chat for a Host that takes no text messages (state.20)', async () => {
+    await refusedSave(lineArgs, { message: {} });
+    expect(within(form()).getByRole('alert').textContent).toMatch(/Ask in the chat to save it/);
+    expect(within(form()).queryByRole('button', { name: 'Send to chat' })).toBeNull();
+  });
+
+  it('shows no Send to chat when the text is longer than maxSaveMessageChars (save.55)', async () => {
+    const long = { ...lineArgs, queries: [{ ...lineArgs.queries[0], expr: 'x'.repeat(4_000) }] };
+    await refusedSave(long);
+    expect(within(form()).getByRole('alert').textContent).toMatch(/Ask in the chat to save it/);
+    expect(within(form()).queryByRole('button', { name: 'Send to chat' })).toBeNull();
+  });
+
+  it('sends the arguments of the refused retry after invalid-options', async () => {
+    const invalid = readVizFixture('save-invalid-options', 'save-result.json');
+    const save = vi.fn().mockResolvedValueOnce(invalid).mockRejectedValueOnce(new Error('Method not found'));
+    const chart = readVizFixture('save-invalid-options', 'save-args.json').chart;
+    const { app } = await refusedSave(chart, {}, save);
+    fireEvent.click(within(form()).getByRole('button', { name: 'Send to chat' }));
+    const text = (vi.mocked(app.sendMessage).mock.calls[0][0].content[0] as { text: string }).text;
+    expect(JSON.parse(text.split('Arguments: ')[1])).toEqual({
+      title: 'Mine',
+      chart: readVizFixture('save-invalid-options', 'save-retry-args.json').chart,
+    });
+  });
+
+  it('gives the text to copy when the Host does not take the message (state.27)', async () => {
+    const { app } = await refusedSave();
+    vi.mocked(app.sendMessage).mockResolvedValueOnce({ isError: true });
+    fireEvent.click(within(form()).getByRole('button', { name: 'Send to chat' }));
+    const box = (await screen.findByRole('textbox', { name: 'Message text' })) as HTMLTextAreaElement;
+    expect(box.value).toMatch(/^Save this chart to a dashboard\./);
+    expect(box.readOnly).toBe(true);
+  });
+
+  it('shows no Send to chat while Ask in chat waits for the Host (state.26)', async () => {
+    const { app, options } = await view(tools({ save: refuse }), withSave(true), lineArgs);
+    vi.mocked(app.sendMessage).mockImplementationOnce(() => new Promise(() => {}));
+    const { onMessage } = options as unknown as { onMessage: (request: unknown) => void };
+    act(() => onMessage(readVizFixture('hostile-message', 'message.json').cases[3].request));
+    fireEvent.click(saveButton()!);
+    fireEvent.change(within(form()).getByRole('textbox', { name: 'Title' }), { target: { value: 'Mine' } });
+    fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
+    await within(form()).findByRole('alert');
+    expect(within(form()).queryByRole('button', { name: 'Send to chat' })).toBeNull();
+    expect(app.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives Close, not Send to chat, in the banner after the form closes', async () => {
+    const { app } = await refusedSave();
+    fireEvent.click(within(form()).getByRole('button', { name: 'Cancel' }));
+    expect(screen.getByText('The App could not save the chart. Ask in the chat to save it.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Send to chat' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText('The App could not save the chart. Ask in the chat to save it.')).toBeNull();
+    expect(app.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('shows Send to chat only for the target of the refused save', async () => {
+    await refusedSave();
+    const title = within(form()).getByRole('textbox', { name: 'Title' });
+    fireEvent.change(title, { target: { value: 'Other' } });
+    expect(within(form()).queryByRole('button', { name: 'Send to chat' })).toBeNull();
+    fireEvent.change(title, { target: { value: 'Mine' } });
+    expect(within(form()).getByRole('button', { name: 'Send to chat' })).toBeTruthy();
   });
 });
