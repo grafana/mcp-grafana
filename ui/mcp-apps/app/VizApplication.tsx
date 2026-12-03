@@ -39,8 +39,19 @@ export function queryTexts(args: VizArgs): QueryBlockQuery[] {
     });
 }
 
-/** The outcome of a save (save.50): the title of the dashboard, a link to it, and the options that it dropped. */
-function SavedMessage({ saved, onOpen }: { saved: SaveResult; onOpen: (url: string) => void }) {
+/**
+ * The outcome of a save (save.50): the title of the dashboard, a link to it, and the options that it dropped. After
+ * invalid-options, it also says that the panel has the default options (save.51).
+ */
+function SavedMessage({
+  saved,
+  defaults,
+  onOpen,
+}: {
+  saved: SaveResult;
+  defaults?: boolean;
+  onOpen: (url: string) => void;
+}) {
   const { title, url } = saved.dashboard;
   return (
     <>
@@ -62,6 +73,11 @@ function SavedMessage({ saved, onOpen }: { saved: SaveResult; onOpen: (url: stri
         >
           Open dashboard
         </Button>
+      )}
+      {defaults && (
+        <span className={droppedClass}>
+          The options of this chart are not valid now. The panel has the default options.
+        </span>
       )}
       {saved.dropped.length > 0 && <span className={droppedClass}>Options not saved: {saved.dropped.join(', ')}.</span>}
     </>
@@ -100,20 +116,38 @@ export function VizApplication({ host }: { host: AppHostState }) {
   const [toolbarStart] = useState(() => Object.assign(document.createElement('div'), { className: toolbarStartClass }));
   // The form of a save. A new call remounts this view, which closes it.
   const [saveOpen, setSaveOpen] = useState(false);
-  // While the form is open, it shows the wait and a failed save itself (save.49, save.52).
+  // save.53: only a Host that takes text messages gets the control that sends a refused save to the chat (state.20).
+  // It waits for a message that is sending (state.26).
+  const messageSending = !!vizMessage && 'sending' in vizMessage;
+  const sendSaveToChat = vizSave?.chat && state.messages && !messageSending ? host.sendVizSave : undefined;
+  // While the form is open, it shows the wait and a failed save itself (save.49, save.52). A saved panel shows also
+  // while a newer save waits (save.56); Close then waits too. With the form closed, a failed save shows over it.
   const saveFeedback: McpAppFeedback | undefined = !vizSave
     ? undefined
-    : 'saved' in vizSave
+    : !saveOpen && !vizSave.saving && vizSave.error
       ? {
-          tone: 'success',
-          message: <SavedMessage saved={vizSave.saved} onOpen={(url) => host.openInGrafana({ url })} />,
+          tone: 'error',
+          message: vizSave.error,
+          // Close, also for a refused save: Send to chat is in the form (save.53).
           action: { label: 'Close', onClick: host.closeVizSave },
         }
-      : saveOpen
-        ? undefined
-        : 'saving' in vizSave
-          ? { tone: 'info', message: 'Saving the chart…' }
-          : { tone: 'error', message: vizSave.error, action: { label: 'Close', onClick: host.closeVizSave } };
+      : vizSave.saved
+        ? {
+            tone: 'success',
+            message: (
+              <SavedMessage
+                saved={vizSave.saved}
+                defaults={vizSave.defaults}
+                onOpen={(url) => host.openInGrafana({ url })}
+              />
+            ),
+            action: { label: 'Close', onClick: host.closeVizSave, disabled: vizSave.saving },
+          }
+        : saveOpen
+          ? undefined
+          : vizSave.saving
+            ? { tone: 'info', message: 'Saving the chart…' }
+            : undefined;
   const controls = !!viz && !state.isError && !loadFailure;
 
   return (
@@ -169,6 +203,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
               defaultTitle={typeof vizArgs?.title === 'string' ? vizArgs.title : ''}
               save={vizSave}
               onSave={host.saveViz}
+              onSendToChat={sendSaveToChat}
               search={host.searchVizSave}
             />
           </>,
