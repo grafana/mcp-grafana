@@ -361,3 +361,23 @@ test('no Save control for a result with no save (save.58)', async ({ page }) => 
   await expect(app.getByRole('button', { name: 'Chart: Time series' })).toBeVisible();
   await expect(app.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
 });
+
+test('a save that gets invalid-options saves again with no options and says so (save.51)', async ({ page }) => {
+  await page.goto('/?save=available&save-answer=invalid-options');
+  const app = appFrame(page);
+  await rendered(app);
+  await app.getByRole('button', { name: 'Save', exact: true }).click();
+  const form = app.getByRole('dialog', { name: 'Save to a dashboard' });
+  await form.getByRole('textbox', { name: 'Title' }).fill('HTTP requests');
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+
+  const saves = async () => (await events(page, 'tool-call'))
+    .filter((call) => call.name === 'save_chart').map(({ arguments: a }) => a);
+  await expect.poll(saves).toEqual([
+    { title: 'HTTP requests', chart: { ...args, type: 'timeseries' } },
+    { title: 'HTTP requests', chart: { ...args, type: 'timeseries' } },
+  ]);
+  await expect(form).toHaveCount(0);
+  await expect(app.getByText(/Saved to HTTP requests\./)).toBeVisible();
+  await expect(app.getByText('The options of this chart are not valid now. The panel has the default options.')).toBeVisible();
+});
