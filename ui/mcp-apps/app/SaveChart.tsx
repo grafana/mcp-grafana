@@ -1,5 +1,5 @@
 import { css } from '@emotion/css';
-import { Save } from 'lucide-react';
+import { ChevronLeft, LayoutGrid, NotebookPen, Save } from 'lucide-react';
 import {
   type CSSProperties,
   type FormEvent,
@@ -16,7 +16,7 @@ import { Button, getDesignTokens } from '../src/design';
 import { placeMenu } from '../src/Picker';
 import { getPickerStyles } from '../src/Picker.styles';
 import type { AppHostSnapshot } from './appHostState';
-import type { SaveSearchHit, SaveTarget } from './vizSave';
+import type { SaveKind, SaveSearchHit, SaveSearchKind, SaveTarget } from './vizSave';
 
 /** The wait after the last key of a search before the App calls the search tool. */
 const SEARCH_DELAY_MS = 250;
@@ -36,28 +36,35 @@ const getStyles = () => {
     border: `${borderWidth.thin} solid ${colors.line.input}`,
     borderRadius: borderRadius.sm,
   };
+  const popover = {
+    position: 'fixed' as const,
+    zIndex: 1000,
+    display: 'flex',
+    flexDirection: 'column' as const,
+    maxWidth: `calc(100vw - ${spacing[3]})`,
+    boxSizing: 'border-box' as const,
+    fontFamily: typography.fontFamily.ui,
+    fontSize: typography.fontSize.ui.sm,
+    color: colors.surface.foreground,
+    background: colors.surface.background,
+    border: `${borderWidth.thin} solid ${colors.line.border}`,
+    borderRadius: borderRadius.md,
+    boxShadow: '0 4px 16px rgb(0 0 0 / 12%)',
+  };
   return {
     // On the body, as the menu of Picker, so the Renderer toolbar cannot cut it.
-    form: css({
-      position: 'fixed',
-      zIndex: 1000,
+    form: css({ ...popover, gap: spacing[2], width: 280, overflowY: 'auto', padding: spacing[3] }),
+    menu: css({ ...popover, minWidth: 160, padding: spacing[1] }),
+    menuItem: css({ width: '100%', justifyContent: 'flex-start', gap: spacing[2] }),
+    heading: css({
       display: 'flex',
-      flexDirection: 'column',
-      gap: spacing[2],
-      width: 280,
-      maxWidth: `calc(100vw - ${spacing[3]})`,
-      overflowY: 'auto',
-      boxSizing: 'border-box',
-      padding: spacing[3],
-      fontFamily: typography.fontFamily.ui,
-      fontSize: typography.fontSize.ui.sm,
-      color: colors.surface.foreground,
-      background: colors.surface.background,
-      border: `${borderWidth.thin} solid ${colors.line.border}`,
-      borderRadius: borderRadius.md,
-      boxShadow: '0 4px 16px rgb(0 0 0 / 12%)',
+      alignItems: 'center',
+      gap: spacing[1],
+      margin: 0,
+      fontSize: typography.fontSize.ui.md,
+      fontWeight: typography.fontWeight.semibold,
     }),
-    heading: css({ margin: 0, fontSize: typography.fontSize.ui.md, fontWeight: typography.fontWeight.semibold }),
+    back: css({ marginLeft: `calc(-1 * ${spacing[1]})`, padding: 2 }),
     kinds: css({ display: 'flex', flexWrap: 'wrap', gap: spacing[3], margin: 0, padding: 0, border: 0 }),
     kind: css({ display: 'inline-flex', alignItems: 'center', gap: spacing[1], whiteSpace: 'nowrap' }),
     // Named for assistive technology only; the heading names the form on screen.
@@ -86,11 +93,19 @@ const getStyles = () => {
   };
 };
 
-type Search = (kind: 'dashboard' | 'folder', query: string) => Promise<SaveSearchHit[]>;
+type Search = (kind: SaveSearchKind, query: string) => Promise<SaveSearchHit[]>;
+
+const TARGETS: Record<SaveKind, { label: string; icon: typeof Save }> = {
+  dashboard: { label: 'To dashboard', icon: LayoutGrid },
+  notebook: { label: 'To notebook', icon: NotebookPen },
+};
+
+/** The menu of targets, or the form of one. */
+type Step = 'menu' | SaveKind;
 
 /**
- * A search of dashboards or folders as a listbox of hits (save.47). `none` is a first option with no UID, for the root
- * folder. Only the answer of the last search shows.
+ * A search of dashboards, folders or notebooks as a listbox of hits (save.47). `none` is a first option with no UID,
+ * for the root folder. Only the answer of the last search shows.
  */
 function SearchList({
   kind,
@@ -100,7 +115,7 @@ function SearchList({
   onChange,
   search,
 }: {
-  kind: 'dashboard' | 'folder';
+  kind: SaveSearchKind;
   label: string;
   none?: string;
   value?: string;
@@ -180,11 +195,12 @@ function SearchList({
 
 /**
  * The Save control of the App (save.46) and the form of a save (save.47). The control shows only when the save of the
- * last tool result is available (save.58). An open form stays open when that value goes false, and the control goes
- * when the form closes. The form stays open after a tool error, and closes after a save (save.50, save.52).
+ * last tool result is available (save.58). With more than one target, it opens a menu of them first, and the form of a
+ * target has a way back to it. An open form stays open when the targets go, and the control goes when the form
+ * closes. The form stays open after a tool error, and closes after a save (save.50, save.52).
  */
 export function SaveChart({
-  available,
+  kinds,
   open,
   onOpenChange,
   defaultTitle,
@@ -193,10 +209,11 @@ export function SaveChart({
   onSendToChat,
   search,
 }: {
-  available: boolean;
+  /** The targets the user can save to (save.58). */
+  kinds: SaveKind[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** The title of a new dashboard, before the user types one. */
+  /** The title of a new dashboard or notebook, before the user types one. */
   defaultTitle: string;
   save: AppHostSnapshot['vizSave'];
   onSave: (target: SaveTarget) => Promise<boolean>;
@@ -206,7 +223,7 @@ export function SaveChart({
 }) {
   const styles = getStyles();
   const wrapperRef = useRef<HTMLDivElement>(null);
-  const formRef = useRef<HTMLFormElement>(null);
+  const popoverRef = useRef<HTMLElement>(null);
   const headingId = useId();
   const [position, setPosition] = useState<CSSProperties>();
   const [colorMode, setColorMode] = useState<string>();
@@ -214,43 +231,73 @@ export function SaveChart({
   const [title, setTitle] = useState(defaultTitle);
   const [folderUid, setFolderUid] = useState<string>();
   const [dashboardUid, setDashboardUid] = useState<string>();
+  const [notebookUid, setNotebookUid] = useState<string>();
   const saving = !!save?.saving;
   // The target of the last submit. The chat text of a refused save holds it, so Send to chat shows only for it.
   const [submitted, setSubmitted] = useState<string>();
+  const firstStep: Step = kinds.length > 1 ? 'menu' : (kinds[0] ?? 'dashboard');
+  const [step, setStep] = useState<Step>(firstStep);
+  // Each open starts at the first step.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    if (open) setStep(firstStep);
+  }
 
-  // Placed before paint, below the control, and again when the frame changes size.
+  // Placed before paint, below the control, and again when the frame changes size or the step changes.
   useLayoutEffect(() => {
     if (!open) return;
     const place = () => {
       const wrapper = wrapperRef.current;
-      const form = formRef.current;
-      if (!wrapper || !form) return;
+      const popover = popoverRef.current;
+      if (!wrapper || !popover) return;
       const frame = { width: document.documentElement.clientWidth, height: document.documentElement.clientHeight };
-      setPosition(placeMenu(wrapper.getBoundingClientRect(), form.offsetWidth, frame, 'start'));
+      setPosition(placeMenu(wrapper.getBoundingClientRect(), popover.offsetWidth, frame, 'start'));
     };
     place();
     // The body is out of the shell, whose color mode switches the tokens of the form.
     setColorMode(wrapperRef.current?.closest('[data-color-mode]')?.getAttribute('data-color-mode') ?? undefined);
-    // The first field to type in: the title of a new dashboard.
-    formRef.current?.querySelector<HTMLElement>('input:not([type="radio"])')?.focus({ preventScroll: true });
+    // The first target of the menu, or the first field to type in: the title of a new dashboard or notebook.
+    popoverRef.current
+      ?.querySelector<HTMLElement>('[role="menuitem"], input:not([type="radio"])')
+      ?.focus({ preventScroll: true });
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
-  }, [open]);
+  }, [open, step]);
 
-  if (!available && !open) return null;
+  // A click out of the menu closes it, as the menu of Picker does. A form stays open: it can hold typed text.
+  useEffect(() => {
+    if (!open || step !== 'menu') return;
+    const onPointerDown = (event: PointerEvent) => {
+      const at = event.target as Node;
+      if (!wrapperRef.current?.contains(at) && !popoverRef.current?.contains(at)) onOpenChange(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [open, step, onOpenChange]);
+
+  if (kinds.length === 0 && !open) return null;
 
   const close = () => {
     onOpenChange(false);
     wrapperRef.current?.querySelector('button')?.focus({ preventScroll: true });
   };
+  const notebook = step === 'notebook';
+  const noun = notebook ? 'notebook' : 'dashboard';
   const target: SaveTarget | undefined =
     kind === 'existing'
-      ? dashboardUid
-        ? { dashboardUid }
-        : undefined
-      : title.trim()
-        ? { title: title.trim(), ...(folderUid ? { folderUid } : {}) }
-        : undefined;
+      ? notebook
+        ? notebookUid
+          ? { notebookUid }
+          : undefined
+        : dashboardUid
+          ? { dashboardUid }
+          : undefined
+      : !title.trim()
+        ? undefined
+        : notebook
+          ? { notebookTitle: title.trim() }
+          : { title: title.trim(), ...(folderUid ? { folderUid } : {}) };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!target || saving) return;
@@ -262,6 +309,146 @@ export function SaveChart({
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Escape') close();
   };
+  const onMenuKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: items.length - 1 }[event.key];
+    if (next !== undefined) {
+      event.preventDefault();
+      items[(next + items.length) % items.length]?.focus();
+    } else if (event.key === 'Escape' || event.key === 'Tab') {
+      if (event.key === 'Tab') event.preventDefault();
+      close();
+    }
+  };
+
+  const menu = (
+    <div
+      ref={(node) => {
+        popoverRef.current = node;
+      }}
+      className={styles.menu}
+      style={position}
+      data-color-mode={colorMode}
+      role="menu"
+      aria-label="Save to"
+      onKeyDown={onMenuKeyDown}
+    >
+      {kinds.map((k) => {
+        const { label, icon: Icon } = TARGETS[k];
+        return (
+          <Button
+            key={k}
+            type="button"
+            variant="ghost"
+            size="xs"
+            className={styles.menuItem}
+            role="menuitem"
+            onClick={() => setStep(k)}
+          >
+            <Icon size={14} aria-hidden="true" />
+            {label}
+          </Button>
+        );
+      })}
+    </div>
+  );
+
+  const form = (
+    <form
+      ref={(node) => {
+        popoverRef.current = node;
+      }}
+      className={styles.form}
+      style={position}
+      data-color-mode={colorMode}
+      role="dialog"
+      aria-labelledby={headingId}
+      onSubmit={submit}
+      onKeyDown={onKeyDown}
+    >
+      <h2 id={headingId} className={styles.heading}>
+        {kinds.length > 1 && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className={styles.back}
+            aria-label="Back to the targets"
+            onClick={() => setStep('menu')}
+          >
+            <ChevronLeft size={14} aria-hidden="true" />
+          </Button>
+        )}
+        Save to a {noun}
+      </h2>
+      <fieldset className={styles.kinds}>
+        <legend className={styles.hidden}>{notebook ? 'Notebook' : 'Dashboard'}</legend>
+        <label className={styles.kind}>
+          <input type="radio" name="kind" checked={kind === 'new'} onChange={() => setKind('new')} />
+          New {noun}
+        </label>
+        <label className={styles.kind}>
+          <input type="radio" name="kind" checked={kind === 'existing'} onChange={() => setKind('existing')} />
+          Existing {noun}
+        </label>
+      </fieldset>
+      {kind === 'new' ? (
+        <>
+          <label className={styles.field}>
+            Title
+            <input className={styles.input} value={title} onChange={(event) => setTitle(event.target.value)} />
+          </label>
+          {!notebook && (
+            <SearchList
+              kind="folder"
+              label="Folders"
+              none="Dashboards (no folder)"
+              value={folderUid}
+              onChange={setFolderUid}
+              search={search}
+            />
+          )}
+        </>
+      ) : notebook ? (
+        <SearchList kind="notebook" label="Notebooks" value={notebookUid} onChange={setNotebookUid} search={search} />
+      ) : (
+        <SearchList kind="dashboard" label="Dashboards" value={dashboardUid} onChange={setDashboardUid} search={search} />
+      )}
+      {save?.error && (
+        <p className={styles.error} role="alert">
+          {save.error}
+        </p>
+      )}
+      {onSendToChat && submitted === JSON.stringify(target) && (
+        <Button
+          type="button"
+          variant="secondary"
+          size="xs"
+          onClick={() => {
+            onSendToChat();
+            onOpenChange(false);
+          }}
+        >
+          Send to chat
+        </Button>
+      )}
+      <div className={styles.actions}>
+        <Button type="button" variant="ghost" size="xs" onClick={close}>
+          Cancel
+        </Button>
+        <Button
+          type="submit"
+          size="xs"
+          disabled={!target}
+          aria-disabled={saving || undefined}
+          aria-busy={saving || undefined}
+        >
+          {saving ? 'Saving…' : 'Save'}
+        </Button>
+      </div>
+    </form>
+  );
 
   return (
     <div ref={wrapperRef}>
@@ -271,98 +458,14 @@ export function SaveChart({
         size="xs"
         // The look of the picker trigger, which the Renderer toolbar would reset.
         className={getPickerStyles().trigger}
-        aria-haspopup="dialog"
+        aria-haspopup={kinds.length > 1 ? 'menu' : 'dialog'}
         aria-expanded={open}
         onClick={() => (open ? close() : onOpenChange(true))}
       >
         <Save size={12} aria-hidden="true" />
         Save
       </Button>
-      {open &&
-        createPortal(
-          <form
-            ref={formRef}
-            className={styles.form}
-            style={position}
-            data-color-mode={colorMode}
-            role="dialog"
-            aria-labelledby={headingId}
-            onSubmit={submit}
-            onKeyDown={onKeyDown}
-          >
-            <h2 id={headingId} className={styles.heading}>
-              Save to a dashboard
-            </h2>
-            <fieldset className={styles.kinds}>
-              <legend className={styles.hidden}>Dashboard</legend>
-              <label className={styles.kind}>
-                <input type="radio" name="kind" checked={kind === 'new'} onChange={() => setKind('new')} />
-                New dashboard
-              </label>
-              <label className={styles.kind}>
-                <input type="radio" name="kind" checked={kind === 'existing'} onChange={() => setKind('existing')} />
-                Existing dashboard
-              </label>
-            </fieldset>
-            {kind === 'new' ? (
-              <>
-                <label className={styles.field}>
-                  Title
-                  <input className={styles.input} value={title} onChange={(event) => setTitle(event.target.value)} />
-                </label>
-                <SearchList
-                  kind="folder"
-                  label="Folders"
-                  none="Dashboards (no folder)"
-                  value={folderUid}
-                  onChange={setFolderUid}
-                  search={search}
-                />
-              </>
-            ) : (
-              <SearchList
-                kind="dashboard"
-                label="Dashboards"
-                value={dashboardUid}
-                onChange={setDashboardUid}
-                search={search}
-              />
-            )}
-            {save?.error && (
-              <p className={styles.error} role="alert">
-                {save.error}
-              </p>
-            )}
-            {onSendToChat && submitted === JSON.stringify(target) && (
-              <Button
-                type="button"
-                variant="secondary"
-                size="xs"
-                onClick={() => {
-                  onSendToChat();
-                  onOpenChange(false);
-                }}
-              >
-                Send to chat
-              </Button>
-            )}
-            <div className={styles.actions}>
-              <Button type="button" variant="ghost" size="xs" onClick={close}>
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                size="xs"
-                disabled={!target}
-                aria-disabled={saving || undefined}
-                aria-busy={saving || undefined}
-              >
-                {saving ? 'Saving…' : 'Save'}
-              </Button>
-            </div>
-          </form>,
-          document.body,
-        )}
+      {open && createPortal(step === 'menu' ? menu : form, document.body)}
     </div>
   );
 }

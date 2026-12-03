@@ -12,7 +12,7 @@ import { ChartPicker } from './ChartPicker';
 import { SaveChart } from './SaveChart';
 import { VizMessageError } from './VizMessageError';
 import { queryMeta } from './queryMeta';
-import { canSave, type SaveResult } from './vizSave';
+import { type SaveResult, saveKinds, savedTarget } from './vizSave';
 import type { Renderer } from './loadRenderer';
 import { buildVizSpec, shownChart, type VizArgs, type VizSpec, vizCharts, vizDatasourceLabel } from './vizSpec';
 
@@ -55,7 +55,8 @@ function SavedMessage({
   defaults?: boolean;
   onOpen: (url: string) => void;
 }) {
-  const { title, url } = saved.dashboard;
+  const { kind, target } = savedTarget(saved);
+  const { title, url } = target;
   return (
     <>
       Saved to {title}.{' '}
@@ -74,7 +75,7 @@ function SavedMessage({
             />
           }
         >
-          Open dashboard
+          Open {kind}
         </Button>
       )}
       {defaults && (
@@ -199,7 +200,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
           <>
             {chart && charts.length > 1 && <ChartPicker options={charts} value={chart} onChange={host.pickVizChart} />}
             <SaveChart
-              available={canSave(viz)}
+              kinds={saveKinds(viz)}
               open={saveOpen}
               onOpenChange={(open) => {
                 // A new form starts with no outcome of an older save.

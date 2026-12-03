@@ -39,10 +39,12 @@ const (
 // are checked in code, because the tool schemas of this server cannot hold the boolean schemas of the contract. The
 // pointers tell a missing value from an empty one.
 type SaveChartParams struct {
-	DashboardUID *string        `json:"dashboardUid,omitempty" jsonschema:"minLength=1,description=UID of the dashboard that gets the panel. Not with title."`
-	Title        *saveTitle     `json:"title,omitempty" jsonschema:"description=Title of a new dashboard that gets the panel. Not with dashboardUid."`
-	FolderUID    *string        `json:"folderUid,omitempty" jsonschema:"minLength=1,description=Optional UID of the folder of the new dashboard. With none\\, the root folder. Needs title."`
-	Chart        saveChartInput `json:"chart" jsonschema:"required"`
+	DashboardUID  *string        `json:"dashboardUid,omitempty" jsonschema:"minLength=1,description=UID of the dashboard that gets the panel. Not with title."`
+	Title         *saveTitle     `json:"title,omitempty" jsonschema:"description=Title of a new dashboard that gets the panel. Not with dashboardUid."`
+	FolderUID     *string        `json:"folderUid,omitempty" jsonschema:"minLength=1,description=Optional UID of the folder of the new dashboard. With none\\, the root folder. Needs title."`
+	NotebookUID   *string        `json:"notebookUid,omitempty" jsonschema:"minLength=1,description=UID of the notebook that gets the chart at its end. Not with another target."`
+	NotebookTitle *saveTitle     `json:"notebookTitle,omitempty" jsonschema:"description=Title of a new notebook that gets the chart. Not with another target."`
+	Chart         saveChartInput `json:"chart" jsonschema:"required"`
 }
 
 type saveTitle string
@@ -68,7 +70,8 @@ func (saveChartInput) JSONSchema() *jsonschema.Schema {
 
 // SaveChartResult is the structured content of a result (schemas/save-chart-result.schema.json).
 type SaveChartResult struct {
-	Dashboard saveDashboard `json:"dashboard"`
+	Dashboard saveDashboard `json:"dashboard,omitzero"`
+	Notebook  saveDashboard `json:"notebook,omitzero"`
 	Panel     savePanel     `json:"panel"`
 	Dropped   []string      `json:"dropped"`
 }
@@ -91,8 +94,9 @@ type saveError string
 func (e saveError) Error() string { return string(e) }
 
 const (
-	errSaveConflict  saveError = "save-conflict: The dashboard changed during the save. The chart is not saved. Save again."
-	errSaveForbidden saveError = "save-forbidden: The user does not have the permission to save to this target. The chart is not saved."
+	errSaveConflict         saveError = "save-conflict: The dashboard changed during the save. The chart is not saved. Save again."
+	errSaveNotebookConflict saveError = "save-conflict: The notebook changed during the save. The chart is not saved. Save again."
+	errSaveForbidden        saveError = "save-forbidden: The user does not have the permission to save to this target. The chart is not saved."
 )
 
 func errSaveNotFound(kind string) error {
@@ -113,6 +117,10 @@ func saveChart(ctx context.Context, args SaveChartParams) (*mcp.CallToolResult, 
 	}
 	fromDash, fromURL := saveTimes(chart.From, defaultDSFrom, from)
 	toDash, toURL := saveTimes(chart.To, defaultDSTo, to)
+
+	if args.NotebookUID != nil || args.NotebookTitle != nil {
+		return saveChartToNotebook(ctx, args, chart, core, fromDash, toDash, fromURL, toURL)
+	}
 
 	var dash saveDashboard
 	panelID := 1
@@ -138,15 +146,25 @@ func saveChart(ctx context.Context, args SaveChartParams) (*mcp.CallToolResult, 
 // checkSaveArgs checks the target (save.30) and the chart (save.31) before any read (save.32). It gives the chart and
 // its absolute time range.
 func checkSaveArgs(args SaveChartParams) (chart QueryDatasourceParams, from, to time.Time, err error) {
+	targets := 0
+	for _, set := range []bool{args.DashboardUID != nil, args.Title != nil, args.NotebookUID != nil, args.NotebookTitle != nil} {
+		if set {
+			targets++
+		}
+	}
 	switch {
-	case args.DashboardUID != nil && args.Title != nil:
-		err = fmt.Errorf("give dashboardUid or title, not both")
-	case args.DashboardUID == nil && args.Title == nil:
-		err = fmt.Errorf("give dashboardUid for a dashboard that exists, or title for a new dashboard")
+	case targets > 1:
+		err = fmt.Errorf("give one target of dashboardUid, title, notebookUid and notebookTitle, not both or more")
+	case targets == 0:
+		err = fmt.Errorf("give dashboardUid or title for a dashboard, or notebookUid or notebookTitle for a notebook")
+	case args.NotebookUID != nil && *args.NotebookUID == "":
+		err = fmt.Errorf("notebookUid must not be empty")
+	case args.NotebookTitle != nil && strings.TrimSpace(string(*args.NotebookTitle)) == "":
+		err = fmt.Errorf("notebookTitle must have a character that is not white space")
+	case args.FolderUID != nil && args.Title == nil:
+		err = fmt.Errorf("folderUid needs title: only a new dashboard takes a folder")
 	case args.DashboardUID != nil && *args.DashboardUID == "":
 		err = fmt.Errorf("dashboardUid must not be empty")
-	case args.DashboardUID != nil && args.FolderUID != nil:
-		err = fmt.Errorf("folderUid needs title: a save to a dashboard that exists keeps its folder")
 	case args.Title != nil && strings.TrimSpace(string(*args.Title)) == "":
 		err = fmt.Errorf("title must have a character that is not white space")
 	case args.FolderUID != nil && *args.FolderUID == "":
@@ -202,12 +220,16 @@ func saveTimes(value dsTime, fallback string, resolved time.Time) (dashboard, qu
 
 // saveText is the text of the result (save.45).
 func saveText(chart string, r SaveChartResult) string {
-	lines := []string{
-		fmt.Sprintf("Saved %s as panel %d (%s) of the dashboard %s.", chart, r.Panel.ID, r.Panel.Type, r.Dashboard.UID),
-		"Title: " + strings.Join(strings.Fields(r.Dashboard.Title), " "),
+	kind, target := "dashboard", r.Dashboard
+	if r.Notebook.UID != "" {
+		kind, target = "notebook", r.Notebook
 	}
-	if r.Dashboard.URL != "" {
-		lines = append(lines, "URL: "+r.Dashboard.URL)
+	lines := []string{
+		fmt.Sprintf("Saved %s as panel %d (%s) of the %s %s.", chart, r.Panel.ID, r.Panel.Type, kind, target.UID),
+		"Title: " + strings.Join(strings.Fields(target.Title), " "),
+	}
+	if target.URL != "" {
+		lines = append(lines, "URL: "+target.URL)
 	}
 	if len(r.Dropped) > 0 {
 		lines = append(lines, "Options not saved: "+strings.Join(r.Dropped, ", ")+".")
@@ -359,6 +381,8 @@ func saveRefusal(err error, kind string) error {
 		return errSaveForbidden
 	case coded.IsCode(http.StatusNotFound):
 		return errSaveNotFound(kind)
+	case coded.IsCode(http.StatusConflict) && kind == "notebook":
+		return errSaveNotebookConflict
 	}
 	return err
 }
@@ -464,41 +488,48 @@ func savedV2Panel(chart QueryDatasourceParams, core corePanel, id int, dsType st
 // or folder permissions gets a longer answer than a query result.
 const maxPermissionsBytes = 32 << 20
 
-// saveAllowed reports if the user has dashboards:write or dashboards:create, in any scope (tool.51). It reads the
-// actions for each result, so no user gets the actions of another user. It is false when it cannot read them.
-func saveAllowed(ctx context.Context) bool {
+// saveAccess reports if the user has dashboards:write or dashboards:create, and notebooks:write or notebooks:create,
+// in any scope (tool.51). It reads the actions for each result, so no user gets the actions of another user. Both are
+// false when it cannot read them.
+func saveAccess(ctx context.Context) (dashboard, notebook bool) {
 	client, baseURL, err := newDSQueryHTTPClient(ctx)
 	if err != nil {
-		return false
+		return false, false
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/api/access-control/user/permissions", nil)
 	if err != nil {
-		return false
+		return false, false
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return false
+		return false, false
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		mcpgrafana.LoggerFromContext(ctx).DebugContext(ctx, "save_chart: cannot read the permissions of the user", "status", resp.StatusCode)
-		return false
+		return false, false
 	}
 	var actions map[string]json.RawMessage
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxPermissionsBytes)).Decode(&actions); err != nil {
 		mcpgrafana.LoggerFromContext(ctx).WarnContext(ctx, "save_chart: cannot read the permissions of the user", "error", err)
+		return false, false
+	}
+	has := func(names ...string) bool {
+		for _, n := range names {
+			if _, ok := actions[n]; ok {
+				return true
+			}
+		}
 		return false
 	}
-	_, write := actions["dashboards:write"]
-	_, create := actions["dashboards:create"]
-	return write || create
+	return has("dashboards:write", "dashboards:create"), has("notebooks:write", "notebooks:create")
 }
 
 var SaveChart = mcpgrafana.MustTool(
 	"save_chart",
-	"Save a chart of the Grafana App to a Grafana dashboard as a new panel.",
+	"Save a chart of the Grafana App to a Grafana dashboard or notebook as a new panel.",
 	saveChart,
-	mcpgrafana.WithTitleAnnotation("Save a chart to a dashboard"),
+	mcpgrafana.WithTitleAnnotation("Save a chart to a dashboard or notebook"),
 	mcpgrafana.WithReadOnlyHintAnnotation(false),
 	mcpgrafana.WithDestructiveHintAnnotation(false),
 	mcpgrafana.WithIdempotentHintAnnotation(false),

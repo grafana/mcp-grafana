@@ -121,18 +121,30 @@ func notebooksAPIError(method string, statusCode int, body []byte, action string
 		detail = http.StatusText(statusCode)
 	}
 
+	var msg string
 	switch statusCode {
 	case http.StatusForbidden:
 		if strings.Contains(detail, "notebooks feature is not enabled") {
-			return fmt.Errorf("%s notebooks: HTTP %d - %s (enable the dashboard.notebooks feature toggle in Grafana)", method, statusCode, detail)
+			msg = fmt.Sprintf("%s notebooks: HTTP %d - %s (enable the dashboard.notebooks feature toggle in Grafana)", method, statusCode, detail)
+		} else {
+			msg = fmt.Sprintf("%s notebooks: HTTP %d - %s (the caller needs the %s action)", method, statusCode, detail, action)
 		}
-		return fmt.Errorf("%s notebooks: HTTP %d - %s (the caller needs the %s action)", method, statusCode, detail, action)
 	case http.StatusNotFound:
-		return fmt.Errorf("%s notebooks: HTTP %d - %s (check the UID, and that the Grafana version serves the notebooks API)", method, statusCode, detail)
+		msg = fmt.Sprintf("%s notebooks: HTTP %d - %s (check the UID, and that the Grafana version serves the notebooks API)", method, statusCode, detail)
 	default:
-		return fmt.Errorf("%s notebooks: HTTP %d - %s", method, statusCode, detail)
+		msg = fmt.Sprintf("%s notebooks: HTTP %d - %s", method, statusCode, detail)
 	}
+	return notebooksHTTPError{status: statusCode, msg: msg}
 }
+
+// notebooksHTTPError keeps the status, so save_chart can map a refusal.
+type notebooksHTTPError struct {
+	status int
+	msg    string
+}
+
+func (e notebooksHTTPError) Error() string        { return e.msg }
+func (e notebooksHTTPError) IsCode(code int) bool { return e.status == code }
 
 // notebookResource is the parts of a notebook resource the tools read. The spec
 // stays raw so that a caller gets the whole document back and can write it

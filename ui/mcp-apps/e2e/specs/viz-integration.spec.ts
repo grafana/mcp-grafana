@@ -448,3 +448,50 @@ test('a refused save goes to the chat only when the user asks (save.53, save.54)
   const text: string = message.content[0].text;
   expect(JSON.parse(text.split('Arguments: ')[1])).toEqual({ title: 'HTTP requests', chart: { ...args, type: 'timeseries' } });
 });
+
+test('Save opens a menu of targets, and saves the chart to a notebook', async ({ page }, info) => {
+  await page.goto('/?save=available&save-notebook');
+  const app = appFrame(page);
+  await rendered(app);
+  const save = app.getByRole('button', { name: 'Save', exact: true });
+  await save.click();
+  const menu = app.getByRole('menu', { name: 'Save to' });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'To dashboard' })).toBeFocused();
+  await info.attach('save-menu', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+
+  // From the keyboard: down to the notebook, and into its form.
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: 'To notebook' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  const form = app.getByRole('dialog', { name: 'Save to a notebook' });
+  await expect(form).toBeVisible();
+  await expect(menu).toHaveCount(0);
+  await expect(form.getByRole('textbox', { name: 'Title' })).toBeFocused();
+  await expect(form.getByRole('listbox', { name: 'Folders' })).toHaveCount(0);
+
+  // Back to the menu, and to the dashboard form.
+  await form.getByRole('button', { name: 'Back to the targets' }).click();
+  await menu.getByRole('menuitem', { name: 'To dashboard' }).click();
+  await expect(app.getByRole('dialog', { name: 'Save to a dashboard' })).toBeVisible();
+  await app.getByRole('button', { name: 'Back to the targets' }).click();
+  await menu.getByRole('menuitem', { name: 'To notebook' }).click();
+
+  await form.getByRole('radio', { name: 'Existing notebook' }).check();
+  await form.getByRole('searchbox', { name: 'Search notebooks' }).fill('error');
+  await expect(form.getByRole('option', { name: 'Latency investigation' })).toHaveCount(0);
+  await form.getByRole('option', { name: 'Error budget' }).click();
+  await info.attach('save-notebook-form', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+
+  const saves = async () => (await events(page, 'tool-call'))
+    .filter((call) => call.name === 'save_chart').map(({ arguments: a }) => a);
+  await expect.poll(saves).toEqual([{ notebookUid: 'nb-2', chart: { ...args, type: 'timeseries' } }]);
+  await expect(form).toHaveCount(0);
+  await expect(app.getByText(/Saved to Error budget\./)).toBeVisible();
+  await info.attach('saved-notebook', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+  await app.getByRole('link', { name: 'Open notebook' }).click();
+  await expect.poll(() => events(page, 'open-link')).toEqual([
+    { url: 'http://localhost:3000/notebooks/nb-2?from=now-15m&to=now' },
+  ]);
+});

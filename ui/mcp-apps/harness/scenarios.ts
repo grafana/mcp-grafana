@@ -25,7 +25,8 @@ let invalidAnswered = false;
 /**
  * With `save=available`, each result lets the user save (tool.51), and the save tools answer with fixtures. With
  * `save-answer=invalid-options`, the first save gets the invalid-options tool error (save.51). With
- * `save-answer=refuse`, the Host refuses each save with a JSON-RPC error (save.53).
+ * `save-answer=refuse`, the Host refuses each save with a JSON-RPC error (save.53). With `save-notebook`, the user can
+ * also save to a notebook.
  */
 export function saveResult(params: URLSearchParams, name: string, args: Record<string, unknown> = {}) {
   if (params.get('save') !== 'available') return undefined;
@@ -35,10 +36,26 @@ export function saveResult(params: URLSearchParams, name: string, args: Record<s
   if (name === 'search_folders') {
     return { content: [], structuredContent: { dashboards: [{ uid: 'save-folder', title: 'Ops', type: 'dash-folder' }] } };
   }
+  if (name === 'list_notebooks' || name === 'search_notebooks') {
+    const notebooks = [{ uid: 'nb-1', title: 'Latency investigation' }, { uid: 'nb-2', title: 'Error budget' }];
+    const query = typeof args.query === 'string' ? args.query.toLowerCase() : '';
+    const found = notebooks.filter((n) => n.title.toLowerCase().includes(query));
+    return name === 'list_notebooks'
+      ? { content: [], structuredContent: { notebooks: found } }
+      : { content: [{ type: 'text', text: JSON.stringify(found) }] };
+  }
   if (name === 'save_chart' && params.get('save-answer') === 'refuse') throw new Error('The Host refused the call.');
   if (name === 'save_chart' && params.get('save-answer') === 'invalid-options' && !invalidAnswered) {
     invalidAnswered = true;
     return invalidOptions;
+  }
+  if (name === 'save_chart' && (args.notebookUid || args.notebookTitle)) {
+    const uid = typeof args.notebookUid === 'string' ? args.notebookUid : 'nb-new';
+    const title = uid === 'nb-1' ? 'Latency investigation' : uid === 'nb-2' ? 'Error budget' : String(args.notebookTitle);
+    return { content: [{ type: 'text', text: `Saved to the notebook ${uid}.` }], structuredContent: {
+      notebook: { uid, title, url: `http://localhost:3000/notebooks/${uid}?from=now-15m&to=now` },
+      panel: { id: 1, type: 'timeseries' }, dropped: [],
+    } };
   }
   if (name === 'save_chart') return args.dashboardUid ? savedExisting : savedNew;
   return undefined;
@@ -46,7 +63,8 @@ export function saveResult(params: URLSearchParams, name: string, args: Record<s
 
 export const withSave = <T extends { structuredContent?: unknown }>(params: URLSearchParams, response: T): T =>
   params.get('save') === 'available' && response.structuredContent
-    ? { ...response, structuredContent: { ...(response.structuredContent as object), save: { available: true } } }
+    ? { ...response, structuredContent: { ...(response.structuredContent as object), save: params.has('save-notebook')
+      ? { available: true, dashboard: true, notebook: true } : { available: true } } }
     : response;
 
 export async function deliverScenario(bridge: AppBridge, params: URLSearchParams, callGo: (call: { name: string; arguments: Record<string, unknown> }) => Promise<Parameters<AppBridge['sendToolResult']>[0]>) {

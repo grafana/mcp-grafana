@@ -192,12 +192,12 @@ func TestSaveChartAvailable(t *testing.T) {
 			}))
 			t.Cleanup(grafana.Close)
 			ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: grafana.URL})
-			got, err := newQueryDatasource(c.Listed).Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
+			got, err := newQueryDatasource(saveListing{dashboard: c.Listed}).Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
 				Name: "query_datasource", Arguments: args,
 			}})
 			require.NoError(t, err)
 			require.False(t, got.IsError)
-			assert.Equal(t, dsSave{Available: c.Available}, got.StructuredContent.(*QueryDatasourceResult).Save)
+			assert.Equal(t, dsSave{Available: c.Available, Dashboard: c.Available}, got.StructuredContent.(*QueryDatasourceResult).Save)
 		})
 	}
 }
@@ -212,6 +212,8 @@ type fakeSaveGrafana struct {
 	v2, k8sV1   bool
 	schemaV2    bool
 	version     string
+	// notebook is the answer of the notebooks API: "" for ok, or forbidden, not-found or conflict.
+	notebook string
 
 	mu      sync.Mutex
 	written map[string]any
@@ -239,6 +241,8 @@ func (f *fakeSaveGrafana) serve(t *testing.T) *httptest.Server {
 		}
 		path := r.URL.Path
 		switch {
+		case strings.Contains(path, "/notebooks"):
+			f.serveNotebook(w, r, decode, answer)
 		case path == "/api/frontend/settings":
 			answer(200, map[string]any{"namespace": "default", "buildInfo": map[string]any{"version": f.version}})
 		case path == "/api/datasources/uid/lgtm-prometheus":
@@ -602,7 +606,8 @@ func TestSaveChartAvailableLongPermissions(t *testing.T) {
 	require.NoError(t, err)
 	require.Greater(t, len(body), maxDSResultBytes)
 	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: grafana.URL})
-	assert.True(t, saveAllowed(ctx))
+	dash, _ := saveAccess(ctx)
+	assert.True(t, dash)
 }
 
 func TestSaveChartListing(t *testing.T) {

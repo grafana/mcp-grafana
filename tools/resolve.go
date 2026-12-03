@@ -147,7 +147,7 @@ func Resolve(p Policy) Selection {
 	}
 
 	viewerBuilt := !slices.Contains(p.Deny, appToolName) && len(sources) > 0 && slices.ContainsFunc(resolved, func(r resolvedCategory) bool { return r.hostsViewer })
-	sel.Tools, sources = withSaveChart(sel.Tools, sources, saveListed && viewerBuilt)
+	sel.Tools, sources = withSaveChart(sel.Tools, sources, saveListed && viewerBuilt, notebookSaveListed(sel.Tools))
 	if viewerBuilt {
 		sel.Tools = append(sel.Tools, newAppTool(sources...))
 		sel.vizRenderer = readsVizRenderer(sources)
@@ -188,14 +188,30 @@ func (s Selection) Register(srv *mcp.Server) {
 
 // withSaveChart lists save_chart only next to a render_grafana_app that draws query_datasource (save.26). Then
 // query_datasource tells the App that the user can save (tool.51).
-func withSaveChart(tools, sources []mcpgrafana.Tool, listed bool) ([]mcpgrafana.Tool, []mcpgrafana.Tool) {
+func withSaveChart(tools, sources []mcpgrafana.Tool, listed, notebook bool) ([]mcpgrafana.Tool, []mcpgrafana.Tool) {
 	i := slices.IndexFunc(sources, func(t mcpgrafana.Tool) bool { return t.Tool.Name == QueryDatasource.Tool.Name })
 	if !listed || i < 0 {
 		return tools, sources
 	}
 	sources = slices.Clone(sources)
-	sources[i] = queryDatasourceWithSave()
+	if notebook {
+		sources[i] = queryDatasourceWithNotebookSave()
+	} else {
+		sources[i] = queryDatasourceWithSave()
+	}
 	return append(tools, SaveChart), sources
 }
 
-var queryDatasourceWithSave = sync.OnceValue(func() mcpgrafana.Tool { return newQueryDatasource(true) })
+// notebookSaveListed is true when the server lists the notebook tools a save to a notebook stands in for.
+func notebookSaveListed(tools []mcpgrafana.Tool) bool {
+	has := func(name string) bool {
+		return slices.ContainsFunc(tools, func(t mcpgrafana.Tool) bool { return t.Tool.Name == name })
+	}
+	return has(CreateNotebook.Tool.Name) && has(UpdateNotebook.Tool.Name)
+}
+
+var queryDatasourceWithSave = sync.OnceValue(func() mcpgrafana.Tool { return newQueryDatasource(saveListing{dashboard: true}) })
+
+var queryDatasourceWithNotebookSave = sync.OnceValue(func() mcpgrafana.Tool {
+	return newQueryDatasource(saveListing{dashboard: true, notebook: true})
+})
