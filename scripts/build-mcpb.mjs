@@ -257,8 +257,8 @@ async function main() {
   // keeps it current. Bundles are unsigned: `mcpb sign` needs a code-signing
   // certificate we do not have.
   const mcpb = "@anthropic-ai/mcpb@2.1.2";
-  await run("npx", ["--yes", mcpb, "validate", path.join(staging, "manifest.json")]);
-  await run("npx", ["--yes", mcpb, "pack", staging, bundle]);
+  await run("pnpm", ["dlx", mcpb, "validate", path.join(staging, "manifest.json")]);
+  await run("pnpm", ["dlx", mcpb, "pack", staging, bundle]);
   console.error(`\nbuilt ${path.relative(repoRoot, bundle)}`);
 }
 

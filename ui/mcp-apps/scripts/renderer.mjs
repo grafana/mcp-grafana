@@ -383,7 +383,7 @@ async function main(args) {
   if (args.length === 1 && args[0] === '--verify') return verifyRenderer({ token, log });
   if (args.length === 2 && args[0] === '--bump') {
     await bumpRenderer(args[1], { token, log });
-    log('Next: npm test, then mise run build-ui in the repository root, then commit renderer/RENDERER and dist/.');
+    log('Next: pnpm test, then mise run build-ui in the repository root, then commit renderer/RENDERER and dist/.');
     return;
   }
   throw new Error('usage: node scripts/renderer.mjs [--verify | --bump <tag>]');

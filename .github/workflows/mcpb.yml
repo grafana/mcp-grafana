@@ -4,6 +4,12 @@ on:
   pull_request:
     paths:
       - "mcpb/**"
+      - "package.json"
+      - "pnpm-workspace.yaml"
+      - "pnpm-lock.yaml"
+      - "mise.toml"
+      - "mise.lock"
+      - ".github/actions/setup-mise/**"
       - "scripts/build-mcpb.mjs"
       - ".goreleaser.yaml"
       - ".github/workflows/mcpb.yml"
