@@ -1,6 +1,8 @@
 import { css } from '@emotion/css';
 import { type CSSVariablesByColorMode, getDesignTokens } from './design';
 
+export const FEEDBACK_TONES = ['success', 'warning', 'error', 'info'] as const;
+
 /** The background, border and icon color of each alert severity, as CSS variables. */
 const alertVariables = (tones: Record<string, [string, string, string]>) =>
   Object.fromEntries(
@@ -21,7 +23,7 @@ export const mcpAppShellCSSVariables: CSSVariablesByColorMode = (() => {
       'mcp-app-shell-summary-label': colors.brandOrange[700],
       // Quiet app-content surface; candidate for a semantic design token.
       'mcp-app-shell-content-surface': colors.neutral[50],
-      // Alerts, from the Freya subtle tokens: --{severity}-subtle-background and -border, and --{severity}-text.
+      // Alerts: the subtle background and border of each severity, and its text color.
       ...alertVariables({
         success: ['#ebf5ef', '#c7e1d2', '#2e7b57'],
         warning: ['#fff5e7', '#f4daae', '#6a4f0e'],
@@ -183,7 +185,7 @@ export const getMcpAppShellStyles = () => {
       gap: spacing[3],
       minWidth: 0,
     }),
-    // An alert of the Freya design: icon, message, action and Close in one row, on the subtle colors of its severity.
+    // An alert: icon, message, action and Close in one row, on the subtle colors of its severity.
     // The icon and the message start at the top, so a message of two lines keeps the icon on its first line; the
     // action and Close center on the row. Below 480px the action goes under the message and Close stays top right.
     feedback: css({
@@ -205,16 +207,17 @@ export const getMcpAppShellStyles = () => {
         alignItems: 'start',
       },
     }),
-    ...Object.fromEntries(
-      (['success', 'warning', 'error', 'info'] as const).map((tone) => [
-        `feedback${tone[0].toUpperCase()}${tone.slice(1)}`,
+    // The colors of each severity, for the variables that feedback reads.
+    feedbackTone: Object.fromEntries(
+      FEEDBACK_TONES.map((tone) => [
+        tone,
         css({
           '--alert-background': `var(--mcp-alert-${tone}-background)`,
           '--alert-border': `var(--mcp-alert-${tone}-border)`,
           '--alert-text': `var(--mcp-alert-${tone}-text)`,
         }),
       ]),
-    ) as Record<'feedbackSuccess' | 'feedbackWarning' | 'feedbackError' | 'feedbackInfo', string>,
+    ) as Record<(typeof FEEDBACK_TONES)[number], string>,
     // The icon and the first 18px line of the message sit 3px down, centered in the 24px row of the action: level
     // with it on one line, and on the first line of a longer message.
     feedbackIcon: css({

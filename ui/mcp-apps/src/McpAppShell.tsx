@@ -6,7 +6,7 @@ import { Check, ExternalLink, Info, TriangleAlert, X } from 'lucide-react';
 import { type MouseEventHandler, type ReactNode, useId } from 'react';
 
 import grafanaLogo from './grafana.svg';
-import { getMcpAppShellStyles, mcpAppShellCSSVariables } from './McpAppShell.styles';
+import { FEEDBACK_TONES, getMcpAppShellStyles, mcpAppShellCSSVariables } from './McpAppShell.styles';
 
 export type McpAppColorMode = 'light' | 'dark';
 
@@ -30,7 +30,7 @@ export interface McpAppOpenInGrafana {
 }
 
 export interface McpAppFeedback {
-  tone: 'success' | 'warning' | 'error' | 'info';
+  tone: (typeof FEEDBACK_TONES)[number];
   message: ReactNode;
   /** One action for the message, as Retry or View, before Close. */
   action?: McpAppAction;
@@ -195,13 +195,7 @@ export function McpAppShell({
 
               {feedback && (
                 <div
-                  className={cx(
-                    styles.feedback,
-                    feedback.tone === 'success' && styles.feedbackSuccess,
-                    feedback.tone === 'warning' && styles.feedbackWarning,
-                    feedback.tone === 'error' && styles.feedbackError,
-                    feedback.tone === 'info' && styles.feedbackInfo
-                  )}
+                  className={cx(styles.feedback, styles.feedbackTone[feedback.tone])}
                 >
                   <span className={styles.feedbackIcon} aria-hidden="true">
                     {(() => { const FeedbackIcon = feedbackIcon[feedback.tone]; return <FeedbackIcon size={16} aria-hidden="true" />; })()}
