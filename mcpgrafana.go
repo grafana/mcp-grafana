@@ -1224,8 +1224,12 @@ var ExtractGrafanaInfoFromEnv StdioContextFunc = func(ctx context.Context) conte
 
 	// Session cookie auth is the credential of last resort: it only applies
 	// when no token or basic auth was resolved, so a configured service
-	// account keeps winning over an exported browser session.
-	if config.SessionCookie == nil && apiKey == "" && basicAuth == nil {
+	// account keeps winning over an exported browser session. A cookie from
+	// the flags is dropped for the same reason — the two must never travel
+	// on the same request.
+	if apiKey != "" || basicAuth != nil {
+		config.SessionCookie = nil
+	} else if config.SessionCookie == nil {
 		if sc, err := sessionCookieFromEnv(logger); err != nil {
 			logger.Warn("Invalid session cookie configuration, ignoring", "error", err)
 		} else {
@@ -1266,6 +1270,7 @@ var ExtractGrafanaInfoFromHeaders httpContextFunc = func(ctx context.Context, re
 		config.OverrideURL = overrideURL
 		config.AccessToken = ""
 		config.IDToken = ""
+		config.SessionCookie = nil
 		if config.TLSConfig != nil {
 			tlsConfig := *config.TLSConfig
 			tlsConfig.CertFile = ""
@@ -1277,6 +1282,13 @@ var ExtractGrafanaInfoFromHeaders httpContextFunc = func(ctx context.Context, re
 		config.ExtraHeaders = forwardedHeadersFromRequest(req)
 	} else {
 		config.ExtraHeaders = mergeHeaders(extraHeadersFromEnv(logger), forwardedHeadersFromRequest(req))
+	}
+
+	// Same last-resort rule as the stdio path: drop the session cookie
+	// whenever this call resolved a stronger credential, and never send it
+	// to a request-selected target.
+	if config.APIKey != "" || apiKey != "" || basicAuth != nil || config.AccessToken != "" || config.BasicAuth != nil {
+		config.SessionCookie = nil
 	}
 
 	config.URL = u
@@ -1837,7 +1849,14 @@ func NewGrafanaClient(ctx context.Context, grafanaURL, apiKey string, auth *url.
 					// Use BuildTransport but skip APIKey/BasicAuth auth
 					// (handled by the OpenAPI client). OBO tokens still need
 					// transport-level injection since the OpenAPI client
-					// doesn't support them natively.
+					// doesn't support them natively. The session cookie is a
+					// transport-level credential, so it travels here — but
+					// only when the OpenAPI client carries no credential of
+					// its own, keeping it the credential of last resort.
+					var sessionCookie *SessionCookieSource
+					if apiKey == "" && config.APIKey == "" && config.BasicAuth == nil {
+						sessionCookie = config.SessionCookie
+					}
 					oboConfig := GrafanaConfig{
 						AccessToken:               config.AccessToken,
 						IDToken:                   config.IDToken,
@@ -1850,7 +1869,7 @@ func NewGrafanaClient(ctx context.Context, grafanaURL, apiKey string, auth *url.
 						Debug:                     config.Debug,
 						Logger:                    config.Logger,
 						UserAgent:                 config.UserAgent,
-						SessionCookie:             config.SessionCookie,
+						SessionCookie:             sessionCookie,
 					}
 					wrapped, err := BuildTransport(&oboConfig, base)
 					if err != nil {

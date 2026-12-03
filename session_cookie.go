@@ -197,16 +197,34 @@ func (s *SessionCookieSource) Rotate(ctx context.Context, baseURL string, transp
 }
 
 // Run rotates the cookie immediately and then every interval until ctx is
-// done. Failures are logged and retried on the next tick. The URL is resolved
-// from the environment on every rotation so a restarted server keeps using
-// the configured instance.
-func (s *SessionCookieSource) Run(ctx context.Context, interval time.Duration) {
-	baseURL := normalizeGrafanaURL(getEnv(grafanaURLEnvVar))
+// done. cfg supplies the Grafana instance (its URL, or GRAFANA_URL when
+// unset) and the client settings rotation must honour — TLS, SOCKS5 proxy,
+// extra headers, timeout — so a rotate reaches Grafana the same way the API
+// client does. Each attempt gets its own timeout, so a hung rotate cannot
+// stall the loop. Failures are logged and retried on the next tick.
+func (s *SessionCookieSource) Run(ctx context.Context, cfg GrafanaConfig, interval time.Duration) {
+	baseURL := normalizeGrafanaURL(cfg.URL)
+	if baseURL == "" {
+		baseURL = normalizeGrafanaURL(getEnv(grafanaURLEnvVar))
+	}
 	if baseURL == "" {
 		baseURL = defaultGrafanaURL
 	}
+	// Strip the cookie itself from the rotation transport: Rotate sets the
+	// Cookie header to the current value on each attempt, and the auth layer
+	// would only duplicate it.
+	rotationConfig := cfg
+	rotationConfig.SessionCookie = nil
+	transport, err := BuildTransport(&rotationConfig, nil)
+	if err != nil {
+		s.logger.Error("Session cookie rotation disabled: cannot build transport", "error", err)
+		return
+	}
+	timeout := cfg.TimeoutOr(DefaultGrafanaClientTimeout)
 	rotate := func() {
-		if err := s.Rotate(ctx, baseURL, nil); err != nil && ctx.Err() == nil {
+		attemptCtx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		if err := s.Rotate(attemptCtx, baseURL, transport); err != nil && ctx.Err() == nil {
 			s.logger.Warn("Session cookie rotation failed; will retry", "error", err)
 		}
 	}
@@ -292,9 +310,16 @@ func writeSessionCookieFile(path, value string, expiry int64) error {
 		fmt.Fprintf(&b, "%s\tTRUE\t/\tFALSE\t%s\t%s\t%s\n", domain, expiryStr, sessionExpiryCookieName, expiryStr)
 	}
 
-	// Windows renames fail across volumes and open handles; write beside the
-	// target, which also keeps the swap atomic on POSIX.
-	temporary, err := os.CreateTemp(filepath.Split(path))
+	// Windows renames fail across volumes and open handles, and so does any
+	// cross-filesystem rename (EXDEV). Write the temporary file beside the
+	// target, which also keeps the swap atomic on POSIX; a bare filename
+	// resolves to the working directory rather than a system temp dir on
+	// another volume.
+	dir, name := filepath.Split(path)
+	if dir == "" {
+		dir = "."
+	}
+	temporary, err := os.CreateTemp(dir, "."+name+".tmp-*")
 	if err != nil {
 		return fmt.Errorf("create temporary cookie file: %w", err)
 	}

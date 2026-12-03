@@ -207,6 +207,19 @@ func TestWriteSessionCookieFileAppendsMissingRows(t *testing.T) {
 	assert.Contains(t, string(rewritten), sessionExpiryCookieName+"\t1799999999\n")
 }
 
+func TestWriteSessionCookieFileBareFilename(t *testing.T) {
+	// A bare filename must rewrite in place (temp file beside the target),
+	// not in a system temp dir on another volume.
+	t.Chdir(t.TempDir())
+	require.NoError(t, os.WriteFile("cookies.txt", []byte("# only a comment\n"), 0o600))
+
+	require.NoError(t, writeSessionCookieFile("cookies.txt", "bare-token", 1799999999))
+
+	reloaded, err := NewSessionCookieSource("", "cookies.txt", nil)
+	require.NoError(t, err)
+	assert.Equal(t, "bare-token", reloaded.Value())
+}
+
 func TestSessionCookieSourceRun(t *testing.T) {
 	var rotations int
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -216,7 +229,6 @@ func TestSessionCookieSourceRun(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer server.Close()
-	t.Setenv(grafanaURLEnvVar, server.URL)
 
 	s, err := NewSessionCookieSource("first-token", "", nil)
 	require.NoError(t, err)
@@ -224,7 +236,7 @@ func TestSessionCookieSourceRun(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
-		s.Run(ctx, 5*time.Millisecond)
+		s.Run(ctx, GrafanaConfig{URL: server.URL}, 5*time.Millisecond)
 		close(done)
 	}()
 
@@ -238,6 +250,70 @@ func TestSessionCookieSourceRun(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("Run did not stop after context cancellation")
 	}
+}
+
+func TestSessionCookieSourceRunStopsOnHungServer(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-release
+	}))
+	defer server.Close()
+	defer close(release)
+
+	s, err := NewSessionCookieSource("first-token", "", nil)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		s.Run(ctx, GrafanaConfig{URL: server.URL, Timeout: 50 * time.Millisecond}, 5*time.Millisecond)
+		close(done)
+	}()
+
+	// A hung rotate must time out (not block the loop) and be retried.
+	require.Never(t, func() bool { return false }, 200*time.Millisecond, 50*time.Millisecond)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run did not stop after context cancellation despite a hung rotate")
+	}
+}
+
+func TestExtractGrafanaInfoFromEnvDropsCookieForStrongerCredentials(t *testing.T) {
+	source, err := NewSessionCookieSource("flag-cookie", "", nil)
+	require.NoError(t, err)
+
+	t.Run("cookie survives without a token", func(t *testing.T) {
+		t.Setenv(grafanaURLEnvVar, "http://localhost:3000")
+		ctx := ExtractGrafanaInfoFromEnv(WithGrafanaConfig(context.Background(), GrafanaConfig{SessionCookie: source}))
+		assert.Equal(t, source, GrafanaConfigFromContext(ctx).SessionCookie)
+	})
+
+	t.Run("service account token drops the cookie", func(t *testing.T) {
+		t.Setenv(grafanaURLEnvVar, "http://localhost:3000")
+		t.Setenv(grafanaServiceAccountTokenEnvVar, "a-token")
+		ctx := ExtractGrafanaInfoFromEnv(WithGrafanaConfig(context.Background(), GrafanaConfig{SessionCookie: source}))
+		assert.Nil(t, GrafanaConfigFromContext(ctx).SessionCookie)
+		assert.Equal(t, "a-token", GrafanaConfigFromContext(ctx).APIKey)
+	})
+
+	t.Run("basic auth drops the cookie", func(t *testing.T) {
+		t.Setenv(grafanaURLEnvVar, "http://localhost:3000")
+		t.Setenv(grafanaUsernameEnvVar, "user")
+		t.Setenv(grafanaPasswordEnvVar, "pass")
+		ctx := ExtractGrafanaInfoFromEnv(WithGrafanaConfig(context.Background(), GrafanaConfig{SessionCookie: source}))
+		assert.Nil(t, GrafanaConfigFromContext(ctx).SessionCookie)
+	})
+}
+
+func TestExtractGrafanaInfoFromHeadersDropsCookieForURLOverride(t *testing.T) {
+	source, err := NewSessionCookieSource("override-cookie", "", nil)
+	require.NoError(t, err)
+
+	req := (&http.Request{}).WithContext(context.WithValue(context.Background(), grafanaOverrideKey{}, "https://elsewhere.example.com"))
+	ctx := ExtractGrafanaInfoFromHeaders(WithGrafanaConfig(context.Background(), GrafanaConfig{SessionCookie: source}), req)
+	assert.Nil(t, GrafanaConfigFromContext(ctx).SessionCookie)
 }
 
 func TestAuthRoundTripperSessionCookie(t *testing.T) {

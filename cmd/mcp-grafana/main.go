@@ -1462,7 +1462,7 @@ func run(transport, addr, basePath, endpointPath string, logLevel slog.Level, dt
 
 	if gc.SessionCookie != nil && gc.SessionCookieRotationInterval > 0 {
 		slog.Info("Starting Grafana session cookie rotation", "interval", gc.SessionCookieRotationInterval)
-		go gc.SessionCookie.Run(ctx, gc.SessionCookieRotationInterval)
+		go gc.SessionCookie.Run(ctx, gc, gc.SessionCookieRotationInterval)
 	}
 
 	sigChan := make(chan os.Signal, 1)
