@@ -49,7 +49,7 @@ export const mcpAppShellCSSVariables: CSSVariablesByColorMode = (() => {
   };
 })();
 
-export const getMcpAppShellStyles = () => {
+const buildMcpAppShellStyles = () => {
   const {
     primitives: { borderRadius, borderWidth, spacing, typography },
     semantic: { colors },
@@ -302,3 +302,7 @@ export const getMcpAppShellStyles = () => {
     }),
   };
 };
+
+// The tokens are static, so the classes are the same for every render: build them once.
+let shellStyles: ReturnType<typeof buildMcpAppShellStyles> | undefined;
+export const getMcpAppShellStyles = () => (shellStyles ??= buildMcpAppShellStyles());
