@@ -129,6 +129,28 @@ test('chart picker is at the start of the Renderer toolbar, on the row of Refres
   await info.attach('toolbar-narrow', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
 });
 
+test('the toolbar and the chart sit on the card, in the dark theme too', async ({ page }, info) => {
+  await page.goto('/');
+  const app = appFrame(page);
+  await rendered(app);
+  await page.getByRole('button', { name: 'Toggle theme' }).click();
+  await expect(app.locator('article[data-color-mode]')).toHaveAttribute('data-color-mode', 'dark');
+  // The first background that an element has or shows through from an ancestor.
+  const shownBackground = (el: Element) => {
+    for (let at: Element | null = el; at; at = at.parentElement) {
+      const color = getComputedStyle(at).backgroundColor;
+      if (color !== 'rgba(0, 0, 0, 0)' && color !== 'transparent') return color;
+    }
+    return '';
+  };
+  const card = await app.getByTestId('viz-renderer').evaluate(shownBackground);
+  // Behind the Refresh button, not the button itself.
+  const refresh = app.getByRole('button', { name: 'Refresh', exact: true });
+  expect(await refresh.locator('xpath=..').evaluate(shownBackground)).toBe(card);
+  expect(await app.locator('canvas').first().evaluate(shownBackground)).toBe(card);
+  await info.attach('toolbar-dark', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+});
+
 test('chart picker menu, on the body, takes the color mode of the shell, not of the root', async ({ page }, info) => {
   await page.goto('/');
   const app = appFrame(page);
