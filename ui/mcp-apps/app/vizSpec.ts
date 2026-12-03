@@ -36,6 +36,8 @@ export type VizResult = {
   grafanaUrl?: string;
   /** The display name of the data source, when the server could look it up. */
   datasourceName?: string;
+  /** If the user can save the chart (tool.51). An older Source gives none. */
+  save?: { available: boolean };
 };
 
 export type VizSpec = {
