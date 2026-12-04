@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -165,5 +166,43 @@ func TestSaveAccessNotebook(t *testing.T) {
 		grafana.Close()
 		assert.Equal(t, c.dash, dash, c.actions)
 		assert.Equal(t, c.notebook, nb, c.actions)
+	}
+}
+
+// A save_chart call with a notebook target is refused before any call to Grafana when the server does not list the
+// notebook tools, whatever the App was told.
+func TestSaveChart_NotebookTargetNeedsNotebookTools(t *testing.T) {
+	all := []string{"rendering", "dsquery", "notebooks"}
+	for name, p := range map[string]Policy{
+		"notebooks disabled":     {Categories: []string{"rendering", "dsquery"}},
+		"update_notebook denied": {Categories: all, Deny: []string{UpdateNotebook.Tool.Name}},
+		"create_notebook denied": {Categories: all, Deny: []string{CreateNotebook.Tool.Name}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var save *mcpgrafana.Tool
+			for _, tool := range Resolve(p).Tools {
+				if tool.Tool.Name == SaveChart.Tool.Name {
+					save = &tool
+				}
+			}
+			require.NotNil(t, save, "save_chart is listed for dashboards")
+			perms, _ := mcpgrafana.ToolRequiredPermissions(save.Tool)
+			assert.NotContains(t, perms, "notebooks:write")
+
+			calls := 0
+			grafana := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++ }))
+			t.Cleanup(grafana.Close)
+			ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: grafana.URL})
+			for _, target := range []map[string]any{{"notebookUid": "nb-1"}, {"notebookTitle": "New"}} {
+				got, err := save.Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
+					Name: save.Tool.Name, Arguments: saveArgs(t, target, saveTestChart()),
+				}})
+				if err == nil {
+					require.True(t, got.IsError)
+					assert.Contains(t, saveResultText(got), "does not save to notebooks")
+				}
+			}
+			assert.Zero(t, calls, "a refused notebook target makes no call to Grafana")
+		})
 	}
 }

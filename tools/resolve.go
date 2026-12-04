@@ -196,10 +196,10 @@ func withSaveChart(tools, sources []mcpgrafana.Tool, listed, notebook bool) ([]m
 	sources = slices.Clone(sources)
 	if notebook {
 		sources[i] = queryDatasourceWithNotebookSave()
-	} else {
-		sources[i] = queryDatasourceWithSave()
+		return append(tools, SaveChart), sources
 	}
-	return append(tools, SaveChart), sources
+	sources[i] = queryDatasourceWithSave()
+	return append(tools, saveChartDashboardOnly()), sources
 }
 
 // notebookSaveListed is true when the server lists the notebook tools a save to a notebook stands in for.

@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/grafana/grafana-openapi-client-go/client/dashboards"
@@ -525,20 +526,42 @@ func saveAccess(ctx context.Context) (dashboard, notebook bool) {
 	return has("dashboards:write", "dashboards:create"), has("notebooks:write", "notebooks:create")
 }
 
-var SaveChart = mcpgrafana.MustTool(
-	"save_chart",
-	"Save a chart of the Grafana App to a Grafana dashboard or notebook as a new panel.",
-	saveChart,
-	mcpgrafana.WithTitleAnnotation("Save a chart to a dashboard or notebook"),
-	mcpgrafana.WithReadOnlyHintAnnotation(false),
-	mcpgrafana.WithDestructiveHintAnnotation(false),
-	mcpgrafana.WithIdempotentHintAnnotation(false),
-	mcpgrafana.WithOpenWorldHintAnnotation(false),
-	mcpgrafana.RequiresPermissions(
+// SaveChart saves to a dashboard or a notebook.
+var SaveChart = newSaveChart(true)
+
+// saveChartDashboardOnly is the save_chart of a server that does not list the notebook tools: it refuses a notebook
+// target before any call to Grafana.
+var saveChartDashboardOnly = sync.OnceValue(func() mcpgrafana.Tool { return newSaveChart(false) })
+
+func newSaveChart(notebook bool) mcpgrafana.Tool {
+	handler := saveChart
+	perms := []string{
 		"dashboards:read", "dashboards:write", "dashboards:create", "datasources:read",
 		"dashboard.grafana.app/dashboards:get", "dashboard.grafana.app/dashboards:update",
-		"notebooks:read", "notebooks:write", "notebooks:create",
-		"dashboard.grafana.app/notebooks:get", "dashboard.grafana.app/notebooks:update",
-		"dashboard.grafana.app/notebooks:create",
-	),
-)
+	}
+	if notebook {
+		perms = append(perms,
+			"notebooks:read", "notebooks:write", "notebooks:create",
+			"dashboard.grafana.app/notebooks:get", "dashboard.grafana.app/notebooks:update",
+			"dashboard.grafana.app/notebooks:create",
+		)
+	} else {
+		handler = func(ctx context.Context, args SaveChartParams) (*mcp.CallToolResult, error) {
+			if args.NotebookUID != nil || args.NotebookTitle != nil {
+				return nil, fmt.Errorf("this server does not save to notebooks: give dashboardUid or title")
+			}
+			return saveChart(ctx, args)
+		}
+	}
+	return mcpgrafana.MustTool(
+		"save_chart",
+		"Save a chart of the Grafana App to a Grafana dashboard or notebook as a new panel.",
+		handler,
+		mcpgrafana.WithTitleAnnotation("Save a chart to a dashboard or notebook"),
+		mcpgrafana.WithReadOnlyHintAnnotation(false),
+		mcpgrafana.WithDestructiveHintAnnotation(false),
+		mcpgrafana.WithIdempotentHintAnnotation(false),
+		mcpgrafana.WithOpenWorldHintAnnotation(false),
+		mcpgrafana.RequiresPermissions(perms...),
+	)
+}
