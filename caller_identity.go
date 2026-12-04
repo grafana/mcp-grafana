@@ -3,6 +3,7 @@ package mcpgrafana
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -90,8 +91,16 @@ func RequireUserCredentials(identityHeaders []string, logger *slog.Logger) func(
 			forwarded = append(forwarded, name)
 		}
 	}
+	forwardsAuthorization := containsFold(forwarded, "Authorization")
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if forwardsAuthorization && r.Method != http.MethodOptions && bearerJWTExpired(r, time.Now()) {
+				logger.Warn("Rejected request with an expired bearer token",
+					"remote_addr", r.RemoteAddr, "method", r.Method, "path", r.URL.Path)
+				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token", error_description="The access token expired"`)
+				http.Error(w, "unauthorized: expired bearer token", http.StatusUnauthorized)
+				return
+			}
 			if r.Method == http.MethodOptions || hasUserCredentials(r, forwarded) {
 				next.ServeHTTP(w, r)
 				return
@@ -102,6 +111,38 @@ func RequireUserCredentials(identityHeaders []string, logger *slog.Logger) func(
 			http.Error(w, "unauthorized: missing per-user Grafana credentials", http.StatusUnauthorized)
 		})
 	}
+}
+
+// bearerExpiryLeeway treats a token as expired this long before its exp, so it does not
+// expire between this check and Grafana's own.
+const bearerExpiryLeeway = 30 * time.Second
+
+// bearerJWTExpired reports whether the Authorization header holds a JWT whose exp has passed.
+// It does not check the signature: Grafana still verifies the token. Rejecting an expired token here
+// turns the 401 Grafana would return inside a tool result into an HTTP 401 an OAuth client refreshes on.
+func bearerJWTExpired(r *http.Request, now time.Time) bool {
+	const prefix = "bearer "
+	value := r.Header.Get("Authorization")
+	if len(value) <= len(prefix) || !strings.EqualFold(value[:len(prefix)], prefix) {
+		return false
+	}
+	// SplitN bounds the allocation for a header made of separators.
+	parts := strings.SplitN(strings.TrimSpace(value[len(prefix):]), ".", 4)
+	if len(parts) != 3 {
+		return false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return false
+	}
+	var claims struct {
+		Exp *float64 `json:"exp"`
+	}
+	if err := json.Unmarshal(payload, &claims); err != nil || claims.Exp == nil {
+		return false
+	}
+	// Compared as float64: converting an out-of-range exp to int64 is implementation-defined.
+	return float64(now.Add(bearerExpiryLeeway).Unix()) >= *claims.Exp
 }
 
 // hasUserCredentials checks the request's own credentials; forwarded holds

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -145,6 +146,90 @@ func TestRequireUserCredentials(t *testing.T) {
 			assert.Equal(t, tc.wantStatus, rec.Code)
 			assert.Equal(t, tc.wantStatus == http.StatusOK, reached)
 			assert.Empty(t, rec.Header().Get("WWW-Authenticate"), "no Bearer challenge: it would start OAuth discovery")
+		})
+	}
+}
+
+func unsignedJWT(payload string) string {
+	return "e30." + base64.RawURLEncoding.EncodeToString([]byte(payload)) + ".c2ln"
+}
+
+func TestBearerJWTExpired(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	exp := func(offset time.Duration) string {
+		return unsignedJWT(fmt.Sprintf(`{"exp":%d}`, now.Add(offset).Unix()))
+	}
+	cases := []struct {
+		name          string
+		authorization string
+		want          bool
+	}{
+		{name: "expired", authorization: "Bearer " + exp(-time.Hour), want: true},
+		{name: "expires now", authorization: "Bearer " + exp(0), want: true},
+		{name: "inside the leeway", authorization: "Bearer " + exp(bearerExpiryLeeway-time.Second), want: true},
+		{name: "outside the leeway", authorization: "Bearer " + exp(bearerExpiryLeeway+time.Second), want: false},
+		{name: "valid", authorization: "Bearer " + exp(time.Hour), want: false},
+		{name: "lower-case scheme", authorization: "bearer " + exp(-time.Hour), want: true},
+		{name: "exp beyond int64", authorization: "Bearer " + unsignedJWT(`{"exp":1e300}`), want: false},
+		{name: "exp below int64", authorization: "Bearer " + unsignedJWT(`{"exp":-1e300}`), want: true},
+		{name: "no exp", authorization: "Bearer " + unsignedJWT(`{"sub":"alice"}`), want: false},
+		{name: "exp not a number", authorization: "Bearer " + unsignedJWT(`{"exp":"soon"}`), want: false},
+		{name: "payload not base64url", authorization: "Bearer e30.!!!.c2ln", want: false},
+		{name: "opaque token", authorization: "Bearer opaque-token", want: false},
+		{name: "five-part JWE", authorization: "Bearer a.b.c.d.e", want: false},
+		{name: "header of separators", authorization: "Bearer " + strings.Repeat(".", 1<<20), want: false},
+		{name: "basic auth", authorization: "Basic YWxpY2U6cHc=", want: false},
+		{name: "scheme only", authorization: "Bearer ", want: false},
+		{name: "no header", want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+			if tc.authorization != "" {
+				req.Header.Set("Authorization", tc.authorization)
+			}
+			assert.Equal(t, tc.want, bearerJWTExpired(req, now))
+		})
+	}
+}
+
+func TestRequireUserCredentialsExpiredBearer(t *testing.T) {
+	expired := "Bearer " + unsignedJWT(fmt.Sprintf(`{"exp":%d}`, time.Now().Add(-time.Hour).Unix()))
+	cases := []struct {
+		name          string
+		forward       string
+		method        string
+		wantStatus    int
+		wantChallenge string
+	}{
+		{
+			name:          "forwarded authorization",
+			forward:       "Authorization",
+			wantStatus:    http.StatusUnauthorized,
+			wantChallenge: `Bearer error="invalid_token", error_description="The access token expired"`,
+		},
+		{name: "authorization not forwarded", forward: "Cookie", wantStatus: http.StatusUnauthorized},
+		{name: "preflight", forward: "Authorization", method: http.MethodOptions, wantStatus: http.StatusOK},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(grafanaForwardHeadersEnvVar, tc.forward)
+			reached := false
+			handler := RequireUserCredentials(nil, slog.Default())(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				reached = true
+				w.WriteHeader(http.StatusOK)
+			}))
+			method := tc.method
+			if method == "" {
+				method = http.MethodPost
+			}
+			req := httptest.NewRequest(method, "/mcp", nil)
+			req.Header.Set("Authorization", expired)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			assert.Equal(t, tc.wantStatus, rec.Code)
+			assert.Equal(t, tc.wantStatus == http.StatusOK, reached)
+			assert.Equal(t, tc.wantChallenge, rec.Header().Get("WWW-Authenticate"))
 		})
 	}
 }
