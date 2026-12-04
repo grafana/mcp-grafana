@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { GrafanaApplication } from '../app/GrafanaApplication';
 import { createAppHostState } from '../app/appHostState';
-import { parseSaveResult, parseSearchHits, saveKinds } from '../app/vizSave';
+import { parseSaveResult, parseSearchHits, runVizSave, saveKinds } from '../app/vizSave';
 import type { VizResult } from '../app/vizSpec';
 import { readVizFixture } from './vizFixtures';
 
@@ -237,5 +237,24 @@ describe('save to a notebook', () => {
       'textContent',
       'The notebook changed during the save.',
     );
+  });
+});
+
+describe('notebook save failures', () => {
+  const run = (answer: unknown) =>
+    runVizSave(
+      () => (answer === undefined ? new Promise(() => {}) : Promise.resolve(answer)) as never,
+      { notebookUid: 'nb', chart: {} },
+      { timeoutMs: 10, stale: () => false, late: () => {} },
+    );
+
+  it('names the notebook when the save gets no answer', async () => {
+    const { error } = await run(undefined);
+    expect(error).toMatch(/Check the notebook: another save/);
+  });
+
+  it('names the notebook when the result cannot be read', async () => {
+    const { error } = await run({ content: [] });
+    expect(error).toMatch(/Check the notebook before you save again/);
   });
 });

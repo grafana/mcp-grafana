@@ -49,10 +49,13 @@ type CallResult = Awaited<ReturnType<App['callServerTool']>>;
 type SaveAnswer = CallResult | { refused: true };
 
 const SAVE_FAILED = 'The App could not save the chart. Ask in the chat to save it.';
-const SAVE_UNREADABLE = 'The App cannot read the result of the save. Check the dashboard before you save again.';
-const SAVE_NO_ANSWER =
-  'The App got no answer to the save, so the chart can be saved or not. Check the dashboard: another save can add a ' +
+const saveUnreadable = (kind: SaveKind) =>
+  `The App cannot read the result of the save. Check the ${kind} before you save again.`;
+const saveNoAnswer = (kind: SaveKind) =>
+  `The App got no answer to the save, so the chart can be saved or not. Check the ${kind}: another save can add a ` +
   'second panel.';
+const argsKind = (args: Record<string, unknown>): SaveKind =>
+  'notebookUid' in args || 'notebookTitle' in args ? 'notebook' : 'dashboard';
 
 /** A dashboard, folder or notebook of a search, for the form of a save (save.47). */
 export type SaveSearchHit = { uid: string; title: string; folderTitle?: string };
@@ -183,10 +186,10 @@ export async function runVizSave(
   const retry = !!answer && !('refused' in answer) && !!answer.isError && toolError(answer).code === 'invalid-options';
   const asked = retry ? saveRetryArgs(args) : args;
   if (retry && !stale()) answer = await callSave(call, asked, timeoutMs, lateSaved(true));
-  if (!answer) return { error: SAVE_NO_ANSWER };
+  if (!answer) return { error: saveNoAnswer(argsKind(args)) };
   // save.54: the chat gets the arguments of the call that got the JSON-RPC error.
   if ('refused' in answer) return { error: SAVE_FAILED, chat: saveChatText(asked) };
   if (answer.isError) return { error: toolError(answer).message };
   const saved = savedPanel(answer);
-  return saved ? { saved, defaults: retry } : { error: SAVE_UNREADABLE };
+  return saved ? { saved, defaults: retry } : { error: saveUnreadable(argsKind(args)) };
 }
