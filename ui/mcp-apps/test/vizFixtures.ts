@@ -17,3 +17,8 @@ export const vizSpecFixtureSets = readdirSync(root).filter((set) => existsSync(j
 
 // The sets with a message.json: the cases of Ask in chat (fixtures.15).
 export const vizMessageFixtureSets = readdirSync(root).filter((set) => existsSync(join(root, set, 'message.json')));
+
+// The sets with a query-message.json: the text of Ask in chat for the queries (fixtures.45).
+export const vizQueryMessageFixtureSets = readdirSync(root).filter((set) =>
+  existsSync(join(root, set, 'query-message.json'))
+);
