@@ -159,8 +159,24 @@ func TestVizRendererToolFollowsQueryDatasource(t *testing.T) {
 	}
 }
 
-// The bundles use single quotes, double quotes and backticks for string literals.
-var pageResourceURI = regexp.MustCompile("ui://[^\"'`\\s<>\\\\]+")
+// Match the surrounding quotes as a pair: an apostrophe inside a double-quoted
+// or backtick-quoted URI is part of its path. Also scan unquoted page text.
+var pageResourceURI = regexp.MustCompile(
+	`'ui://[^'\s<>\\]+'|` +
+		`"ui://[^"\s<>\\]+"|` +
+		"`ui://[^`\\s<>\\\\]+`|" +
+		"ui://[^\"`\\s<>\\\\]+")
+
+func pageResourceURIs(body string) []string {
+	uris := pageResourceURI.FindAllString(body, -1)
+	for i, uri := range uris {
+		switch uri[0] {
+		case '\'', '"', '`':
+			uris[i] = uri[1 : len(uri)-1]
+		}
+	}
+	return uris
+}
 
 func checkPageResourceDeclarations(page string, uris []string, declared, nonReads map[string]bool) error {
 	for _, uri := range uris {
@@ -205,7 +221,7 @@ func TestAppPageResourceDeclarations(t *testing.T) {
 			require.Len(t, result.Contents, 1)
 			body := result.Contents[0].Text
 			require.NotEmpty(t, strings.TrimSpace(body))
-			uris := pageResourceURI.FindAllString(body, -1)
+			uris := pageResourceURIs(body)
 			if page == mcpgrafana.GrafanaAppResourceURI {
 				require.NotEmpty(t, uris, "expected the Grafana App to read a UI resource")
 			}
@@ -219,11 +235,11 @@ func TestCheckPageResourceDeclarations(t *testing.T) {
 	const chart = "ui://example/chart.js?v=1#main"
 	const extra = "ui://example/chart.js?v=2#main"
 	declared := map[string]bool{chart: true}
-	uri := pageResourceURI.FindAllString("'"+chart+"'", -1)
+	uri := pageResourceURIs("'" + chart + "'")
 	require.NoError(t, checkPageResourceDeclarations(page, uri, declared, nil))
 
 	t.Run("page adds a read", func(t *testing.T) {
-		uris := pageResourceURI.FindAllString("[\""+chart+"\", `"+extra+"`]", -1)
+		uris := pageResourceURIs("[\"" + chart + "\", `" + extra + "`]")
 		err := checkPageResourceDeclarations(page, uris, declared, nil)
 		require.ErrorContains(t, err, page)
 		require.ErrorContains(t, err, extra)
@@ -235,5 +251,20 @@ func TestCheckPageResourceDeclarations(t *testing.T) {
 	})
 	t.Run("non-read literal", func(t *testing.T) {
 		require.NoError(t, checkPageResourceDeclarations(page, uri, nil, map[string]bool{chart: true}))
+	})
+	t.Run("unquoted URI", func(t *testing.T) {
+		const link = "ui://example/what's-new"
+		require.Equal(t, []string{link}, pageResourceURIs("<p>"+link+"</p>"))
+	})
+	t.Run("apostrophe in path", func(t *testing.T) {
+		const prefix = "ui://example/chart.js"
+		const full = prefix + "'preview.js"
+		for _, quote := range []string{"`", `"`} {
+			uris := pageResourceURIs(quote + full + quote)
+			err := checkPageResourceDeclarations(page, uris, map[string]bool{prefix: true}, nil)
+			require.ErrorContains(t, err, page)
+			require.ErrorContains(t, err, full)
+			require.NoError(t, checkPageResourceDeclarations(page, uris, map[string]bool{full: true}, nil))
+		}
 	})
 }
