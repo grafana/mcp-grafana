@@ -28,20 +28,23 @@ When to use:
 
 Does not list or inspect silences, change alert rules, or manage notification routing.`
 
-const alertSilencesReadDescription = `List and inspect Grafana alerting silences. A silence temporarily suppresses notifications for alerts whose labels match a set of matchers.
+const alertSilencesReadDescription = `List and inspect Grafana alerting silences and notification groups. A silence temporarily suppresses notifications for alerts whose labels match a set of matchers.
 
 Operations:
+- 'list_notification_groups': list notification groups from the built-in Grafana Alertmanager (the /alerting/groups view). Optionally filter by alert state, label matchers, or receiver name.
 - 'list': list existing silences. Optionally filter by rule_uid (matches the __alert_rule_uid__ label) or by matchers.
 - 'get': retrieve a single silence by silence_id.
 
 When to use:
 - Inspecting which alerts are currently silenced and why
+- Seeing which notification groups are firing and how they are routed to receivers
 
 Read-only: does not create, update, or delete silences, and does not show alert rules or notification routing.`
 
 const (
-	// silencesBasePath is the Grafana-managed Alertmanager v2 base path.
-	silencesBasePath = "/api/alertmanager/grafana/api/v2"
+	// alertmanagerBasePath is the Grafana-managed Alertmanager v2 base path,
+	// shared by the silence and notification group endpoints.
+	alertmanagerBasePath = "/api/alertmanager/grafana/api/v2"
 	// defaultSilenceCreatedBy is used when the caller does not supply created_by.
 	defaultSilenceCreatedBy = "grafana-assistant"
 	// ruleUIDLabel is the reserved label used to scope a silence to a rule.
@@ -89,9 +92,13 @@ func (p ManageSilencesParams) validate() error {
 	}
 }
 
-// ManageSilencesReadParams is the param struct for alerting_silences_read (list/get only).
+// ManageSilencesReadParams is the param struct for alerting_silences_read
+// (list_notification_groups/list/get only).
 type ManageSilencesReadParams struct {
-	Operation string                `json:"operation" jsonschema:"required,enum=list,enum=get,description=The operation to perform: 'list' to list silences\\, 'get' to retrieve a silence by id"`
+	Operation string `json:"operation" jsonschema:"required,enum=list_notification_groups,enum=list,enum=get,description=The operation to perform: 'list_notification_groups' to list notification groups\\, 'list' to list silences\\, 'get' to retrieve a silence by id"`
+
+	alertGroupFilterParams
+
 	SilenceID *string               `json:"silence_id,omitempty" jsonschema:"description=The silence id (required for 'get')"`
 	RuleUID   *string               `json:"rule_uid,omitempty" jsonschema:"description=Optional: filter listed silences to those scoped to this alert rule UID (matches the __alert_rule_uid__ label). Only used with 'list'."`
 	Matchers  []SilenceMatcherParam `json:"matchers,omitempty" jsonschema:"description=Optional label matchers used to filter listed silences. Only used with 'list'."`
@@ -99,12 +106,14 @@ type ManageSilencesReadParams struct {
 
 func (p ManageSilencesReadParams) validate() error {
 	switch p.Operation {
+	case "list_notification_groups":
+		return nil
 	case "list":
 		return nil
 	case "get":
 		return requireSilenceID(p.SilenceID, "get")
 	default:
-		return fmt.Errorf("unknown operation %q, must be one of: list, get", p.Operation)
+		return fmt.Errorf("unknown operation %q, must be one of: list_notification_groups, list, get", p.Operation)
 	}
 }
 
@@ -252,7 +261,8 @@ func derefSilenceStr(v *string) string {
 	return *v
 }
 
-// manageSilencesRead backs the read-only tool variant (list/get only).
+// manageSilencesRead backs the read-only tool variant
+// (list_notification_groups/list/get only).
 func manageSilencesRead(ctx context.Context, args ManageSilencesReadParams) (any, error) {
 	if err := args.validate(); err != nil {
 		return nil, fmt.Errorf("alerting_silences_read: %w", err)
@@ -264,6 +274,8 @@ func manageSilencesRead(ctx context.Context, args ManageSilencesReadParams) (any
 	}
 
 	switch args.Operation {
+	case "list_notification_groups":
+		return c.GetAlertGroups(ctx, args.alertGroupFilterParams.toGetAlertGroupsOpts())
 	case "list":
 		return c.listSilences(ctx, buildSilenceFilters(args.RuleUID, args.Matchers))
 	case "get":
@@ -295,11 +307,12 @@ func manageSilencesWrite(ctx context.Context, args ManageSilencesParams) (any, e
 	return nil, fmt.Errorf("alerting_silences_write: unknown operation %q", args.Operation)
 }
 
-// silenceRequest performs a JSON HTTP request against the Alertmanager silences
-// API. Unlike makeRequest it accepts any method + body and treats any 2xx as
-// success, decoding the response only when a body is present (DELETE returns 200
-// with an empty body).
-func (c *alertingClient) silenceRequest(ctx context.Context, method, path string, params url.Values, body, out any) error {
+// alertmanagerRequest performs a JSON HTTP request against the built-in
+// Grafana Alertmanager v2 API, serving both the silence and notification group
+// endpoints. Unlike makeRequest it accepts any method + body and treats any 2xx
+// as success, decoding the response only when a body is present (DELETE returns
+// 200 with an empty body).
+func (c *alertingClient) alertmanagerRequest(ctx context.Context, method, path string, params url.Values, body, out any) error {
 	u := c.baseURL.JoinPath(path)
 	if len(params) > 0 {
 		u.RawQuery = params.Encode()
@@ -359,7 +372,7 @@ func (c *alertingClient) listSilences(ctx context.Context, filters []string) (mo
 		params.Add("filter", f)
 	}
 	var out models.GettableSilences
-	if err := c.silenceRequest(ctx, http.MethodGet, silencesBasePath+"/silences", params, nil, &out); err != nil {
+	if err := c.alertmanagerRequest(ctx, http.MethodGet, alertmanagerBasePath+"/silences", params, nil, &out); err != nil {
 		return nil, fmt.Errorf("failed to list silences: %w", err)
 	}
 	return out, nil
@@ -367,8 +380,8 @@ func (c *alertingClient) listSilences(ctx context.Context, filters []string) (mo
 
 func (c *alertingClient) getSilence(ctx context.Context, id string) (*models.GettableSilence, error) {
 	var out models.GettableSilence
-	path := silencesBasePath + "/silence/" + url.PathEscape(id)
-	if err := c.silenceRequest(ctx, http.MethodGet, path, nil, nil, &out); err != nil {
+	path := alertmanagerBasePath + "/silence/" + url.PathEscape(id)
+	if err := c.alertmanagerRequest(ctx, http.MethodGet, path, nil, nil, &out); err != nil {
 		return nil, fmt.Errorf("failed to get silence %q: %w", id, err)
 	}
 	return &out, nil
@@ -384,15 +397,15 @@ type createSilenceResponse struct {
 
 func (c *alertingClient) createOrUpdateSilence(ctx context.Context, s models.PostableSilence) (*createSilenceResponse, error) {
 	var out createSilenceResponse
-	if err := c.silenceRequest(ctx, http.MethodPost, silencesBasePath+"/silences", nil, s, &out); err != nil {
+	if err := c.alertmanagerRequest(ctx, http.MethodPost, alertmanagerBasePath+"/silences", nil, s, &out); err != nil {
 		return nil, fmt.Errorf("failed to create/update silence: %w", err)
 	}
 	return &out, nil
 }
 
 func (c *alertingClient) deleteSilence(ctx context.Context, id string) (any, error) {
-	path := silencesBasePath + "/silence/" + url.PathEscape(id)
-	if err := c.silenceRequest(ctx, http.MethodDelete, path, nil, nil, nil); err != nil {
+	path := alertmanagerBasePath + "/silence/" + url.PathEscape(id)
+	if err := c.alertmanagerRequest(ctx, http.MethodDelete, path, nil, nil, nil); err != nil {
 		return nil, fmt.Errorf("failed to delete silence %q: %w", id, err)
 	}
 	return map[string]string{"status": "deleted", "silence_id": id}, nil
@@ -402,7 +415,7 @@ var AlertSilencesRead = mcpgrafana.MustTool(
 	"alerting_silences_read",
 	alertSilencesReadDescription,
 	manageSilencesRead,
-	mcpgrafana.WithTitleAnnotation("Read alerting silences"),
+	mcpgrafana.WithTitleAnnotation("Read alerting silences and notification groups"),
 	mcpgrafana.WithIdempotentHintAnnotation(true),
 	mcpgrafana.WithReadOnlyHintAnnotation(true),
 	mcpgrafana.WithDestructiveHintAnnotation(false),

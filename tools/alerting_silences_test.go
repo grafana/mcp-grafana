@@ -334,3 +334,21 @@ func silenceIDs(silences models.GettableSilences) []string {
 	}
 	return ids
 }
+
+// TestManageSilencesListNotificationGroups exercises the read-only
+// notification group operation against a live Grafana. A quiet instance can
+// return no groups, so the test only asserts the request succeeds and decodes
+// into alert groups.
+func TestManageSilencesListNotificationGroups(t *testing.T) {
+	ctx := newTestContext()
+
+	result, err := manageSilencesRead(ctx, ManageSilencesReadParams{
+		Operation: "list_notification_groups",
+	})
+	require.NoError(t, err)
+	groups, ok := result.([]*models.AlertGroup)
+	require.True(t, ok, "unexpected list_notification_groups result type %T", result)
+	for _, group := range groups {
+		require.NotNil(t, group.Labels)
+	}
+}
