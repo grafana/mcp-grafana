@@ -6,6 +6,9 @@
 /tools/query_datasource*.go            @grafana/grafana-assistant-loop @grafana/dataviz-squad
 /tools/viz_contract*.go                @grafana/grafana-assistant-loop @grafana/dataviz-squad
 
+# Error Tracking tools
+/tools/errortracking*.go               @grafana/grafana-assistant-loop @grafana/error-tracking
+
 # Browser E2E workflow
 /.github/workflows/browser-e2e.yml    @grafana/dataviz-squad
 

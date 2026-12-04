@@ -288,6 +288,15 @@ var catalog = []category{
 	{name: "dbo11y", description: "Database Observability: Inspect monitored MySQL/PostgreSQL instances, their session state and wait events, their top queries by database load, per-query samples, explain plans, wait events, table schema, and timelines, and the recommendations raised about them.", tools: []toolSpec{
 		query(ListDbo11yInstances), query(GetDbo11yInstance), query(GetDbo11yInstanceDetail), query(ListDbo11yTopQueries), query(GetDbo11yQueryDetail), query(ListDbo11yRecommendations),
 	}},
+	{
+		name:               "errortracking",
+		description:        "Error Tracking: Read and update projects, errors, assignees, comments, releases, events, and source maps.",
+		reducedDescription: "Error Tracking: Read projects, errors, releases, events, and source maps.",
+		tools: []toolSpec{
+			read(ErrorTrackingProjectsRead), read(ErrorTrackingErrorsRead), read(ErrorTrackingSourcemapsRead),
+			write(ErrorTrackingProjectsWrite), write(ErrorTrackingErrorsWrite), write(ErrorTrackingSourcemapsWrite),
+		},
+	},
 	{name: "docs", description: "Docs: Search and retrieve Grafana product documentation (powered by grafana.com/llms-full.txt).", tools: []toolSpec{
 		read(SearchDocsTool), read(GetDocTool),
 	}},

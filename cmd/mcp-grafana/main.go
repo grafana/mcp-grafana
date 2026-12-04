@@ -100,6 +100,7 @@ func (dt *disabledTools) disabledByFlag() map[string]bool {
 		"agento11y":     dt.agento11y,
 		"assistant":     dt.assistant,
 		"dbo11y":        dt.dbo11y,
+		"errortracking": dt.errorTracking,
 		"docs":          dt.docs,
 		"user":          dt.user,
 	}
@@ -148,7 +149,7 @@ type disabledTools struct {
 	pyroscope, navigation, tempo, annotations, rendering, cloudwatch, xray, cloudlogging, azuremonitor, write, query, enableQuery,
 	snapshot, examples, sql, graphite, dsquery,
 	runpanelquery, plugin, api, config, provisioning,
-	agento11y, assistant, dbo11y, docs, user bool
+	agento11y, assistant, dbo11y, errorTracking, docs, user bool
 }
 
 type grafanaConfig struct {
@@ -240,6 +241,7 @@ func (dt *disabledTools) addFlags() {
 	flag.BoolVar(&dt.agento11y, "disable-agento11y", false, "Disable Agent Observability tools")
 	flag.BoolVar(&dt.assistant, "disable-assistant", false, "Disable Grafana Assistant tools")
 	flag.BoolVar(&dt.dbo11y, "disable-dbo11y", false, "Disable Database Observability tools")
+	flag.BoolVar(&dt.errorTracking, "disable-errortracking", false, "Disable Error Tracking tools")
 	flag.BoolVar(&dt.docs, "disable-docs", false, "Disable documentation tools")
 	flag.BoolVar(&dt.user, "disable-user", false, "Disable user info tools")
 }
