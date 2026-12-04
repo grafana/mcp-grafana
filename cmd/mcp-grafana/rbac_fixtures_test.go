@@ -458,9 +458,12 @@ var rbacFixtures = map[string]rbacFixture{
 	"query_azure_resource_graph":  {skip: skipNoAzureMonitor},
 	"query_azure_monitor_metrics": {skip: skipNoAzureMonitor},
 
-	"error_tracking_projects_read":   {skip: skipNoErrorTracking},
-	"error_tracking_errors_read":     {skip: skipNoErrorTracking},
-	"error_tracking_sourcemaps_read": {skip: skipNoErrorTracking},
+	"error_tracking_projects_read":    {skip: skipNoErrorTracking},
+	"error_tracking_projects_write":   {skip: skipNoErrorTracking},
+	"error_tracking_errors_read":      {skip: skipNoErrorTracking},
+	"error_tracking_errors_write":     {skip: skipNoErrorTracking},
+	"error_tracking_sourcemaps_read":  {skip: skipNoErrorTracking},
+	"error_tracking_sourcemaps_write": {skip: skipNoErrorTracking},
 
 	"query_elasticsearch": {skip: "mcptests has no Elasticsearch datasource"},
 	"query_quickwit":      {skip: "mcptests has no Quickwit datasource"},

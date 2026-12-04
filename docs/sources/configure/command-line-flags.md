@@ -382,6 +382,12 @@ When enabled, the following writes are disabled. Each one can be kept individual
 - `create_snapshot`
 - `delete_snapshot`
 
+**Error Tracking tools**
+
+- `error_tracking_projects_write` (create and update projects)
+- `error_tracking_errors_write` (update errors, add and delete assignees, create, update, and delete comments)
+- `error_tracking_sourcemaps_write` (delete source maps)
+
 **Agent Observability tools**
 
 - `agento11y_manage_evaluators` (upsert, delete, fork, and test evaluators)

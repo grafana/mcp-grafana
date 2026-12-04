@@ -20,9 +20,29 @@ func TestErrorTrackingErrors(t *testing.T) {
 	const base = "/apis/error-tracking.ext.grafana.app/v0alpha1/namespaces/stacks-11/"
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+base+"projects/{project}/errors/{error}", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"id":%s,"status":"unresolved","latestEvent":{"eventId":"ab12","payload":{
+		status := "unresolved"
+		if r.PathValue("error") == "1" {
+			status = "resolved"
+		}
+		fmt.Fprintf(w, `{"id":%s,"status":%q,"latestEvent":{"eventId":"ab12","payload":{
 			"exception":{"values":[{"stacktrace":{"frames":[{"function":"pay","vars":{"card":"x"}}]}}]},
-			"threads":{"values":[{"stacktrace":{"frames":[{"function":"run","vars":{"n":1}}]}}]}}}}`, r.PathValue("error"))
+			"threads":{"values":[{"stacktrace":{"frames":[{"function":"run","vars":{"n":1}}]}}]}}}}`, r.PathValue("error"), status)
+	})
+	mux.HandleFunc("PATCH "+base+"projects/{project}/errors/{error}", func(w http.ResponseWriter, r *http.Request) {
+		switch r.PathValue("error") {
+		case "4":
+			w.WriteHeader(http.StatusForbidden)
+			fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","message":"access denied","reason":"Forbidden","code":403}`)
+		default:
+			var body struct {
+				Status string `json:"status"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			fmt.Fprintf(w, `{"id":%s,"status":%q}`, r.PathValue("error"), body.Status)
+		}
 	})
 	mux.HandleFunc("GET "+base+"projects/{project}/errors/{error}/assignees", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
@@ -56,6 +76,16 @@ func TestErrorTrackingErrors(t *testing.T) {
 		want    string
 		wantErr string
 	}{
+		{
+			name: "OK update reports changed skipped and failed per error",
+			call: func(ctx context.Context) (any, error) {
+				return errorTrackingErrorsWrite(ctx, ErrorTrackingErrorsWriteParams{Operation: "update", Project: "7", ErrorIDs: []int64{1, 2, 4}, Status: "resolved"})
+			},
+			want: `{"changed":1,"skipped":1,"failed":1,"results":[
+				{"id":1,"result":"skipped","from":"resolved","to":"resolved"},
+				{"id":2,"result":"changed","from":"unresolved","to":"resolved"},
+				{"id":4,"result":"failed","from":"unresolved","error":"error tracking: PATCH projects/7/errors/4: HTTP 403: access denied (needs the error-tracking.ext.grafana.app/projects:patch permission)"}]}`,
+		},
 		{
 			name: "OK get drops frame vars",
 			call: func(ctx context.Context) (any, error) {

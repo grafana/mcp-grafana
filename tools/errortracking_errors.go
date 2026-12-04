@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/grafana/grafana-openapi-client-go/client/signed_in_user"
+
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 )
 
@@ -34,6 +36,16 @@ Operations:
 - 'get_event': one event of an error with its payload.
 
 Frame local variables are left out.`
+
+const errorTrackingErrorsWriteDescription = `Change Grafana Error Tracking errors: status, review, assignees and comments.
+
+Operations:
+- 'update': set status on up to 100 error_ids, or mark them reviewed; reports changed, skipped or failed per ID. A review cannot be undone.
+- 'add_assignee': assign user_uid to an error.
+- 'delete_assignee': unassign user_uid from an error.
+- 'create_comment': add a comment to an error.
+- 'update_comment': edit one of the caller's own comments.
+- 'delete_comment': delete one of the caller's own comments.`
 
 type ErrorTrackingErrorsReadParams struct {
 	Operation    string   `json:"operation" jsonschema:"required,enum=list,enum=summary,enum=get,enum=inspect,enum=timeline,enum=list_fields,enum=list_activity,enum=list_assignees,enum=list_users,enum=list_events,enum=get_event,description=The operation to perform"`
@@ -428,6 +440,144 @@ func errorTrackingErrorsRead(ctx context.Context, args ErrorTrackingErrorsReadPa
 	return nil, fmt.Errorf("unknown operation %q", args.Operation)
 }
 
+type ErrorTrackingErrorsWriteParams struct {
+	Operation    string  `json:"operation" jsonschema:"required,enum=update,enum=add_assignee,enum=delete_assignee,enum=create_comment,enum=update_comment,enum=delete_comment,description=The operation to perform"`
+	Project      string  `json:"project" jsonschema:"required,description=Project ID or name"`
+	ErrorID      int64   `json:"error_id,omitempty" jsonschema:"description=Error ID (all but update)"`
+	ErrorIDs     []int64 `json:"error_ids,omitempty" jsonschema:"description=1 to 100 error IDs (update)"`
+	Status       string  `json:"status,omitempty" jsonschema:"enum=resolved,enum=unresolved,enum=ignored,description=New status (update)"`
+	IgnoredUntil string  `json:"ignored_until,omitempty" jsonschema:"description=When an ignore ends: RFC 3339 or relative like now+7d (status ignored)"`
+	Reviewed     *bool   `json:"reviewed,omitempty" jsonschema:"description=true marks the errors reviewed (update without status)"`
+	UserUID      string  `json:"user_uid,omitempty" jsonschema:"description='me' or a user UID from list_users"`
+	CommentID    int64   `json:"comment_id,omitempty" jsonschema:"description=Comment ID"`
+	Body         string  `json:"body,omitempty" jsonschema:"description=Comment text\\, at most 10000 characters"`
+}
+
+func (p ErrorTrackingErrorsWriteParams) validate() error {
+	switch p.Operation {
+	case "update":
+		if len(p.ErrorIDs) == 0 || len(p.ErrorIDs) > 100 {
+			return errors.New("update needs 1 to 100 error_ids")
+		}
+		if (p.Status == "") == (p.Reviewed == nil) {
+			return errors.New("update needs either status or reviewed")
+		}
+		if p.Reviewed != nil && !*p.Reviewed {
+			return errors.New("a review cannot be undone, so reviewed must be true")
+		}
+		if p.IgnoredUntil != "" && p.Status != "ignored" {
+			return errors.New("ignored_until needs status ignored")
+		}
+		return nil
+	case "add_assignee", "delete_assignee":
+		if p.UserUID == "" {
+			return fmt.Errorf("user_uid is required for %s", p.Operation)
+		}
+	case "create_comment", "update_comment", "delete_comment":
+		if p.Body == "" && p.Operation != "delete_comment" {
+			return fmt.Errorf("body is required for %s", p.Operation)
+		}
+		if p.CommentID <= 0 && p.Operation != "create_comment" {
+			return fmt.Errorf("comment_id is required for %s", p.Operation)
+		}
+	default:
+		return fmt.Errorf("unknown operation %q", p.Operation)
+	}
+	if p.ErrorID <= 0 {
+		return fmt.Errorf("error_id is required for %s", p.Operation)
+	}
+	return nil
+}
+
+func errorTrackingErrorsWrite(ctx context.Context, args ErrorTrackingErrorsWriteParams) (any, error) {
+	if err := args.validate(); err != nil {
+		return nil, err
+	}
+	var until string
+	if args.IgnoredUntil != "" {
+		t, err := parseEndTime(args.IgnoredUntil)
+		if err != nil {
+			return nil, fmt.Errorf("ignored_until: %w", err)
+		}
+		if !t.After(time.Now()) {
+			return nil, errors.New("ignored_until must be in the future")
+		}
+		until = t.UTC().Format(time.RFC3339)
+	}
+	project, err := errorTrackingProjectID(ctx, args.Project)
+	if err != nil {
+		return nil, err
+	}
+	uid := args.UserUID
+	if uid == "me" {
+		me, err := mcpgrafana.GrafanaClientFromContext(ctx).SignedInUser.GetSignedInUserWithParams(signed_in_user.NewGetSignedInUserParamsWithContext(ctx))
+		if err != nil {
+			return nil, fmt.Errorf("resolve user_uid me: %w", err)
+		}
+		uid = me.Payload.UID
+	}
+	path := []any{"projects", project, "errors", args.ErrorID}
+	var raw json.RawMessage
+
+	switch args.Operation {
+	case "update":
+		type result struct {
+			ID     int64  `json:"id"`
+			Result string `json:"result"`
+			From   string `json:"from,omitempty"`
+			To     string `json:"to,omitempty"`
+			Error  string `json:"error,omitempty"`
+		}
+		body := map[string]string{"status": args.Status}
+		if until != "" {
+			body["ignoredUntilAt"] = until
+		}
+		counts := map[string]int{}
+		results := make([]result, 0, len(args.ErrorIDs))
+		for _, id := range args.ErrorIDs {
+			r := result{ID: id, Result: "skipped"}
+			var before, after struct {
+				Status   string `json:"status"`
+				Reviewed bool   `json:"reviewed"`
+			}
+			err := errorTrackingRequest(ctx, http.MethodGet, nil, nil, &before, "projects", project, "errors", id)
+			r.From, after = before.Status, before
+			if err == nil && args.Reviewed != nil && !before.Reviewed {
+				r.Result, err = "changed", errorTrackingRequest(ctx, http.MethodPost, nil, nil, &after, "projects", project, "errors", id, "review")
+			}
+			if err == nil && args.Status != "" && (args.Status != before.Status || until != "") {
+				r.Result, err = "changed", errorTrackingRequest(ctx, http.MethodPatch, nil, body, &after, "projects", project, "errors", id)
+			}
+			r.To = after.Status
+			if err != nil {
+				r.Result, r.To, r.Error = "failed", "", err.Error()
+			}
+			counts[r.Result]++
+			results = append(results, r)
+		}
+		return map[string]any{"changed": counts["changed"], "skipped": counts["skipped"], "failed": counts["failed"], "results": results}, nil
+
+	case "add_assignee":
+		err = errorTrackingRequest(ctx, http.MethodPut, nil, nil, &raw, append(path, "assignees", uid)...)
+	case "delete_assignee":
+		if err := errorTrackingRequest(ctx, http.MethodDelete, nil, nil, nil, append(path, "assignees", uid)...); err != nil {
+			return nil, err
+		}
+		return map[string]any{"status": "unassigned", "error_id": args.ErrorID, "user_uid": uid}, nil
+
+	case "create_comment":
+		err = errorTrackingRequest(ctx, http.MethodPost, nil, map[string]string{"body": args.Body}, &raw, append(path, "comments")...)
+	case "update_comment":
+		err = errorTrackingRequest(ctx, http.MethodPatch, nil, map[string]string{"body": args.Body}, &raw, append(path, "comments", args.CommentID)...)
+	case "delete_comment":
+		err = errorTrackingRequest(ctx, http.MethodDelete, nil, nil, &raw, append(path, "comments", args.CommentID)...)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
 var ErrorTrackingErrorsRead = mcpgrafana.MustTool(
 	"error_tracking_errors_read",
 	errorTrackingErrorsReadDescription,
@@ -438,4 +588,23 @@ var ErrorTrackingErrorsRead = mcpgrafana.MustTool(
 	mcpgrafana.WithDestructiveHintAnnotation(false),
 	mcpgrafana.WithOpenWorldHintAnnotation(false),
 	mcpgrafana.RequiresPermissions(errorTrackingRead...),
+)
+
+var ErrorTrackingErrorsWrite = mcpgrafana.MustTool(
+	"error_tracking_errors_write",
+	errorTrackingErrorsWriteDescription,
+	errorTrackingErrorsWrite,
+	mcpgrafana.WithTitleAnnotation("Write Error Tracking errors"),
+	mcpgrafana.WithReadOnlyHintAnnotation(false),
+	mcpgrafana.WithDestructiveHintAnnotation(true),
+	mcpgrafana.WithOpenWorldHintAnnotation(false),
+	mcpgrafana.RequiresPermissions(
+		"plugins.app:access",
+		"error-tracking.ext.grafana.app/projects:get",
+		"error-tracking.ext.grafana.app/projects:list",
+		"error-tracking.ext.grafana.app/projects:create",
+		"error-tracking.ext.grafana.app/projects:patch",
+		"error-tracking.ext.grafana.app/projects:update",
+		"error-tracking.ext.grafana.app/projects:delete",
+	),
 )

@@ -29,6 +29,14 @@ Operations:
 
 Lists return at most 100 rows; truncated is true when more exist.`
 
+const errorTrackingProjectsWriteDescription = `Create and update Grafana Error Tracking projects.
+
+Operations:
+- 'create': create a project. Requires name.
+- 'update': change a project's name, description or source_repo_url. Requires project (ID or name) and at least one of them; an empty string clears description or source_repo_url.
+
+Returns the project with its DSN.`
+
 type ErrorTrackingProjectsReadParams struct {
 	Operation string `json:"operation" jsonschema:"required,enum=list,enum=get,enum=timeline,enum=list_releases,enum=get_release_status,enum=list_environments,enum=list_transactions,enum=list_fields,enum=list_field_values,description=The operation to perform"`
 	Project   string `json:"project,omitempty" jsonschema:"description=Project ID or name (every operation but 'list')"`
@@ -39,6 +47,14 @@ type ErrorTrackingProjectsReadParams struct {
 	Limit     int    `json:"limit,omitempty" jsonschema:"description=Errors per section for 'get_release_status' (default 10\\, max 50)"`
 	Key       string `json:"key,omitempty" jsonschema:"description=Custom field key (required for 'list_field_values')"`
 	Prefix    string `json:"prefix,omitempty" jsonschema:"description=Keep only values starting with this for 'list_field_values'"`
+}
+
+type ErrorTrackingProjectsWriteParams struct {
+	Operation     string  `json:"operation" jsonschema:"required,enum=create,enum=update,description=The operation to perform"`
+	Project       string  `json:"project,omitempty" jsonschema:"description=Project ID or name (required for 'update')"`
+	Name          *string `json:"name,omitempty" jsonschema:"description=Project name (required for 'create')"`
+	Description   *string `json:"description,omitempty" jsonschema:"description=Project description"`
+	SourceRepoURL *string `json:"source_repo_url,omitempty" jsonschema:"description=HTTP(S) URL of the project's source repository"`
 }
 
 type errorTrackingProjectsProject struct {
@@ -202,6 +218,38 @@ func errorTrackingProjectsLookup(ctx context.Context, query url.Values, key stri
 	return result, nil
 }
 
+func errorTrackingProjectsWrite(ctx context.Context, args ErrorTrackingProjectsWriteParams) (any, error) {
+	body := struct {
+		Name          *string `json:"name,omitempty"`
+		Description   *string `json:"description,omitempty"`
+		SourceRepoURL *string `json:"sourceRepoUrl,omitempty"`
+	}{args.Name, args.Description, args.SourceRepoURL}
+	var out errorTrackingProjectsProject
+	switch args.Operation {
+	case "create":
+		if args.Name == nil || *args.Name == "" {
+			return nil, errors.New("name is required for 'create'")
+		}
+		if err := errorTrackingRequest(ctx, http.MethodPost, nil, body, &out, "projects"); err != nil {
+			return nil, err
+		}
+		return out, nil
+	case "update":
+		if args.Name == nil && args.Description == nil && args.SourceRepoURL == nil {
+			return nil, errors.New("update needs name, description or source_repo_url")
+		}
+		id, err := errorTrackingProjectID(ctx, args.Project)
+		if err != nil {
+			return nil, err
+		}
+		if err := errorTrackingRequest(ctx, http.MethodPatch, nil, body, &out, "projects", id); err != nil {
+			return nil, err
+		}
+		return out, nil
+	}
+	return nil, fmt.Errorf("unknown operation %q", args.Operation)
+}
+
 var ErrorTrackingProjectsRead = mcpgrafana.MustTool(
 	"error_tracking_projects_read",
 	errorTrackingProjectsReadDescription,
@@ -212,4 +260,20 @@ var ErrorTrackingProjectsRead = mcpgrafana.MustTool(
 	mcpgrafana.WithDestructiveHintAnnotation(false),
 	mcpgrafana.WithOpenWorldHintAnnotation(false),
 	mcpgrafana.RequiresPermissions(errorTrackingRead...),
+)
+
+var ErrorTrackingProjectsWrite = mcpgrafana.MustTool(
+	"error_tracking_projects_write",
+	errorTrackingProjectsWriteDescription,
+	errorTrackingProjectsWrite,
+	mcpgrafana.WithTitleAnnotation("Write Error Tracking projects"),
+	mcpgrafana.WithReadOnlyHintAnnotation(false),
+	mcpgrafana.WithDestructiveHintAnnotation(true),
+	mcpgrafana.WithOpenWorldHintAnnotation(false),
+	mcpgrafana.RequiresPermissions(
+		"plugins.app:access",
+		"error-tracking.ext.grafana.app/projects:list",
+		"error-tracking.ext.grafana.app/projects:create",
+		"error-tracking.ext.grafana.app/projects:patch",
+	),
 )
