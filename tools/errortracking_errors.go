@@ -69,6 +69,9 @@ type ErrorTrackingErrorsReadParams struct {
 }
 
 func (p ErrorTrackingErrorsReadParams) validate() error {
+	if p.Limit < 0 || p.Page < 0 || p.ErrorID < 0 {
+		return errors.New("limit, page and error_id cannot be negative")
+	}
 	switch p.Operation {
 	case "list", "summary":
 		status := cmp.Or(p.Status, "unresolved")

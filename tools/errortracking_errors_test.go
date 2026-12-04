@@ -103,6 +103,13 @@ func TestErrorTrackingErrors(t *testing.T) {
 			wantErr: "error tracking: GET projects/7/errors/9/assignees: HTTP 403: current organization membership and sufficient role are required",
 		},
 		{
+			name: "Negative limit is rejected before any request",
+			call: func(ctx context.Context) (any, error) {
+				return errorTrackingErrorsRead(ctx, ErrorTrackingErrorsReadParams{Operation: "list_users", Project: "7", Limit: -1})
+			},
+			wantErr: "limit, page and error_id cannot be negative",
+		},
+		{
 			name: "OK list without a project reads the inbox",
 			call: func(ctx context.Context) (any, error) {
 				return errorTrackingErrorsRead(ctx, ErrorTrackingErrorsReadParams{Operation: "list", Start: "2026-12-01T00:00:00Z", End: "2026-12-02T00:00:00Z"})
