@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -159,20 +160,47 @@ func TestVizRendererToolFollowsQueryDatasource(t *testing.T) {
 	}
 }
 
-// Match the surrounding quotes as a pair: an apostrophe inside a double-quoted
-// or backtick-quoted URI is part of its path. Also scan unquoted page text.
+// Consume escape sequences together so an escaped delimiter stays inside the URI.
+const escapedChar = `\\(?:\r\n|(?s:.))`
+
 var pageResourceURI = regexp.MustCompile(
-	`'ui://[^'\s<>\\]+'|` +
-		`"ui://[^"\s<>\\]+"|` +
-		"`ui://[^`\\s<>\\\\]+`|" +
+	`'ui://(?:[^'\s<>\\]|` + escapedChar + `)+'|` +
+		`"ui://(?:[^"\s<>\\]|` + escapedChar + `)+"|` +
+		"`ui://(?:[^`\\s<>\\\\]|" + escapedChar + ")+`|" +
 		"ui://[^\"`\\s<>\\\\]+")
+
+// Keep consecutive UTF-16 escapes together so JSON decoding combines surrogate pairs.
+var jsStringEscape = regexp.MustCompile(`(?:\\u[[:xdigit:]]{4})+|\\(?:u\{[[:xdigit:]]+\}|x[[:xdigit:]]{2})|` + escapedChar)
+
+func decodeJSEscape(escape string) string {
+	switch escape {
+	case `\0`:
+		return "\x00"
+	case `\v`:
+		return "\v"
+	case "\\\n", "\\\r", "\\\r\n", "\\\u2028", "\\\u2029":
+		return "" // JS line continuation
+	}
+	if strings.HasPrefix(escape, `\u{`) {
+		code, _ := strconv.ParseUint(escape[3:len(escape)-1], 16, 32)
+		return string(rune(code))
+	}
+	if strings.HasPrefix(escape, `\x`) && len(escape) == 4 {
+		escape = `\u00` + escape[2:]
+	}
+	var decoded string
+	if json.Unmarshal([]byte(`"`+escape+`"`), &decoded) == nil {
+		return decoded
+	}
+	return escape[1:] // JS identity escape, e.g. \' or \`
+}
 
 func pageResourceURIs(body string) []string {
 	uris := pageResourceURI.FindAllString(body, -1)
 	for i, uri := range uris {
 		switch uri[0] {
 		case '\'', '"', '`':
-			uris[i] = uri[1 : len(uri)-1]
+			uris[i] = jsStringEscape.ReplaceAllStringFunc(uri[1:len(uri)-1], decodeJSEscape)
 		}
 	}
 	return uris
@@ -259,12 +287,18 @@ func TestCheckPageResourceDeclarations(t *testing.T) {
 	t.Run("apostrophe in path", func(t *testing.T) {
 		const prefix = "ui://example/chart.js"
 		const full = prefix + "'preview.js"
-		for _, quote := range []string{"`", `"`} {
-			uris := pageResourceURIs(quote + full + quote)
+		for _, literal := range []string{"`" + full + "`", `"` + full + `"`, `'` + prefix + `\'preview.js'`} {
+			uris := pageResourceURIs(literal)
 			err := checkPageResourceDeclarations(page, uris, map[string]bool{prefix: true}, nil)
 			require.ErrorContains(t, err, page)
 			require.ErrorContains(t, err, full)
 			require.NoError(t, checkPageResourceDeclarations(page, uris, map[string]bool{full: true}, nil))
 		}
+	})
+	t.Run("static string escapes", func(t *testing.T) {
+		const literal = `'ui://example/\x27\u0027\u{27}/\uD83D\uDE00/\\\'end'`
+		require.Equal(t, []string{"ui://example/'''/😀/\\'end"}, pageResourceURIs(literal))
+		require.Equal(t, []string{"ui://example/next"}, pageResourceURIs("`ui://example/\\\r\nnext`"))
+		require.Equal(t, []string{"ui://example/\x00\v"}, pageResourceURIs(`"ui://example/\0\v"`))
 	})
 }
