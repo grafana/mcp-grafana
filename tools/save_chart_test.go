@@ -630,3 +630,14 @@ func TestSaveChartListing(t *testing.T) {
 	save, _ = listed(Policy{Categories: all, Deny: []string{SaveChart.Tool.Name}})
 	assert.False(t, save)
 }
+
+// A notebook save reads, writes or creates a notebook, so on-behalf-of tokens need those actions too.
+func TestSaveChart_DeclaresNotebookPermissions(t *testing.T) {
+	perms, ok := mcpgrafana.ToolRequiredPermissions(SaveChart.Tool)
+	require.True(t, ok)
+	assert.Subset(t, perms, []string{
+		"notebooks:read", "notebooks:write", "notebooks:create",
+		"dashboard.grafana.app/notebooks:get", "dashboard.grafana.app/notebooks:update",
+		"dashboard.grafana.app/notebooks:create",
+	})
+}

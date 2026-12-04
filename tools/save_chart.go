@@ -537,5 +537,8 @@ var SaveChart = mcpgrafana.MustTool(
 	mcpgrafana.RequiresPermissions(
 		"dashboards:read", "dashboards:write", "dashboards:create", "datasources:read",
 		"dashboard.grafana.app/dashboards:get", "dashboard.grafana.app/dashboards:update",
+		"notebooks:read", "notebooks:write", "notebooks:create",
+		"dashboard.grafana.app/notebooks:get", "dashboard.grafana.app/notebooks:update",
+		"dashboard.grafana.app/notebooks:create",
 	),
 )
