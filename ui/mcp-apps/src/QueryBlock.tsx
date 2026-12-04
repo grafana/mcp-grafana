@@ -11,6 +11,8 @@ export type QueryBlockQuery = { refId: string; text: string };
 export type QueryBlockProps = {
   /** The data source of the queries, shown in a chip. */
   datasource: string;
+  /** The tooltip of the chip, for example the UID when the chip shows the name. Defaults to datasource. */
+  datasourceTitle?: string;
   queries: QueryBlockQuery[];
   /** A line under the expanded queries, for example the time range and the count of series. */
   meta?: string;
@@ -34,7 +36,7 @@ const COPY = {
  * when there are several, then the meta line. Copy puts the text of all queries on the clipboard; Ask in chat, when
  * given, asks the model about them.
  */
-export function QueryBlock({ datasource, queries, meta, onAsk, askBusy }: QueryBlockProps) {
+export function QueryBlock({ datasource, datasourceTitle, queries, meta, onAsk, askBusy }: QueryBlockProps) {
   const styles = getQueryBlockStyles();
   const [expanded, setExpanded] = useState(false);
   const [copy, setCopy] = useState<keyof typeof COPY>('idle');
@@ -65,7 +67,7 @@ export function QueryBlock({ datasource, queries, meta, onAsk, askBusy }: QueryB
         >
           <Chevron size={14} aria-hidden="true" />
         </Button>
-        <span className={styles.chip} title={datasource}>
+        <span className={styles.chip} title={datasourceTitle ?? datasource}>
           <Database size={12} aria-hidden="true" />
           <span className={styles.chipText}>{datasource}</span>
         </span>

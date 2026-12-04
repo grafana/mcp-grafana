@@ -16,6 +16,7 @@ import (
 
 	"github.com/grafana/grafana-plugin-sdk-go/backend/gtime"
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
+	"github.com/grafana/mcp-grafana/v2/internal/datasource"
 	"github.com/invopop/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -122,6 +123,9 @@ type QueryDatasourceResult struct {
 	Alternatives []dsAlternative `json:"alternatives"`
 	Data         dsData          `json:"data"`
 	GrafanaURL   string          `json:"grafanaUrl,omitempty"`
+	// DatasourceName is the display name of the data source, for the App to show in place of its UID.
+	DatasourceName string `json:"datasourceName,omitempty"`
+	Save           dsSave `json:"save"`
 
 	// notes are for render_grafana_app, not for the App (tool.28, tool.29).
 	notes []string
@@ -146,6 +150,17 @@ func failedQueryNotes(results map[string]vizResult) []string {
 	}
 	return notes
 }
+
+// dsSave tells the App if the user can save the chart (tool.51), and to which targets. Available is true when any
+// target is, so an App that reads only it still shows Save.
+type dsSave struct {
+	Available bool `json:"available"`
+	Dashboard bool `json:"dashboard"`
+	Notebook  bool `json:"notebook"`
+}
+
+// saveListing says which save_chart targets the server lists.
+type saveListing struct{ dashboard, notebook bool }
 
 type dsPanel struct {
 	Type        string         `json:"type"`
@@ -190,7 +205,8 @@ type dsRange struct {
 // dsNow is the clock of the Source. The conformance tests set it.
 var dsNow = time.Now
 
-func queryDatasource(ctx context.Context, args QueryDatasourceParams) (*mcp.CallToolResult, error) {
+// queryDatasourceWith runs the query. listed has the save_chart targets the server lists (tool.51).
+func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed saveListing) (*mcp.CallToolResult, error) {
 	if args.DatasourceUID == "" {
 		return nil, fmt.Errorf("datasourceUid is required")
 	}
@@ -208,10 +224,32 @@ func queryDatasource(ctx context.Context, args QueryDatasourceParams) (*mcp.Call
 	if err != nil {
 		return nil, err
 	}
+	// The check of save.available runs next to the query (tool.51).
+	canSave := make(chan dsSave, 1)
+	go func() {
+		var save dsSave
+		if listed.dashboard || listed.notebook {
+			dash, nb := saveAccess(ctx)
+			save.Dashboard, save.Notebook = listed.dashboard && dash, listed.notebook && nb
+			save.Available = save.Dashboard || save.Notebook
+		}
+		canSave <- save
+	}()
 	client, baseURL, err := newDSQueryHTTPClient(ctx)
 	if err != nil {
 		return nil, err
 	}
+	// Best effort, and alongside the query so the chart does not wait for it: without the name the App shows the UID.
+	name := make(chan string, 1)
+	go func() {
+		defer close(name)
+		if mcpgrafana.GrafanaClientFromContext(ctx) == nil {
+			return
+		}
+		if ds, err := datasource.ByUID(ctx, args.DatasourceUID); err == nil {
+			name <- ds.Name
+		}
+	}()
 	// The raw body, so that data.results is the results object of the response with no change (tool.15). The
 	// results are in the structured content as they came, and Grafana writes compact JSON, so a body past the budget
 	// gives a result past it: stop reading there (tool.24).
@@ -253,12 +291,14 @@ func queryDatasource(ctx context.Context, args QueryDatasourceParams) (*mcp.Call
 			CapturedAt: capturedAt,
 			Results:    rawResults,
 		},
+		Save:  <-canSave,
 		notes: failedQueryNotes(results),
 	}
 	// The App links to Grafana when the Source knows a URL a browser can open (tool.27).
 	if url, err := grafanaBaseURLFromContext(ctx); err == nil {
 		result.GrafanaURL = url
 	}
+	result.DatasourceName = <-name
 	// Past the budget the Source gives the too-large tool error, and no structured content (tool.24). The size is that
 	// of the result with the results as they came, so they are not encoded again here; json.Marshal compacts them
 	// later, so the result is never larger.
@@ -422,18 +462,25 @@ func prepareDSQueries(uid string, queries []map[string]any, from, to time.Time) 
 }
 
 // QueryDatasource is not a registered tool: render_grafana_app runs it.
-var QueryDatasource = withChartDescription(mcpgrafana.MustTool(
-	"query_datasource",
-	"Query any Grafana data source with /api/ds/query queries and return the frames for the Grafana App.",
-	queryDatasource,
-	mcpgrafana.WithTitleAnnotation("Query a data source"),
-	mcpgrafana.WithIdempotentHintAnnotation(true),
-	// The queries pass to the data source unfiltered, so they can mutate data (tool.2).
-	mcpgrafana.WithReadOnlyHintAnnotation(false),
-	mcpgrafana.WithDestructiveHintAnnotation(true),
-	mcpgrafana.WithOpenWorldHintAnnotation(false),
-	mcpgrafana.RequiresPermissions(datasourceQuery...),
-))
+var QueryDatasource = newQueryDatasource(saveListing{})
+
+// newQueryDatasource makes query_datasource. Its results say if the user can save to the listed targets (tool.51).
+func newQueryDatasource(listed saveListing) mcpgrafana.Tool {
+	return withChartDescription(mcpgrafana.MustTool(
+		"query_datasource",
+		"Query any Grafana data source with /api/ds/query queries and return the frames for the Grafana App.",
+		func(ctx context.Context, args QueryDatasourceParams) (*mcp.CallToolResult, error) {
+			return queryDatasourceWith(ctx, args, listed)
+		},
+		mcpgrafana.WithTitleAnnotation("Query a data source"),
+		mcpgrafana.WithIdempotentHintAnnotation(true),
+		// The queries pass to the data source unfiltered, so they can mutate data (tool.2).
+		mcpgrafana.WithReadOnlyHintAnnotation(false),
+		mcpgrafana.WithDestructiveHintAnnotation(true),
+		mcpgrafana.WithOpenWorldHintAnnotation(false),
+		mcpgrafana.RequiresPermissions(datasourceQuery...),
+	))
+}
 
 // withChartDescription gives the type argument the data shape of each chart. The registry makes the text, so a struct
 // tag cannot hold it.

@@ -98,6 +98,15 @@ level=INFO msg="Tool call" tool=query_prometheus grafana_user=jane user_id=42 or
 - `datasource_uid` is added when the tool takes a `datasourceUid` argument. No other argument is logged, and neither are credentials or error messages.
 - `session` is added when the transport has a session ID.
 
+## List only the tools a caller can use
+
+`--filter-tools-by-permissions` (or `GRAFANA_FILTER_TOOLS_BY_PERMISSIONS`) leaves a tool out of `tools/list` when it declares required Grafana actions and the caller holds none of them in the connection's org. The actions come from Grafana's `/api/access-control/user/permissions` for the caller's credential, and each tool's declared actions are listed in the README's tool table.
+
+- One held action keeps a tool, because a tool declares every action its calls may need, including alternatives a route accepts. A write tool that also declares a read action, such as `update_dashboard` or `create_folder`, therefore stays visible to a Viewer. Use `--disable-write` to remove every write tool.
+- The caller's actions are cached for 1 minute on the cached Grafana client, which is keyed by credential and forwarded headers. Over SSE, which does not pass per-request credentials, they are the server's configured credentials. Failed lookups are not cached.
+- When the lookup fails, for example on a Grafana without the endpoint, the full list is returned. With `--dynamic-multi-org` nothing is filtered, because a call may target another org.
+- Tool calls are not affected: Grafana still refuses what the caller may not do.
+
 ## Select a Grafana URL per request
 
 {{< admonition type="warning" >}}
@@ -210,7 +219,7 @@ The guardrail's decisions are also exported as OTel counters (`mcp_loki_guardrai
 
 The points check budgets the requested resolution, not the number of series, samples, or subquery evaluations. The range check ignores `offset` and `@`. Grafana macros such as `$__rate_interval` and `$__range` are filled in before the expression is measured. An expression the guardrail still cannot parse, such as one with a dashboard variable like `$window`, is checked against its time range and step only. Decisions are exported as `mcp_prometheus_guardrail_admitted_total`, `_would_block_total`, `_blocked_total`, and `_fail_open_total`. See [Observability](../../developer/observability-metrics-and-tracing/#prometheus-guardrail-metrics).
 
-- `--dashboard-schema`: Set to `v2` to make `update_dashboard` reject a classic v1 (`panels[]`) body that would create a new dashboard when Grafana serves dashboard schema v2. The error carries a minimal v2 body to retry with. Existing v1 dashboards stay editable as v1, and a Grafana that does not serve v2 is unaffected. Off (empty) by default. Falls back to `GRAFANA_DASHBOARD_SCHEMA`.
+- `--dashboard-schema`: Set to `v2` to make `update_dashboard` reject a classic v1 (`panels[]`) body that would create a new dashboard when Grafana serves dashboard schema v2. The error carries a minimal v2 body to retry with. `save_chart` creates its new dashboards as v2. Existing v1 dashboards stay editable as v1, and a Grafana that does not serve v2 is unaffected. Off (empty) by default. Falls back to `GRAFANA_DASHBOARD_SCHEMA`.
 - `--dynamic-multi-org`: Allow tool calls to select a Grafana organization per call via an optional `orgId` argument. Off by default. See [Multi-organization support](../multi-organization-and-headers/).
 
 #### Prometheus selector policy

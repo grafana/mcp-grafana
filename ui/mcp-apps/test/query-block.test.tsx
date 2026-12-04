@@ -42,6 +42,11 @@ describe('QueryBlock', () => {
     expect(screen.getByText('B')).toBeTruthy();
   });
 
+  it('shows the data source in the chip, with its own tooltip when given', () => {
+    render(<QueryBlock datasource="Prometheus" datasourceTitle="prom-uid" queries={queries} />);
+    expect(screen.getByTitle('prom-uid').textContent).toBe('Prometheus');
+  });
+
   it('shows the meta line under the expanded queries only', () => {
     render(<QueryBlock datasource="prometheus" queries={queries} meta="Last 1 hour · 2 series" />);
     expect(screen.queryByText('Last 1 hour · 2 series')).toBeNull();

@@ -7,7 +7,7 @@ export const getDesignTokens = () => ({
     colors: {
       brandOrange: { 400: '#ff9830', 700: '#ad5100' },
       neutral: { 50: '#fafafa', 100: '#f4f5f5', 500: '#86898c', 700: '#404448' },
-      smoke: { 800: '#24272b', 900: '#1b1d20' },
+      smoke: { 800: '#24272b', 900: '#111419' },
       gray: { 200: '#d9dce0', 400: '#92979e' },
       green: { 300: '#79d9a0', 400: '#56c785', 500: '#299c56', 600: '#208549', 700: '#176a3a' },
       orange: { 300: '#ffc47b', 400: '#ffa64d', 500: '#ed861d', 700: '#a95a0a' },
@@ -28,7 +28,7 @@ export const getDesignTokens = () => ({
     surface: { background: 'var(--mcp-background)', foreground: 'var(--mcp-foreground)', cardForeground: 'var(--mcp-foreground)', inset: 'var(--mcp-inset)', insetForeground: 'var(--mcp-foreground)' },
     line: { border: 'var(--mcp-border)', input: 'var(--mcp-input-border)', ring: 'var(--mcp-ring)' },
     interactive: { muted: 'var(--mcp-muted)', mutedForeground: 'var(--mcp-muted-foreground)', mutedForegroundSubtle: 'var(--mcp-muted-foreground)', accent: 'var(--mcp-accent)', primary: 'var(--mcp-primary)' },
-    status: { success: 'var(--mcp-success)', successSubtleForeground: 'var(--mcp-success-text)', destructive: 'var(--mcp-error)', destructiveSubtleForeground: 'var(--mcp-error-text)', info: 'var(--mcp-info)', infoSubtleForeground: 'var(--mcp-info-text)' },
+    status: { success: 'var(--mcp-success)', successSubtleForeground: 'var(--mcp-success-text)', destructive: 'var(--mcp-error)', destructiveSubtleForeground: 'var(--mcp-error-text)', info: 'var(--mcp-info)', infoSubtleForeground: 'var(--mcp-info-text)', warning: 'var(--mcp-warning)', warningSubtleForeground: 'var(--mcp-warning-text)' },
   } },
 });
 

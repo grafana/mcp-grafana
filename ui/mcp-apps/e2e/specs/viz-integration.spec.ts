@@ -68,7 +68,7 @@ test('time picker sends range through bridge and updates model context (refresh.
   const app = appFrame(page);
   await rendered(app);
   await app.getByTestId('data-testid TimePicker Open Button').click();
-  await app.getByText('Last 6 hours', { exact: true }).click();
+  await app.getByText('6 hours', { exact: true }).click();
   await expect.poll(() => events(page, 'tool-call')).toEqual([
     expect.objectContaining({ name: 'render_grafana_app', arguments: {
       toolName: 'query_datasource', arguments: { ...args, from: 'now-6h', to: 'now' },
@@ -129,6 +129,28 @@ test('chart picker is at the start of the Renderer toolbar, on the row of Refres
   await info.attach('toolbar-narrow', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
 });
 
+test('the toolbar and the chart sit on the card, in the dark theme too', async ({ page }, info) => {
+  await page.goto('/');
+  const app = appFrame(page);
+  await rendered(app);
+  await page.getByRole('button', { name: 'Toggle theme' }).click();
+  await expect(app.locator('article[data-color-mode]')).toHaveAttribute('data-color-mode', 'dark');
+  // The first background that an element has or shows through from an ancestor.
+  const shownBackground = (el: Element) => {
+    for (let at: Element | null = el; at; at = at.parentElement) {
+      const color = getComputedStyle(at).backgroundColor;
+      if (color !== 'rgba(0, 0, 0, 0)' && color !== 'transparent') return color;
+    }
+    return '';
+  };
+  const card = await app.getByTestId('viz-renderer').evaluate(shownBackground);
+  // Behind the Refresh button, not the button itself.
+  const refresh = app.getByRole('button', { name: 'Refresh', exact: true });
+  expect(await refresh.locator('xpath=..').evaluate(shownBackground)).toBe(card);
+  expect(await app.locator('canvas').first().evaluate(shownBackground)).toBe(card);
+  await info.attach('toolbar-dark', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+});
+
 test('chart picker menu, on the body, takes the color mode of the shell, not of the root', async ({ page }, info) => {
   await page.goto('/');
   const app = appFrame(page);
@@ -151,6 +173,28 @@ test('chart picker menu, on the body, takes the color mode of the shell, not of 
   expect(dark).not.toEqual(await app.locator('html').evaluate(look));
   expect(await list.evaluate(look)).toEqual(dark);
   await info.attach('menu-dark', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+});
+
+test('save form, on the body, takes the color mode of the shell, not of the root', async ({ page }, info) => {
+  await page.goto('/?save=available');
+  const app = appFrame(page);
+  await rendered(app);
+  await page.getByRole('button', { name: 'Toggle theme' }).click();
+  const shell = app.locator('article[data-color-mode]');
+  await expect(shell).toHaveAttribute('data-color-mode', 'dark');
+  await app.locator('html').evaluate((el) => el.removeAttribute('data-color-mode'));
+
+  await app.getByRole('button', { name: 'Save', exact: true }).click();
+  const form = app.getByRole('dialog', { name: 'Save to a dashboard' });
+  await expect(form).toBeVisible();
+  const look = (el: Element) => {
+    const s = getComputedStyle(el);
+    return [s.getPropertyValue('--mcp-background'), s.getPropertyValue('--mcp-foreground')];
+  };
+  const dark = await shell.evaluate(look);
+  expect(dark).not.toEqual(await app.locator('html').evaluate(look));
+  expect(await form.evaluate(look)).toEqual(dark);
+  await info.attach('save-form-dark', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
 });
 
 test('chart picker works from the keyboard, in the tab order of the toolbar', async ({ page }) => {
@@ -210,6 +254,9 @@ test('real Go tool result renders and refreshes through MCP', async ({ page }) =
   const app = appFrame(page);
   await rendered(app);
   await expect(app.getByText('Go integration chart')).toBeVisible();
+  // The chip shows the name that the fake Grafana gives, and keeps the UID in its tooltip.
+  const chip = app.getByRole('region', { name: 'Query' }).getByTitle(datasourceUid, { exact: true });
+  await expect(chip).toHaveText(`E2E ${datasourceUid}`);
   const expectedRequest = {
     from: String(result.data.range.from), to: String(result.data.range.to),
     queries: args.queries.map(query => ({ ...query, datasource: { uid: datasourceUid }, maxDataPoints: 1000, intervalMs: 1000 })),
@@ -218,7 +265,7 @@ test('real Go tool result renders and refreshes through MCP', async ({ page }) =
   const [initial] = await events(page, 'go-result');
   expect(initial.isError).not.toBe(true);
   expect(initial.structuredContent).toMatchObject({
-    chart: 'timeseries', panel: { ...result.panel, title: 'Go integration chart' },
+    chart: 'timeseries', panel: { ...result.panel, title: 'Go integration chart' }, datasourceName: `E2E ${datasourceUid}`,
     data: { range: result.data.range, results: result.data.results },
   });
   await app.getByRole('button', { name: 'Refresh', exact: true }).click();
@@ -246,7 +293,8 @@ test('interactive chart controls render icons without network requests (delivery
   await page.getByRole('button', { name: 'Resize', exact: true }).click();
   await expect(page.locator('#app')).toHaveCSS('width', '520px');
   await app.getByTestId('data-testid TimePicker Open Button').click();
-  await expect(app.locator('#TimePickerContent')).toBeVisible();
+  await expect(app.locator('#TimeRangeSelector')).toBeVisible();
+  await app.getByRole('tab', { name: 'Absolute' }).click();
   await expect(app.getByRole('button', { name: 'Open calendar' }).first().locator('svg path')).not.toHaveCount(0);
   await page.keyboard.press('Escape');
   const canvas = app.locator('canvas').first();
@@ -267,6 +315,219 @@ test('interactive chart controls render icons without network requests (delivery
   )).toEqual([]);
   expect(requests).toEqual([]);
   expect(await app.locator('body').evaluate(() => (window as unknown as { cspViolations: string[] }).cspViolations)).toEqual([]);
+});
+
+test('Save in the Renderer toolbar saves the chart to a dashboard and links to it (save.47 to save.50)', async ({ page }, info) => {
+  await page.goto('/?save=available');
+  const app = appFrame(page);
+  await rendered(app);
+  const save = app.getByRole('button', { name: 'Save', exact: true });
+  const picker = app.getByRole('button', { name: 'Chart: Time series' });
+  const [s, p] = [(await save.boundingBox())!, (await picker.boundingBox())!];
+  expect(Math.abs((s.y + s.height / 2) - (p.y + p.height / 2))).toBeLessThan(2);
+  expect(p.x + p.width).toBeLessThanOrEqual(s.x);
+
+  // The narrow width of the chat panel: the form stays in the frame.
+  await page.getByRole('button', { name: 'Resize', exact: true }).click();
+  await save.click();
+  const form = app.getByRole('dialog', { name: 'Save to a dashboard' });
+  await expect(form).toBeVisible();
+  await expect(form.getByRole('textbox', { name: 'Title' })).toBeFocused();
+  const [f, frame] = [(await form.boundingBox())!, (await page.locator('#app').boundingBox())!];
+  expect(f.x).toBeGreaterThanOrEqual(frame.x);
+  expect(f.x + f.width).toBeLessThanOrEqual(frame.x + frame.width);
+  await page.keyboard.press('Escape');
+  await expect(form).toHaveCount(0);
+  await expect(save).toBeFocused();
+
+  await save.click();
+  await form.getByRole('radio', { name: 'Existing dashboard' }).check();
+  await form.getByRole('option', { name: /HTTP overview/ }).click();
+  await info.attach('save-form', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+
+  const saves = async () => (await events(page, 'tool-call'))
+    .filter((call) => call.name === 'save_chart').map(({ name, arguments: a }) => ({ name, arguments: a }));
+  await expect.poll(saves).toEqual([
+    { name: 'save_chart', arguments: { dashboardUid: 'save-target', chart: { ...args, type: 'timeseries' } } },
+  ]);
+  await expect(form).toHaveCount(0);
+  await expect(app.getByText(/Saved to HTTP overview\./)).toBeVisible();
+  await expect(app.getByText(/Options not saved: options\.animation\.enabled/)).toBeVisible();
+  await info.attach('saved', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+  await app.getByRole('button', { name: 'Open dashboard' }).click();
+  await expect.poll(() => events(page, 'open-link')).toEqual([
+    { url: 'http://localhost:3000/d/save-target?from=now-15m&to=now' },
+  ]);
+});
+
+test('Enter in a search of the save form does not save', async ({ page }) => {
+  await page.goto('/?save=available');
+  const app = appFrame(page);
+  await rendered(app);
+  await app.getByRole('button', { name: 'Save', exact: true }).click();
+  const form = app.getByRole('dialog', { name: 'Save to a dashboard' });
+  await form.getByRole('textbox', { name: 'Title' }).fill('Mine');
+  await form.getByRole('searchbox', { name: 'Search folders' }).press('Enter');
+  await form.getByRole('radio', { name: 'Existing dashboard' }).check();
+  await form.getByRole('option', { name: /HTTP overview/ }).click();
+  const search = form.getByRole('searchbox', { name: 'Search dashboards' });
+  await search.fill('http');
+  await search.press('Enter');
+  // The search answers, and the form stays open with no save.
+  await expect(form.getByRole('option', { name: /HTTP overview/ })).toBeVisible();
+  await expect(form).toBeVisible();
+  expect((await events(page, 'tool-call')).filter((call) => call.name === 'save_chart')).toEqual([]);
+});
+
+test('no Save control for a result with no save (save.58)', async ({ page }) => {
+  await page.goto('/');
+  const app = appFrame(page);
+  await rendered(app);
+  await expect(app.getByRole('button', { name: 'Chart: Time series' })).toBeVisible();
+  await expect(app.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0);
+});
+
+test('a save that gets invalid-options saves again with no options and says so (save.51)', async ({ page }) => {
+  await page.goto('/?save=available&save-answer=invalid-options');
+  const app = appFrame(page);
+  await rendered(app);
+  await app.getByRole('button', { name: 'Save', exact: true }).click();
+  const form = app.getByRole('dialog', { name: 'Save to a dashboard' });
+  await form.getByRole('textbox', { name: 'Title' }).fill('HTTP requests');
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+
+  const saves = async () => (await events(page, 'tool-call'))
+    .filter((call) => call.name === 'save_chart').map(({ arguments: a }) => a);
+  await expect.poll(saves).toEqual([
+    { title: 'HTTP requests', chart: { ...args, type: 'timeseries' } },
+    { title: 'HTTP requests', chart: { ...args, type: 'timeseries' } },
+  ]);
+  await expect(form).toHaveCount(0);
+  await expect(app.getByText(/Saved to HTTP requests\./)).toBeVisible();
+  await expect(app.getByText('The options of this chart are not valid now. The panel has the default options.')).toBeVisible();
+});
+
+test('the banner of a refused save closes with Close (save.53)', async ({ page }) => {
+  await page.goto('/?save=available&save-answer=refuse');
+  const app = appFrame(page);
+  await rendered(app);
+  await app.getByRole('button', { name: 'Save', exact: true }).click();
+  const form = app.getByRole('dialog', { name: 'Save to a dashboard' });
+  await form.getByRole('textbox', { name: 'Title' }).fill('HTTP requests');
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(form.getByRole('alert')).toBeVisible();
+  await form.getByRole('button', { name: 'Cancel' }).click();
+  const banner = app.getByText('The App could not save the chart. Ask in the chat to save it.');
+  await expect(banner).toBeVisible();
+  await expect(app.getByRole('button', { name: 'Send to chat' })).toHaveCount(0);
+  // With no action, no empty track keeps a second gap before Close or a row under the message, also when narrow.
+  const close = app.getByRole('button', { name: 'Close' });
+  const alert = close.locator('..');
+  const fits = async () => {
+    const [a, c, m] = await Promise.all([alert, close, banner].map(async (l) => (await l.boundingBox())!));
+    expect(c.x - (m.x + m.width)).toBeLessThanOrEqual(9);
+    expect(a.y + a.height - Math.max(m.y + m.height, c.y + c.height)).toBeLessThanOrEqual(9);
+  };
+  await fits();
+  await page.getByRole('button', { name: 'Resize', exact: true }).click();
+  await fits();
+  await close.click();
+  await expect(banner).toHaveCount(0);
+  expect(await events(page, 'message')).toEqual([]);
+});
+
+test('a refused save goes to the chat only when the user asks (save.53, save.54)', async ({ page }, info) => {
+  await page.goto('/?save=available&save-answer=refuse');
+  const app = appFrame(page);
+  await rendered(app);
+  await app.getByRole('button', { name: 'Save', exact: true }).click();
+  const form = app.getByRole('dialog', { name: 'Save to a dashboard' });
+  await form.getByRole('textbox', { name: 'Title' }).fill('HTTP requests');
+  // The folder search answers while the Host refuses only save_chart.
+  await expect(form.getByRole('option', { name: 'Ops' })).toBeVisible();
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(form.getByRole('alert')).toHaveText('The App could not save the chart. Ask in the chat to save it.');
+  expect(await events(page, 'message')).toEqual([]);
+  await info.attach('refused-save', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+
+  await form.getByRole('button', { name: 'Send to chat' }).click();
+  await expect(form).toHaveCount(0);
+  await expect.poll(() => events(page, 'message')).toHaveLength(1);
+  const [message] = await events(page, 'message');
+  expect(message.role).toBe('user');
+  const text: string = message.content[0].text;
+  expect(JSON.parse(text.split('Arguments: ')[1])).toEqual({ title: 'HTTP requests', chart: { ...args, type: 'timeseries' } });
+});
+
+test('Save opens a menu of targets, and saves the chart to a notebook', async ({ page }, info) => {
+  await page.goto('/?save=available&save-notebook');
+  const app = appFrame(page);
+  await rendered(app);
+  const save = app.getByRole('button', { name: 'Save', exact: true });
+  await save.click();
+  const menu = app.getByRole('menu', { name: 'Save to' });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'To dashboard' })).toBeFocused();
+  await info.attach('save-menu', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+
+  // From the keyboard: down to the notebook, and into its form.
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitem', { name: 'To notebook' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  const form = app.getByRole('dialog', { name: 'Save to a notebook' });
+  await expect(form).toBeVisible();
+  await expect(menu).toHaveCount(0);
+  await expect(form.getByRole('textbox', { name: 'Title' })).toBeFocused();
+  await expect(form.getByRole('listbox', { name: 'Folders' })).toHaveCount(0);
+
+  // Back to the menu, and to the dashboard form.
+  await form.getByRole('button', { name: 'Back to the targets' }).click();
+  await menu.getByRole('menuitem', { name: 'To dashboard' }).click();
+  await expect(app.getByRole('dialog', { name: 'Save to a dashboard' })).toBeVisible();
+  await app.getByRole('button', { name: 'Back to the targets' }).click();
+  await menu.getByRole('menuitem', { name: 'To notebook' }).click();
+
+  await form.getByRole('radio', { name: 'Existing notebook' }).check();
+  await form.getByRole('searchbox', { name: 'Search notebooks' }).fill('error');
+  await expect(form.getByRole('option', { name: 'Latency investigation' })).toHaveCount(0);
+  await form.getByRole('option', { name: 'Error budget' }).click();
+  await info.attach('save-notebook-form', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+
+  const saves = async () => (await events(page, 'tool-call'))
+    .filter((call) => call.name === 'save_chart').map(({ arguments: a }) => a);
+  await expect.poll(saves).toEqual([{ notebookUid: 'nb-2', chart: { ...args, type: 'timeseries' } }]);
+  await expect(form).toHaveCount(0);
+  await expect(app.getByText(/Saved to Error budget\./)).toBeVisible();
+  // The message, Open notebook and Close sit level on one line.
+  const banner = app.getByRole('status').filter({ hasText: 'Saved to Error budget.' });
+  const middle = async (l: typeof banner) => { const b = (await l.boundingBox())!; return b.y + b.height / 2; };
+  const line = await middle(banner);
+  expect(Math.abs(line - await middle(app.getByRole('button', { name: 'Close' })))).toBeLessThan(2);
+  expect(Math.abs(line - await middle(app.getByRole('button', { name: 'Open notebook' })))).toBeLessThan(2);
+  await info.attach('saved-notebook', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+  await app.getByRole('button', { name: 'Open notebook' }).click();
+  await expect.poll(() => events(page, 'open-link')).toEqual([
+    { url: 'http://localhost:3000/notebooks/nb-2?from=now-15m&to=now' },
+  ]);
+});
+
+test('a notebook save with an unreadable result tells the user to check the notebook', async ({ page }, info) => {
+  await page.goto('/?save=available&save-notebook&save-answer=unreadable');
+  const app = appFrame(page);
+  await rendered(app);
+  await app.getByRole('button', { name: 'Save', exact: true }).click();
+  await app.getByRole('menu').getByRole('menuitem', { name: 'To notebook' }).click();
+  const form = app.getByRole('dialog', { name: 'Save to a notebook' });
+  await form.getByRole('radio', { name: 'Existing notebook' }).check();
+  await form.getByRole('searchbox', { name: 'Search notebooks' }).fill('error');
+  await form.getByRole('option', { name: 'Error budget' }).click();
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  const alert = form.getByRole('alert');
+  await expect(alert).toContainText('Check the notebook before you save again.');
+  await expect(alert).not.toContainText('dashboard');
+  await info.attach('save-notebook-unreadable', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
 });
 
 test('Ask in chat in the query block sends the queries to the chat (state.38, state.39)', async ({ page }) => {

@@ -453,8 +453,9 @@ type GrafanaConfig struct {
 
 	// DashboardSchema, when DashboardSchemaV2, makes update_dashboard reject a
 	// classic v1 (panels[]) body that would create a new dashboard on a Grafana
-	// that serves a v2 dashboard API. Existing dashboards, v2 bodies and
-	// Grafanas without v2 are unaffected. Empty (default) changes nothing.
+	// that serves a v2 dashboard API, and save_chart create its new dashboards
+	// as v2. Existing dashboards, v2 bodies and Grafanas without v2 are
+	// unaffected. Empty (default) changes nothing.
 	DashboardSchema string
 
 	// BaseTransport is an optional base HTTP transport used as the innermost
@@ -1310,6 +1311,10 @@ type GrafanaClient struct {
 
 	// identity caches /api/user for the tool call log; nil means no cache.
 	identity *identityCache
+
+	// permissions caches the caller's actions for the tool permission filter;
+	// nil means no cache.
+	permissions *permissionsCache
 }
 
 // loadSharedSettings returns the org-independent frontend settings for this
@@ -1869,6 +1874,7 @@ func NewGrafanaClient(ctx context.Context, grafanaURL, apiKey string, auth *url.
 		GrafanaHTTPAPI: grafanaClient,
 		settingsConfig: fetchCfg,
 		identity:       &identityCache{},
+		permissions:    &permissionsCache{},
 	}
 	// Fill the fields from the cache only; a miss is fetched on first use.
 	if cached, ok := sharedSettingsCache.Load(grafanaURL); ok {

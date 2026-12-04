@@ -1,17 +1,26 @@
+import { css } from '@emotion/css';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 
 import type { MessageRequest, RefreshRequest, RenderHandle, RenderState } from '../renderer/renderer.js';
+import { isSafeGrafanaUrl } from '../src/grafanaLink';
 import { type McpAppFeedback, McpAppShell } from '../src/McpAppShell';
 import { QueryBlock, type QueryBlockQuery } from '../src/QueryBlock';
 import '../styles.css';
 import type { AppHostState } from './appHostState';
 import { ChartPicker } from './ChartPicker';
+import { SaveChart } from './SaveChart';
 import { VizMessageError } from './VizMessageError';
 import { vizQueryMessageText } from './vizMessage';
 import { queryMeta } from './queryMeta';
+import { type SaveResult, saveKinds, savedTarget } from './vizSave';
 import type { Renderer } from './loadRenderer';
-import { buildVizSpec, shownChart, type VizArgs, type VizSpec, vizCharts } from './vizSpec';
+import { buildVizSpec, shownChart, type VizArgs, type VizSpec, vizCharts, vizDatasourceLabel } from './vizSpec';
+
+/** The controls of the App in the Renderer toolbar: one row that gives up width first (renderer.81, renderer.89). */
+const toolbarStartClass = css({ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 });
+/** The options that a save dropped, on their own line below the dashboard. */
+const droppedClass = css({ display: 'block' });
 
 // The query text of the common data sources: Prometheus and Loki, SQL, Graphite, and others.
 const QUERY_TEXT_FIELDS = ['expr', 'rawSql', 'query', 'queryText', 'target'];
@@ -31,10 +40,28 @@ export function queryTexts(args: VizArgs): QueryBlockQuery[] {
     });
 }
 
+/**
+ * The outcome of a save (save.50): the dashboard and the options that it dropped. After invalid-options, it also says
+ * that the panel has the default options (save.51). The link to the dashboard is the action of the banner.
+ */
+function SavedMessage({ saved, defaults }: { saved: SaveResult; defaults?: boolean }) {
+  return (
+    <>
+      Saved to {savedTarget(saved).target.title}.
+      {defaults && (
+        <span className={droppedClass}>
+          The options of this chart are not valid now. The panel has the default options.
+        </span>
+      )}
+      {saved.dropped.length > 0 && <span className={droppedClass}>Options not saved: {saved.dropped.join(', ')}.</span>}
+    </>
+  );
+}
+
 /** Draws the result of query_datasource with the viz contract Renderer. */
 export function VizApplication({ host }: { host: AppHostState }) {
   const state = useSyncExternalStore(host.subscribe, host.getSnapshot, host.getSnapshot);
-  const { viz, vizArgs, vizNotices, vizChart, vizMessage, colorMode, timeZone } = state;
+  const { viz, vizArgs, vizNotices, vizChart, vizMessage, vizSave, colorMode, timeZone } = state;
   const spec = useMemo(
     () =>
       viz && vizArgs ? buildVizSpec(vizArgs, viz, { theme: colorMode, timeZone }, vizChart, vizNotices) : undefined,
@@ -59,13 +86,48 @@ export function VizApplication({ host }: { host: AppHostState }) {
       : {
           tone: 'error',
           message: <VizMessageError {...vizMessage} />,
-          action: { label: 'Close', onClick: host.closeVizMessage },
+          onDismiss: { onClick: host.closeVizMessage },
         };
   // A failed load of the Renderer. GrafanaApplication remounts this view for each new result, which clears it.
   const [loadFailure, setLoadFailure] = useState<string>();
-  // The start of the Renderer toolbar (renderer.81): the picker shares the row of the time controls. It goes with each
-  // render, also with no picker: a refresh can bring alternatives, and an empty slot takes no height (renderer.82).
-  const [toolbarStart] = useState(() => document.createElement('div'));
+  // The start of the Renderer toolbar (renderer.81): the picker and Save share the row of the time controls. It goes
+  // with each render, also with no control: a refresh can bring one, and an empty slot takes no height (renderer.82).
+  const [toolbarStart] = useState(() => Object.assign(document.createElement('div'), { className: toolbarStartClass }));
+  // The form of a save. A new call remounts this view, which closes it.
+  const [saveOpen, setSaveOpen] = useState(false);
+  // save.53: only a Host that takes text messages gets the control that sends a refused save to the chat (state.20).
+  // It waits for a message that is sending (state.26).
+  const messageSending = !!vizMessage && 'sending' in vizMessage;
+  const sendSaveToChat = vizSave?.chat && state.messages && !messageSending ? host.sendVizSave : undefined;
+  // While the form is open, it shows the wait and a failed save itself (save.49, save.52). A saved panel shows also
+  // while a newer save waits (save.56); Close then waits too. With the form closed, a failed save shows over it.
+  const saved = vizSave?.saved && savedTarget(vizSave.saved);
+  const savedUrl = saved?.target.url;
+  const saveFeedback: McpAppFeedback | undefined = !vizSave
+    ? undefined
+    : !saveOpen && !vizSave.saving && vizSave.error
+      ? {
+          tone: 'error',
+          message: vizSave.error,
+          // Close, also for a refused save: Send to chat is in the form (save.53).
+          onDismiss: { onClick: host.closeVizSave },
+        }
+      : vizSave.saved
+        ? {
+            tone: 'success',
+            message: <SavedMessage saved={vizSave.saved} defaults={vizSave.defaults} />,
+            ...(isSafeGrafanaUrl(savedUrl) && {
+              // The iframe cannot navigate itself; the Host opens the link (spec.7).
+              action: { label: `Open ${saved!.kind}`, onClick: () => host.openInGrafana({ url: savedUrl }) },
+            }),
+            onDismiss: { onClick: host.closeVizSave, disabled: vizSave.saving },
+          }
+        : saveOpen
+          ? undefined
+          : vizSave.saving
+            ? { tone: 'info', message: 'Saving the chart…' }
+            : undefined;
+  const controls = !!viz && !state.isError && !loadFailure;
 
   return (
     <McpAppShell
@@ -86,12 +148,13 @@ export function VizApplication({ host }: { host: AppHostState }) {
             ? { tone: 'error', message: loadFailure }
             : vizArgs && !viz
               ? { tone: 'info', message: state.status }
-              : messageFeedback
+              : (messageFeedback ?? saveFeedback)
       }
     >
       {vizArgs && (
         <QueryBlock
-          datasource={vizArgs.datasourceUid}
+          datasource={vizDatasourceLabel(vizArgs, viz)}
+          datasourceTitle={vizArgs.datasourceUid}
           queries={queries}
           meta={meta}
           onAsk={askQuery}
@@ -113,11 +176,27 @@ export function VizApplication({ host }: { host: AppHostState }) {
           onFailure={(message) => host.reportVizFailure(message, state.generation)}
         />
       ) : null}
-      {chart &&
-        charts.length > 1 &&
-        !state.isError &&
-        !loadFailure &&
-        createPortal(<ChartPicker options={charts} value={chart} onChange={host.pickVizChart} />, toolbarStart)}
+      {controls &&
+        createPortal(
+          <>
+            {chart && charts.length > 1 && <ChartPicker options={charts} value={chart} onChange={host.pickVizChart} />}
+            <SaveChart
+              kinds={saveKinds(viz)}
+              open={saveOpen}
+              onOpenChange={(open) => {
+                // A new form starts with no outcome of an older save.
+                if (open) host.closeVizSave();
+                setSaveOpen(open);
+              }}
+              defaultTitle={typeof vizArgs?.title === 'string' ? vizArgs.title : ''}
+              save={vizSave}
+              onSave={host.saveViz}
+              onSendToChat={sendSaveToChat}
+              search={host.searchVizSave}
+            />
+          </>,
+          toolbarStart,
+        )}
     </McpAppShell>
   );
 }

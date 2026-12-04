@@ -321,6 +321,17 @@ var rbacFixtures = map[string]rbacFixture{
 			return map[string]any{"dashboard": map[string]any{"uid": uid, "title": uid, "panels": []any{}}, "message": "mcp rbac test"}
 		},
 	},
+	"save_chart": {
+		setup: func(t *testing.T, api rbacAPI) map[string]any {
+			uid := rbacUnique("mcp-rbac")
+			require.NoError(t, api("POST", "/api/dashboards/db", map[string]any{"dashboard": map[string]any{"uid": uid, "title": uid, "panels": []any{}}}, nil))
+			t.Cleanup(func() { rbacDeleteQuietly(t, api, "/api/dashboards/uid/"+uid) })
+			return map[string]any{"dashboardUid": uid, "chart": map[string]any{
+				"datasourceUid": rbacPrometheusUID, "type": "timeseries",
+				"queries": []any{map[string]any{"refId": "A", "expr": "vector(1)"}},
+			}}
+		},
+	},
 	"generate_deeplink": {args: map[string]any{"resourceType": "dashboard", "dashboardUid": rbacDashboardUID}},
 
 	"search_folders": {args: map[string]any{}, filtered: true},
