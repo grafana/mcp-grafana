@@ -247,6 +247,27 @@ describe.each([
   });
 });
 
+describe('saved dashboard link', () => {
+  it.each(['javascript:alert(1)', 'data:text/html,x', 'https://user:pass@grafana.example/d/x'])(
+    'shows no Open dashboard for %s',
+    async (url) => {
+      const saved = readVizFixture('save-result', 'save-result.json');
+      const saveResult = {
+        ...saved,
+        structuredContent: { ...saved.structuredContent, dashboard: { ...saved.structuredContent.dashboard, url } },
+      };
+      const { chart, ...target } = readVizFixture('save-result', 'save-args.json');
+      await view(tools({ save: async () => saveResult, hits: targetHits(target) }), withSave(true), chart);
+      fireEvent.click(saveButton()!);
+      await pickTarget(target);
+      fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(screen.queryByRole('button', { name: 'Open dashboard' })).toBeNull();
+    },
+  );
+});
+
 describe('save retry (save.51)', () => {
   const invalid = readVizFixture('save-invalid-options', 'save-result.json');
 

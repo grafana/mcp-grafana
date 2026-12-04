@@ -421,7 +421,18 @@ test('the banner of a refused save closes with Close (save.53)', async ({ page }
   const banner = app.getByText('The App could not save the chart. Ask in the chat to save it.');
   await expect(banner).toBeVisible();
   await expect(app.getByRole('button', { name: 'Send to chat' })).toHaveCount(0);
-  await app.getByRole('button', { name: 'Close' }).click();
+  // With no action, no empty track keeps a second gap before Close or a row under the message, also when narrow.
+  const close = app.getByRole('button', { name: 'Close' });
+  const alert = close.locator('..');
+  const fits = async () => {
+    const [a, c, m] = await Promise.all([alert, close, banner].map(async (l) => (await l.boundingBox())!));
+    expect(c.x - (m.x + m.width)).toBeLessThanOrEqual(9);
+    expect(a.y + a.height - Math.max(m.y + m.height, c.y + c.height)).toBeLessThanOrEqual(9);
+  };
+  await fits();
+  await page.getByRole('button', { name: 'Resize', exact: true }).click();
+  await fits();
+  await close.click();
   await expect(banner).toHaveCount(0);
   expect(await events(page, 'message')).toEqual([]);
 });
