@@ -12,7 +12,7 @@ import { ChartPicker } from './ChartPicker';
 import { SaveChart } from './SaveChart';
 import { VizMessageError } from './VizMessageError';
 import { queryMeta } from './queryMeta';
-import { canSave, type SaveResult } from './vizSave';
+import { type SaveResult, saveKinds, savedTarget } from './vizSave';
 import type { Renderer } from './loadRenderer';
 import { buildVizSpec, shownChart, type VizArgs, type VizSpec, vizCharts, vizDatasourceLabel } from './vizSpec';
 
@@ -46,7 +46,7 @@ export function queryTexts(args: VizArgs): QueryBlockQuery[] {
 function SavedMessage({ saved, defaults }: { saved: SaveResult; defaults?: boolean }) {
   return (
     <>
-      Saved to {saved.dashboard.title}.
+      Saved to {savedTarget(saved).target.title}.
       {defaults && (
         <span className={droppedClass}>
           The options of this chart are not valid now. The panel has the default options.
@@ -95,7 +95,8 @@ export function VizApplication({ host }: { host: AppHostState }) {
   const sendSaveToChat = vizSave?.chat && state.messages && !messageSending ? host.sendVizSave : undefined;
   // While the form is open, it shows the wait and a failed save itself (save.49, save.52). A saved panel shows also
   // while a newer save waits (save.56); Close then waits too. With the form closed, a failed save shows over it.
-  const savedUrl = vizSave?.saved?.dashboard.url;
+  const saved = vizSave?.saved && savedTarget(vizSave.saved);
+  const savedUrl = saved?.target.url;
   const saveFeedback: McpAppFeedback | undefined = !vizSave
     ? undefined
     : !saveOpen && !vizSave.saving && vizSave.error
@@ -111,7 +112,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
             message: <SavedMessage saved={vizSave.saved} defaults={vizSave.defaults} />,
             ...(isSafeGrafanaUrl(savedUrl) && {
               // The iframe cannot navigate itself; the Host opens the link (spec.7).
-              action: { label: 'Open dashboard', onClick: () => host.openInGrafana({ url: savedUrl }) },
+              action: { label: `Open ${saved!.kind}`, onClick: () => host.openInGrafana({ url: savedUrl }) },
             }),
             onDismiss: { onClick: host.closeVizSave, disabled: vizSave.saving },
           }
@@ -168,7 +169,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
           <>
             {chart && charts.length > 1 && <ChartPicker options={charts} value={chart} onChange={host.pickVizChart} />}
             <SaveChart
-              available={canSave(viz)}
+              kinds={saveKinds(viz)}
               open={saveOpen}
               onOpenChange={(open) => {
                 // A new form starts with no outcome of an older save.

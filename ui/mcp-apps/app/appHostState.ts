@@ -18,6 +18,7 @@ import {
   runVizSave,
   saveChartArgs,
   type SaveSearchHit,
+  type SaveSearchKind,
   type SaveState,
   type SaveTarget,
 } from './vizSave';
@@ -109,7 +110,7 @@ export type AppHostState = {
    */
   saveViz: (target: SaveTarget) => Promise<boolean>;
   /** Searches the dashboards or the folders for the form of a save (save.47). Rejects with the text to show. */
-  searchVizSave: (kind: 'dashboard' | 'folder', query: string) => Promise<SaveSearchHit[]>;
+  searchVizSave: (kind: SaveSearchKind, query: string) => Promise<SaveSearchHit[]>;
   /** Closes the outcome of the last save, unless it still waits for the Host. */
   closeVizSave: () => void;
   /**
@@ -502,12 +503,17 @@ export function createAppHostState(app: App): AppHostState {
     return !!outcome.saved;
   };
 
-  const searchVizSave = async (kind: 'dashboard' | 'folder', query: string) => {
+  const searchVizSave = async (kind: SaveSearchKind, query: string) => {
     const result = await app
       .callServerTool(
         kind === 'dashboard'
           ? { name: 'search_dashboards', arguments: withOrg({ ...(query ? { query } : {}), limit: SEARCH_LIMIT }) }
-          : { name: 'search_folders', arguments: withOrg({ query }) },
+          : kind === 'folder'
+            ? { name: 'search_folders', arguments: withOrg({ query }) }
+            : // search_notebooks needs a query; with none, the newest notebooks.
+              query
+              ? { name: 'search_notebooks', arguments: withOrg({ query, limit: SEARCH_LIMIT }) }
+              : { name: 'list_notebooks', arguments: withOrg({ limit: SEARCH_LIMIT }) },
       )
       .catch(() => {
         // A JSON-RPC error: the server has no search tools, or the Host refused the call.

@@ -8,15 +8,32 @@ import type { VizArgs, VizResult } from './vizSpec';
 
 // A save of the chart to a dashboard (viz-contract 9-save.md, save.46 to save.58).
 
-/** The dashboard that gets the panel (save.30): one that exists, or a new one in a folder or the root folder. */
-export type SaveTarget = { dashboardUid: string } | { title: string; folderUid?: string };
+/**
+ * What gets the panel (save.30): a dashboard that exists, a new one in a folder or the root folder, a notebook that
+ * exists, or a new notebook.
+ */
+export type SaveTarget =
+  | { dashboardUid: string }
+  | { title: string; folderUid?: string }
+  | { notebookUid: string }
+  | { notebookTitle: string };
 
-/** The structured content of a save_chart result (save.42 to save.44). */
+/** Where a save goes. */
+export type SaveKind = 'dashboard' | 'notebook';
+
+type SavedTarget = { uid: string; title: string; url?: string };
+
+/** The structured content of a save_chart result (save.42 to save.44): a dashboard or a notebook got the panel. */
 export type SaveResult = {
-  dashboard: { uid: string; title: string; url?: string };
+  dashboard?: SavedTarget;
+  notebook?: SavedTarget;
   panel: { id: number; type: string };
   dropped: string[];
 };
+
+/** The kind and the dashboard or notebook of a saved panel. */
+export const savedTarget = (saved: SaveResult): { kind: SaveKind; target: SavedTarget } =>
+  saved.notebook ? { kind: 'notebook', target: saved.notebook } : { kind: 'dashboard', target: saved.dashboard! };
 
 /**
  * The state of the saves of one chart. `saving`: a call waits for the Host (save.49). `saved`: the last saved panel,
@@ -32,19 +49,29 @@ type CallResult = Awaited<ReturnType<App['callServerTool']>>;
 type SaveAnswer = CallResult | { refused: true };
 
 const SAVE_FAILED = 'The App could not save the chart. Ask in the chat to save it.';
-const SAVE_UNREADABLE = 'The App cannot read the result of the save. Check the dashboard before you save again.';
-const SAVE_NO_ANSWER =
-  'The App got no answer to the save, so the chart can be saved or not. Check the dashboard: another save can add a ' +
+const saveUnreadable = (kind: SaveKind) =>
+  `The App cannot read the result of the save. Check the ${kind} before you save again.`;
+const saveNoAnswer = (kind: SaveKind) =>
+  `The App got no answer to the save, so the chart can be saved or not. Check the ${kind}: another save can add a ` +
   'second panel.';
+const argsKind = (args: Record<string, unknown>): SaveKind =>
+  'notebookUid' in args || 'notebookTitle' in args ? 'notebook' : 'dashboard';
 
-/** A dashboard or a folder of a search, for the form of a save (save.47). */
+/** A dashboard, folder or notebook of a search, for the form of a save (save.47). */
 export type SaveSearchHit = { uid: string; title: string; folderTitle?: string };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** The Save control shows only for a result whose save is available (save.58). */
-export const canSave = (result: VizResult | undefined) => result?.save?.available === true;
+/**
+ * The targets the user can save the result to (save.58). A Source that gives only `available` knows only dashboards.
+ */
+export function saveKinds(result: VizResult | undefined): SaveKind[] {
+  const save = result?.save;
+  if (save?.available !== true) return [];
+  if (save.dashboard === undefined && save.notebook === undefined) return ['dashboard'];
+  return (['dashboard', 'notebook'] as const).filter((kind) => save[kind] === true);
+}
 
 /** The arguments of save_chart: the target, and the last tool arguments with the chart on screen as type (save.48). */
 export function saveChartArgs(args: VizArgs, chart: string, target: SaveTarget): Record<string, unknown> {
@@ -71,18 +98,29 @@ export function saveRetryArgs(args: Record<string, unknown>): Record<string, unk
 
 /** Reads the structured content of save_chart, or gives undefined if it does not have the shape of a result. */
 export function parseSaveResult(payload: unknown): SaveResult | undefined {
-  if (!isObject(payload) || !isObject(payload.dashboard) || !isObject(payload.panel)) return undefined;
-  const { dashboard, dropped } = payload;
-  if (typeof dashboard.uid !== 'string' || typeof dashboard.title !== 'string') return undefined;
+  if (!isObject(payload) || !isObject(payload.panel)) return undefined;
+  const target = isObject(payload.notebook) ? payload.notebook : payload.dashboard;
+  const { dropped } = payload;
+  if (!isObject(target) || typeof target.uid !== 'string' || typeof target.title !== 'string') return undefined;
   if (!Array.isArray(dropped) || !dropped.every((path) => typeof path === 'string')) return undefined;
   return payload as SaveResult;
 }
 
+/** The kinds of a search in the form of a save. */
+export type SaveSearchKind = 'dashboard' | 'folder' | 'notebook';
+
 /**
- * The hits of search_dashboards or search_folders. A dashboard search also gives folders, so `kind` keeps one type of
- * hit; a hit with no type counts as the kind of the search.
+ * The hits of search_dashboards, search_folders, search_notebooks (a list) or list_notebooks. A dashboard search also
+ * gives folders, so `kind` keeps one type of hit; a hit with no type counts as the kind of the search.
  */
-export function parseSearchHits(payload: unknown, kind: 'dashboard' | 'folder'): SaveSearchHit[] | undefined {
+export function parseSearchHits(payload: unknown, kind: SaveSearchKind): SaveSearchHit[] | undefined {
+  if (kind === 'notebook') {
+    const notebooks = Array.isArray(payload) ? payload : isObject(payload) ? payload.notebooks : undefined;
+    if (!Array.isArray(notebooks)) return undefined;
+    return notebooks
+      .filter((hit): hit is Record<string, unknown> => isObject(hit) && typeof hit.uid === 'string' && !!hit.uid)
+      .map((hit) => ({ uid: hit.uid as string, title: typeof hit.title === 'string' && hit.title ? hit.title : (hit.uid as string) }));
+  }
   if (!isObject(payload) || !Array.isArray(payload.dashboards)) return undefined;
   const type = kind === 'dashboard' ? 'dash-db' : 'dash-folder';
   return payload.dashboards
@@ -148,10 +186,10 @@ export async function runVizSave(
   const retry = !!answer && !('refused' in answer) && !!answer.isError && toolError(answer).code === 'invalid-options';
   const asked = retry ? saveRetryArgs(args) : args;
   if (retry && !stale()) answer = await callSave(call, asked, timeoutMs, lateSaved(true));
-  if (!answer) return { error: SAVE_NO_ANSWER };
+  if (!answer) return { error: saveNoAnswer(argsKind(args)) };
   // save.54: the chat gets the arguments of the call that got the JSON-RPC error.
   if ('refused' in answer) return { error: SAVE_FAILED, chat: saveChatText(asked) };
   if (answer.isError) return { error: toolError(answer).message };
   const saved = savedPanel(answer);
-  return saved ? { saved, defaults: retry } : { error: SAVE_UNREADABLE };
+  return saved ? { saved, defaults: retry } : { error: saveUnreadable(argsKind(args)) };
 }

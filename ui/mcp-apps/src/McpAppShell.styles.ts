@@ -272,6 +272,7 @@ const buildMcpAppShellStyles = () => {
     narrowFeedbackAction: css({
       '@container (max-width: 360px)': {
         width: '100%',
+        height: 'auto',
       },
     }),
     narrowActions: css({
