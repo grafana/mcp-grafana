@@ -192,12 +192,12 @@ func TestSaveChartAvailable(t *testing.T) {
 			}))
 			t.Cleanup(grafana.Close)
 			ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: grafana.URL})
-			got, err := newQueryDatasource(c.Listed).Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
+			got, err := newQueryDatasource(saveListing{dashboard: c.Listed}).Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
 				Name: "query_datasource", Arguments: args,
 			}})
 			require.NoError(t, err)
 			require.False(t, got.IsError)
-			assert.Equal(t, dsSave{Available: c.Available}, got.StructuredContent.(*QueryDatasourceResult).Save)
+			assert.Equal(t, dsSave{Available: c.Available, Dashboard: c.Available}, got.StructuredContent.(*QueryDatasourceResult).Save)
 		})
 	}
 }
@@ -212,6 +212,8 @@ type fakeSaveGrafana struct {
 	v2, k8sV1   bool
 	schemaV2    bool
 	version     string
+	// notebook is the answer of the notebooks API: "" for ok, or forbidden, not-found or conflict.
+	notebook string
 
 	mu      sync.Mutex
 	written map[string]any
@@ -239,6 +241,8 @@ func (f *fakeSaveGrafana) serve(t *testing.T) *httptest.Server {
 		}
 		path := r.URL.Path
 		switch {
+		case strings.Contains(path, "/notebooks"):
+			f.serveNotebook(w, r, decode, answer)
 		case path == "/api/frontend/settings":
 			answer(200, map[string]any{"namespace": "default", "buildInfo": map[string]any{"version": f.version}})
 		case path == "/api/datasources/uid/lgtm-prometheus":
@@ -563,7 +567,7 @@ func TestSaveChartRefusals(t *testing.T) {
 		{name: "older Grafana", version: "11.4.0", target: map[string]any{"title": "T"}, want: "version 11.4.0"},
 		{name: "unknown version", version: "", target: map[string]any{"title": "T"}, want: "not known"},
 		{name: "no core panel", version: "12.3.0", target: map[string]any{"title": "T"}, chart: func(c map[string]any) { c["type"] = "boxplot" }, want: "boxplot has no core Grafana panel"},
-		{name: "two targets", version: "12.3.0", target: map[string]any{"title": "T", "dashboardUid": "x"}, want: "not both"},
+		{name: "two targets", version: "12.3.0", target: map[string]any{"title": "T", "dashboardUid": "x"}, want: "only one target"},
 		{name: "no target", version: "12.3.0", target: map[string]any{}, want: "give dashboardUid"},
 		{name: "folder of a dashboard that exists", version: "12.3.0", target: map[string]any{"dashboardUid": "x", "folderUid": "f"}, want: "folderUid needs title"},
 		{name: "no data source", version: "12.3.0", target: map[string]any{"title": "T"}, chart: func(c map[string]any) { delete(c, "datasourceUid") }, want: "chart: datasourceUid is required"},
@@ -602,7 +606,8 @@ func TestSaveChartAvailableLongPermissions(t *testing.T) {
 	require.NoError(t, err)
 	require.Greater(t, len(body), maxDSResultBytes)
 	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: grafana.URL})
-	assert.True(t, saveAllowed(ctx))
+	dash, _ := saveAccess(ctx)
+	assert.True(t, dash)
 }
 
 func TestSaveChartListing(t *testing.T) {
@@ -624,4 +629,15 @@ func TestSaveChartListing(t *testing.T) {
 	assert.False(t, save, "no render_grafana_app, no save_chart")
 	save, _ = listed(Policy{Categories: all, Deny: []string{SaveChart.Tool.Name}})
 	assert.False(t, save)
+}
+
+// A notebook save reads, writes or creates a notebook, so on-behalf-of tokens need those actions too.
+func TestSaveChart_DeclaresNotebookPermissions(t *testing.T) {
+	perms, ok := mcpgrafana.ToolRequiredPermissions(SaveChart.Tool)
+	require.True(t, ok)
+	assert.Subset(t, perms, []string{
+		"notebooks:read", "notebooks:write", "notebooks:create",
+		"dashboard.grafana.app/notebooks:get", "dashboard.grafana.app/notebooks:update",
+		"dashboard.grafana.app/notebooks:create",
+	})
 }

@@ -12,7 +12,7 @@ import { ChartPicker } from './ChartPicker';
 import { SaveChart } from './SaveChart';
 import { VizMessageError } from './VizMessageError';
 import { queryMeta } from './queryMeta';
-import { canSave, type SaveResult } from './vizSave';
+import { type SaveResult, saveKinds, savedTarget } from './vizSave';
 import type { Renderer } from './loadRenderer';
 import { buildVizSpec, shownChart, type VizArgs, type VizSpec, vizCharts, vizDatasourceLabel } from './vizSpec';
 
@@ -20,6 +20,9 @@ import { buildVizSpec, shownChart, type VizArgs, type VizSpec, vizCharts, vizDat
 const toolbarStartClass = css({ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 });
 /** The options that a save dropped, on their own line below the dashboard. */
 const droppedClass = css({ display: 'block' });
+// The link is an xs button, taller than a line of the message: negative margins keep it in the line box, so the text
+// stays level with the icon and Close, as the action of the shell does.
+const openClass = css({ marginBlock: -6, verticalAlign: 'baseline' });
 
 // The query text of the common data sources: Prometheus and Loki, SQL, Graphite, and others.
 const QUERY_TEXT_FIELDS = ['expr', 'rawSql', 'query', 'queryText', 'target'];
@@ -52,7 +55,8 @@ function SavedMessage({
   defaults?: boolean;
   onOpen: (url: string) => void;
 }) {
-  const { title, url } = saved.dashboard;
+  const { kind, target } = savedTarget(saved);
+  const { title, url } = target;
   return (
     <>
       Saved to {title}.{' '}
@@ -60,6 +64,7 @@ function SavedMessage({
         <Button
           variant="ghost"
           size="xs"
+          className={openClass}
           render={
             <a
               href={url}
@@ -71,7 +76,7 @@ function SavedMessage({
             />
           }
         >
-          Open dashboard
+          Open {kind}
         </Button>
       )}
       {defaults && (
@@ -196,7 +201,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
           <>
             {chart && charts.length > 1 && <ChartPicker options={charts} value={chart} onChange={host.pickVizChart} />}
             <SaveChart
-              available={canSave(viz)}
+              kinds={saveKinds(viz)}
               open={saveOpen}
               onOpenChange={(open) => {
                 // A new form starts with no outcome of an older save.
