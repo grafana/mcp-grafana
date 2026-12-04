@@ -1,0 +1,8 @@
+packages:
+  - 'ui/*'
+
+# Preserve the repository policy: installs never execute lifecycle scripts.
+ignoreScripts: true
+
+# Require the checksum-verified mise version instead of downloading another pnpm.
+pmOnFail: error

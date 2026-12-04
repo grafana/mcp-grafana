@@ -1,9 +1,9 @@
 name: Set up mise
-description: Install the tools pinned in mise.toml at the digests recorded in mise.lock, and cache them along with Go, npm and uv downloads.
+description: Install the tools pinned in mise.toml at the digests recorded in mise.lock, and cache them along with Go, pnpm and uv downloads.
 
 inputs:
   cache:
-    description: Cache tools and Go, npm and uv downloads. Turn off in jobs that publish what they build, where a poisoned cache would ship.
+    description: Cache tools and Go, pnpm and uv downloads. Turn off in jobs that publish what they build, where a poisoned cache would ship.
     required: false
     default: "true"
   tools:
@@ -35,14 +35,14 @@ runs:
     # mise-action caches the tools only, so this replaces the setup-go, setup-node
     # and setup-uv caches. Keyed per job: a shared key would be saved first by the
     # quickest job, nearly empty, and exact hits never save again.
-    - name: Cache Go, npm and uv downloads
+    - name: Cache Go, pnpm and uv downloads
       if: inputs.cache == 'true'
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           ~/.cache/go-build
           ~/go/pkg/mod
-          ~/.npm
+          ~/.local/share/pnpm/store
           ~/.cache/uv
-        key: deps-${{ runner.os }}-${{ github.job }}-${{ hashFiles('mise.toml', '**/go.sum', 'ui/*/package-lock.json', 'tests/uv.lock') }}
+        key: deps-${{ runner.os }}-${{ github.job }}-${{ hashFiles('mise.toml', '**/go.sum', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tests/uv.lock') }}
         restore-keys: deps-${{ runner.os }}-${{ github.job }}-

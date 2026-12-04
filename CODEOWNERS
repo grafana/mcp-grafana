@@ -11,3 +11,6 @@
 
 # Frontend packages, tests, harnesses, and generated bundles
 /ui/ @grafana/dataviz-squad
+/package.json @grafana/dataviz-squad
+/pnpm-lock.yaml @grafana/dataviz-squad
+/pnpm-workspace.yaml @grafana/dataviz-squad

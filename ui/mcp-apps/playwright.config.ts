@@ -10,6 +10,6 @@ export default defineConfig({
   webServer: [
     { command: 'node harness/basic-host/start.mjs', url: sandboxUrl, reuseExistingServer: !process.env.CI },
     // Local startup may download modules and compile Go from a cold cache; CI supplies a binary.
-    { command: 'npx vite --config harness/vite.config.ts', port: appPort, timeout: process.env.MCP_GRAFANA_BINARY ? 180_000 : 600_000, reuseExistingServer: !process.env.CI },
+    { command: 'pnpm exec vite --config harness/vite.config.ts', port: appPort, timeout: process.env.MCP_GRAFANA_BINARY ? 180_000 : 600_000, reuseExistingServer: !process.env.CI },
   ],
 });

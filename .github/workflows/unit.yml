@@ -122,7 +122,7 @@ jobs:
 
       - name: Check MCP App UI
         working-directory: ui/mcp-apps
-        run: npm run typecheck && npm test
+        run: pnpm run typecheck && pnpm test
 
       - name: Fail if UI bundles drifted from sources
         run: |

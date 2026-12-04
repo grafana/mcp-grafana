@@ -2,12 +2,16 @@
 
 ## Frontend validation
 
+The UI packages share a root `pnpm-workspace.yaml` and `pnpm-lock.yaml`. Run `pnpm install --frozen-lockfile`
+from the repository root to install both. Install lifecycle scripts are disabled in workspace settings.
+Use `pnpm --filter @mcp-grafana/mcp-apps <command>` from the root, or run commands in the package directory.
+
 From `ui/mcp-apps`:
 
 ```bash
-npm ci --ignore-scripts
-npm run typecheck
-npm test
+pnpm install --frozen-lockfile
+pnpm run typecheck
+pnpm test
 ```
 
 The test command runs Vitest once. Type checking and test setup download the pinned Renderer.
@@ -52,7 +56,7 @@ To run the App:
    If the Verify UI bundles check fails, the bundles do not match the source. That blocks
    approval until the author pushes rebuilt bundles. Do not review a local rebuild in their place.
 2. Open the App in a host:
-   - **Preview host.** From `ui/mcp-apps`, run `npm ci --ignore-scripts`, then `npm run dev`.
+   - **Preview host.** From `ui/mcp-apps`, run `pnpm install --frozen-lockfile`, then `pnpm run dev`.
      Go must be on the PATH, because the host builds the Go server. Open http://127.0.0.1:5194
      and select a scenario: chart, trace, panel, error, or a visualization fixture.
      The fixtures do not query Grafana. Use a checkout whose path has no directory that starts
@@ -125,7 +129,7 @@ and reports with service `mcp-grafana`, suite `grafana/mcp-grafana`, and package
 Run locally from `ui/mcp-apps`:
 
 ```bash
-npm test -- --config vitest.coverage.config.ts --coverage
+pnpm test --config vitest.coverage.config.ts --coverage
 ```
 
 Coverage includes app and src JavaScript/TypeScript, including untested files,
