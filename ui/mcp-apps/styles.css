@@ -17,7 +17,7 @@
 [data-color-mode='dark'] {
   color-scheme: dark;
   --mcp-background: #111419; --mcp-foreground: #c9ced4; --mcp-inset: #191d22;
-  --mcp-border: #282d33; --mcp-input-border: #40454d; --mcp-ring: #79a7fa;
+  --mcp-border: #282d33; --mcp-input-border: #767e87; --mcp-ring: #79a7fa;
   --mcp-muted: #191d22; --mcp-muted-foreground: #9299a2; --mcp-accent: #282d33;
   --mcp-primary: #5794ed; --mcp-primary-hover: #77a9f0; --mcp-primary-text: #111820;
   --mcp-success: #56c785; --mcp-success-text: #79d9a0; --mcp-error: #ff7384;
