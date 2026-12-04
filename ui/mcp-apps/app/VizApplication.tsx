@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { createPortal } from 'react-dom';
 
 import type { MessageRequest, RefreshRequest, RenderHandle, RenderState } from '../renderer/renderer.js';
+import { isSafeGrafanaUrl } from '../src/grafanaLink';
 import { type McpAppFeedback, McpAppShell } from '../src/McpAppShell';
 import { QueryBlock, type QueryBlockQuery } from '../src/QueryBlock';
 import '../styles.css';
@@ -111,7 +112,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
         ? {
             tone: 'success',
             message: <SavedMessage saved={vizSave.saved} defaults={vizSave.defaults} />,
-            ...(savedUrl && {
+            ...(isSafeGrafanaUrl(savedUrl) && {
               // The iframe cannot navigate itself; the Host opens the link (spec.7).
               action: { label: 'Open dashboard', onClick: () => host.openInGrafana({ url: savedUrl }) },
             }),

@@ -195,7 +195,11 @@ export function McpAppShell({
 
               {feedback && (
                 <div
-                  className={cx(styles.feedback, styles.feedbackTone[feedback.tone])}
+                  className={cx(
+                    styles.feedback,
+                    styles.feedbackTone[feedback.tone],
+                    !feedback.action && styles.feedbackNoAction,
+                  )}
                 >
                   <span className={styles.feedbackIcon} aria-hidden="true">
                     {(() => { const FeedbackIcon = feedbackIcon[feedback.tone]; return <FeedbackIcon size={16} aria-hidden="true" />; })()}

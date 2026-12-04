@@ -207,6 +207,14 @@ const buildMcpAppShellStyles = () => {
         alignItems: 'start',
       },
     }),
+    // Without an action, no empty track keeps a gap beside Close or a row under the message.
+    feedbackNoAction: css({
+      gridTemplateColumns: 'auto minmax(0, 1fr) auto',
+      gridTemplateAreas: '"icon message close"',
+      '@container (max-width: 480px)': {
+        gridTemplateAreas: '"icon message close"',
+      },
+    }),
     // The colors of each severity, for the variables that feedback reads.
     feedbackTone: Object.fromEntries(
       FEEDBACK_TONES.map((tone) => [
