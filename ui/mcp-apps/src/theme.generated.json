@@ -1,5 +1,11 @@
 {
   "light": {
+    "primary": "#121111",
+    "primary-hover": "rgb(65, 64, 64)",
+    "primary-text": "#ffffff",
+    "secondary": "#ebebea",
+    "secondary-hover": "#dddcdb",
+    "secondary-border": "#dddcdb",
     "background": "#ffffff",
     "foreground": "#2c2b2a",
     "inset": "#f0f0ef",
@@ -10,6 +16,12 @@
     "accent": "#ebebea"
   },
   "dark": {
+    "primary": "#dadee3",
+    "primary-hover": "rgb(185, 188, 192)",
+    "primary-text": "#000000",
+    "secondary": "#202429",
+    "secondary-hover": "#282d33",
+    "secondary-border": "#282d33",
     "background": "#111419",
     "foreground": "#c9ced4",
     "inset": "#191d22",

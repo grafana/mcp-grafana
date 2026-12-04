@@ -17,11 +17,11 @@ export const getDesignTokens = () => ({
       teal: { 400: '#59bdad', 500: '#319c8d' },
     },
     spacing: { 1: '4px', 1.5: '6px', 2: '8px', 2.5: '10px', 3: '12px', 4: '16px', 5: '20px', 6: '24px', 7: '28px', 9: '36px', 12: '48px', 20: '80px' },
-    borderRadius: { xs: '2px', sm: '4px', md: '6px' },
+    borderRadius: { xs: '4px', sm: '4px', md: '8px' },
     borderWidth: { thin: '1px', medium: '2px', thick: '3px' },
     typography: {
       fontFamily: { ui: 'Inter, system-ui, sans-serif', monospace: 'ui-monospace, SFMono-Regular, monospace' },
-      fontSize: { ui: { xs: '11px', sm: '12px', md: '14px', lg: '18px' }, monospace: { sm: '12px' } },
+      fontSize: { ui: { xs: '12px', sm: '12px', md: '14px', lg: '20px' }, monospace: { sm: '12px' } },
       fontWeight: { normal: 400, medium: 500, semibold: 600 },
     },
   },
@@ -41,18 +41,18 @@ export function GlobalCSSVariables({ variables, defaultColorMode = 'light' }: { 
 }
 
 const buttonClass = css({
-  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6,
-  border: '1px solid transparent', borderRadius: 6, fontFamily: 'inherit', fontWeight: 500,
+  display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+  border: '1px solid transparent', borderRadius: 8, fontFamily: 'inherit', fontWeight: 500,
   lineHeight: 1.2, whiteSpace: 'nowrap', textDecoration: 'none', cursor: 'pointer',
   '&:focus-visible': { outline: '2px solid var(--mcp-ring)', outlineOffset: 2 },
   '&:disabled, &[aria-disabled="true"]': { cursor: 'not-allowed', opacity: 0.55 },
 });
 const buttonVariants = {
   default: css({ background: 'var(--mcp-primary)', color: 'var(--mcp-primary-text)', '&:hover:not(:disabled):not([aria-disabled="true"])': { background: 'var(--mcp-primary-hover)' } }),
-  secondary: css({ background: 'var(--mcp-muted)', color: 'var(--mcp-foreground)', borderColor: 'var(--mcp-border)', '&:hover:not(:disabled):not([aria-disabled="true"])': { background: 'var(--mcp-accent)' }, '&[aria-pressed="true"]': { background: 'var(--mcp-accent)', borderColor: 'var(--mcp-input-border)' } }),
+  secondary: css({ background: 'var(--mcp-secondary)', color: 'var(--mcp-foreground)', borderColor: 'var(--mcp-secondary-border)', '&:hover:not(:disabled):not([aria-disabled="true"])': { background: 'var(--mcp-secondary-hover)' }, '&[aria-pressed="true"]': { background: 'var(--mcp-accent)', borderColor: 'var(--mcp-input-border)' } }),
   ghost: css({ background: 'transparent', color: 'var(--mcp-foreground)', '&:hover:not(:disabled):not([aria-disabled="true"])': { background: 'var(--mcp-muted)' } }),
 };
-const buttonSizes = { xs: css({ minHeight: 24, padding: '3px 8px', fontSize: 11 }), sm: css({ minHeight: 30, padding: '5px 10px', fontSize: 12 }), default: css({ minHeight: 36, padding: '8px 12px', fontSize: 14 }) };
+const buttonSizes = { xs: css({ minHeight: 24, padding: '0 7px', fontSize: 12 }), sm: css({ minHeight: 24, padding: '0 7px', fontSize: 12 }), default: css({ minHeight: 28, padding: '0 11px', fontSize: 14 }) };
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: keyof typeof buttonVariants;

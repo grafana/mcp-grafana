@@ -16,9 +16,14 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const cssFile = join(root, 'theme.generated.css');
 const jsonFile = join(root, 'src/theme.generated.json');
 
-// The App's colors by role, from the theme. Primary and status colors stay in styles.css: the refresh primary is a
-// near-white grey, which would take the blue from buttons and links.
+// Semantic control colors come from the same refresh theme as the Renderer.
 const roles = (c) => ({
+  primary: c.primary.background,
+  'primary-hover': c.primary.backgroundEmphasis,
+  'primary-text': c.primary.contrastText,
+  'secondary': c.secondary.background,
+  'secondary-hover': c.secondary.backgroundEmphasis,
+  'secondary-border': c.secondary.subtleBorder,
   background: c.background.primary,
   foreground: c.text.primary,
   inset: c.background.secondary,
