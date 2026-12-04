@@ -2,11 +2,14 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
+	"github.com/grafana/mcp-grafana/v2/tools"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
 )
@@ -154,4 +157,83 @@ func TestVizRendererToolFollowsQueryDatasource(t *testing.T) {
 			require.Equal(t, tc.listed, listed)
 		})
 	}
+}
+
+// The bundles use single quotes, double quotes and backticks for string literals.
+var pageResourceURI = regexp.MustCompile("ui://[^\"'`\\s<>\\\\]+")
+
+func checkPageResourceDeclarations(page string, uris []string, declared, nonReads map[string]bool) error {
+	for _, uri := range uris {
+		if !declared[uri] && !nonReads[uri] {
+			return fmt.Errorf("%s reads %q but no tool declares it in _meta.ui.resourceUri", page, uri)
+		}
+	}
+	return nil
+}
+
+func TestAppPageResourceDeclarations(t *testing.T) {
+	ctx := t.Context()
+	s := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, &mcp.ServerOptions{PageSize: 10})
+	config := disabledTools{enabledTools: strings.Join(tools.CategoryNames(), ",")}
+	config.processTools(s)
+	mcpgrafana.RegisterAppResources(s)
+
+	serverTransport, clientTransport := mcp.NewInMemoryTransports()
+	go func() { _ = s.Run(ctx, serverTransport) }()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0"}, &mcp.ClientOptions{
+		Capabilities: &mcp.ClientCapabilities{Extensions: map[string]any{mcpgrafana.AppsExtensionID: map[string]any{}}},
+	})
+	session, err := client.Connect(ctx, clientTransport, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = session.Close() })
+
+	declared := map[string]bool{}
+	for tool, err := range session.Tools(ctx, nil) {
+		require.NoError(t, err)
+		ui, _ := tool.Meta["ui"].(map[string]any)
+		if uri, ok := ui["resourceUri"].(string); ok {
+			declared[uri] = true
+		}
+	}
+
+	// Only list literal URIs here if the page does not read them.
+	nonReads := map[string]bool{}
+	for _, page := range []string{mcpgrafana.GrafanaAppResourceURI, mcpgrafana.PanelViewerResourceURI} {
+		t.Run(page, func(t *testing.T) {
+			result, err := session.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: page})
+			require.NoError(t, err)
+			require.Len(t, result.Contents, 1)
+			body := result.Contents[0].Text
+			require.NotEmpty(t, strings.TrimSpace(body))
+			uris := pageResourceURI.FindAllString(body, -1)
+			if page == mcpgrafana.GrafanaAppResourceURI {
+				require.NotEmpty(t, uris, "expected the Grafana App to read a UI resource")
+			}
+			require.NoError(t, checkPageResourceDeclarations(page, uris, declared, nonReads))
+		})
+	}
+}
+
+func TestCheckPageResourceDeclarations(t *testing.T) {
+	const page = "viewer.html"
+	const chart = "ui://example/chart.js?v=1#main"
+	const extra = "ui://example/chart.js?v=2#main"
+	declared := map[string]bool{chart: true}
+	uri := pageResourceURI.FindAllString("'"+chart+"'", -1)
+	require.NoError(t, checkPageResourceDeclarations(page, uri, declared, nil))
+
+	t.Run("page adds a read", func(t *testing.T) {
+		uris := pageResourceURI.FindAllString("[\""+chart+"\", `"+extra+"`]", -1)
+		err := checkPageResourceDeclarations(page, uris, declared, nil)
+		require.ErrorContains(t, err, page)
+		require.ErrorContains(t, err, extra)
+	})
+	t.Run("tool declaration removed", func(t *testing.T) {
+		err := checkPageResourceDeclarations(page, uri, nil, nil)
+		require.ErrorContains(t, err, page)
+		require.ErrorContains(t, err, chart)
+	})
+	t.Run("non-read literal", func(t *testing.T) {
+		require.NoError(t, checkPageResourceDeclarations(page, uri, nil, map[string]bool{chart: true}))
+	})
 }
