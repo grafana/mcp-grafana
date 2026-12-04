@@ -3,16 +3,6 @@ import { type CSSVariablesByColorMode, getDesignTokens } from './design';
 
 export const FEEDBACK_TONES = ['success', 'warning', 'error', 'info'] as const;
 
-/** The background, border and icon color of each alert severity, as CSS variables. */
-const alertVariables = (tones: Record<string, [string, string, string]>) =>
-  Object.fromEntries(
-    Object.entries(tones).flatMap(([tone, [background, border, text]]) => [
-      [`mcp-alert-${tone}-background`, background],
-      [`mcp-alert-${tone}-border`, border],
-      [`mcp-alert-${tone}-text`, text],
-    ]),
-  );
-
 export const mcpAppShellCSSVariables: CSSVariablesByColorMode = (() => {
   const {
     primitives: { colors },
@@ -23,13 +13,6 @@ export const mcpAppShellCSSVariables: CSSVariablesByColorMode = (() => {
       'mcp-app-shell-summary-label': colors.brandOrange[700],
       // Quiet app-content surface; candidate for a semantic design token.
       'mcp-app-shell-content-surface': colors.neutral[50],
-      // Alerts: the subtle background and border of each severity, and its text color.
-      ...alertVariables({
-        success: ['#ebf5ef', '#c7e1d2', '#2e7b57'],
-        warning: ['#fff5e7', '#f4daae', '#6a4f0e'],
-        error: ['#fff0f2', '#fad7d8', '#bb2a3b'],
-        info: ['#ebf5ff', '#d6e4fa', '#315185'],
-      }),
       'mcp-alert-action-background': '#121111',
       'mcp-alert-action-text': '#ffffff',
     },
@@ -37,12 +20,6 @@ export const mcpAppShellCSSVariables: CSSVariablesByColorMode = (() => {
       'mcp-app-shell-summary-label': colors.brandOrange[400],
       // Quiet app-content surface; candidate for a semantic design token.
       'mcp-app-shell-content-surface': colors.smoke[900],
-      ...alertVariables({
-        success: ['#0d2016', '#173426', '#59a880'],
-        warning: ['#1f1600', '#362805', '#c08e2e'],
-        error: ['#2c0b10', '#46191f', '#ea5f69'],
-        info: ['#0d1727', '#192a43', '#6e98db'],
-      }),
       'mcp-alert-action-background': '#dadee3',
       'mcp-alert-action-text': '#090b0f',
     },
@@ -197,9 +174,9 @@ const buildMcpAppShellStyles = () => {
       rowGap: spacing[2],
       minWidth: 0,
       padding: spacing[2],
-      border: `${borderWidth.thin} solid var(--alert-border)`,
+      border: `${borderWidth.thin} solid color-mix(in oklab, var(--alert-tone) 25%, ${colors.surface.background})`,
       borderRadius: borderRadius.md,
-      backgroundColor: 'var(--alert-background)',
+      backgroundColor: `color-mix(in oklab, var(--alert-tone) 10%, ${colors.surface.background})`,
       color: colors.surface.foreground,
       '@container (max-width: 480px)': {
         gridTemplateColumns: 'auto minmax(0, 1fr) auto',
@@ -215,17 +192,13 @@ const buildMcpAppShellStyles = () => {
         gridTemplateAreas: '"icon message close"',
       },
     }),
-    // The colors of each severity, for the variables that feedback reads.
-    feedbackTone: Object.fromEntries(
-      FEEDBACK_TONES.map((tone) => [
-        tone,
-        css({
-          '--alert-background': `var(--mcp-alert-${tone}-background)`,
-          '--alert-border': `var(--mcp-alert-${tone}-border)`,
-          '--alert-text': `var(--mcp-alert-${tone}-text)`,
-        }),
-      ]),
-    ) as Record<(typeof FEEDBACK_TONES)[number], string>,
+    // Each severity sets the tone that feedback mixes its background and border from, and the icon color.
+    feedbackTone: {
+      success: css({ '--alert-tone': colors.status.success, '--alert-text': colors.status.successSubtleForeground }),
+      warning: css({ '--alert-tone': colors.status.warning, '--alert-text': colors.status.warningSubtleForeground }),
+      error: css({ '--alert-tone': colors.status.destructive, '--alert-text': colors.status.destructiveSubtleForeground }),
+      info: css({ '--alert-tone': colors.status.info, '--alert-text': colors.status.infoSubtleForeground }),
+    } satisfies Record<(typeof FEEDBACK_TONES)[number], string>,
     // The icon and the first 18px line of the message sit 3px down, centered in the 24px row of the action: level
     // with it on one line, and on the first line of a longer message.
     feedbackIcon: css({
