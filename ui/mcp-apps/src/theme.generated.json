@@ -1,0 +1,22 @@
+{
+  "light": {
+    "background": "#ffffff",
+    "foreground": "#2c2b2a",
+    "inset": "#f0f0ef",
+    "border": "#dddcdb",
+    "input-border": "#b0afae",
+    "muted": "#f0f0ef",
+    "muted-foreground": "#5c5b5a",
+    "accent": "#ebebea"
+  },
+  "dark": {
+    "background": "#111419",
+    "foreground": "#c9ced4",
+    "inset": "#191d22",
+    "border": "#282d33",
+    "input-border": "#40454d",
+    "muted": "#191d22",
+    "muted-foreground": "#9299a2",
+    "accent": "#202429"
+  }
+}

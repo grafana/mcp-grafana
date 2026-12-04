@@ -11,7 +11,8 @@
   },
   "scripts": {
     "renderer": "node scripts/renderer.mjs",
-    "build": "pnpm run renderer && pnpm run build:lib && pnpm run build:apps",
+    "theme": "node scripts/theme.mjs",
+    "build": "pnpm run renderer && pnpm run theme --check && pnpm run build:lib && pnpm run build:apps",
     "build:lib": "vite build && tsc -p tsconfig.build.json",
     "build:apps": "pnpm run renderer && vite build --config viz-renderer.vite.config.ts && vite build --config grafana.vite.config.ts",
     "build:preview": "pnpm run renderer && vite build --config preview/vite.config.ts",
@@ -65,6 +66,7 @@
   "files": [
     "dist",
     "styles.css",
+    "theme.generated.css",
     "README.md"
   ]
 }
