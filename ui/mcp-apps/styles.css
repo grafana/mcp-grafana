@@ -33,6 +33,3 @@ html { font-size: 14px; }
 #grafana-portal-container, #grafana-portal-container *, #grafana-portal-container *::before, #grafana-portal-container *::after { box-sizing: border-box; }
 #grafana-portal-container [tabindex='-1']:focus { outline: none !important; }
 #grafana-portal-container fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
-/* Below the lg breakpoint, the time picker menu of @grafana/ui is 262px wide, wider than its From and To fields.
-   Until the viz Renderer has its own picker, the menu takes the width of its content. */
-@media (max-width: 1199.98px) { #grafana-portal-container section[role='dialog'] > div { width: fit-content; } }
