@@ -199,6 +199,7 @@ func TestRequireUserCredentialsExpiredBearer(t *testing.T) {
 		name          string
 		forward       string
 		method        string
+		header        http.Header
 		wantStatus    int
 		wantChallenge string
 	}{
@@ -210,6 +211,9 @@ func TestRequireUserCredentialsExpiredBearer(t *testing.T) {
 		},
 		{name: "authorization not forwarded", forward: "Cookie", wantStatus: http.StatusUnauthorized},
 		{name: "preflight", forward: "Authorization", method: http.MethodOptions, wantStatus: http.StatusOK},
+		{name: "with a forwarded cookie", forward: "Authorization,Cookie", header: http.Header{"Cookie": {"grafana_session=x"}}, wantStatus: http.StatusOK},
+		{name: "with a token header", forward: "Authorization", header: http.Header{grafanaServiceAccountTokenHeader: {"t"}}, wantStatus: http.StatusOK},
+		{name: "with an unforwarded cookie", forward: "Authorization", header: http.Header{"Cookie": {"grafana_session=x"}}, wantStatus: http.StatusUnauthorized, wantChallenge: `Bearer error="invalid_token", error_description="The access token expired"`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -225,6 +229,9 @@ func TestRequireUserCredentialsExpiredBearer(t *testing.T) {
 			}
 			req := httptest.NewRequest(method, "/mcp", nil)
 			req.Header.Set("Authorization", expired)
+			for k, vs := range tc.header {
+				req.Header.Set(k, vs[0])
+			}
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, req)
 			assert.Equal(t, tc.wantStatus, rec.Code)

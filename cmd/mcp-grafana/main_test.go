@@ -1300,6 +1300,23 @@ func TestCORSMiddlewarePreflight(t *testing.T) {
 	}
 }
 
+// A browser client must be able to read the 401 challenge, so it can tell an
+// expired token from a missing one.
+func TestCORSMiddlewareExposesChallenge(t *testing.T) {
+	h := corsMiddleware([]string{"https://app.example"}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+	req.Header.Set("Origin", "https://app.example")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	exposed := strings.Split(rec.Header().Get("Access-Control-Expose-Headers"), ", ")
+	assert.Contains(t, exposed, "Mcp-Session-Id")
+	assert.Contains(t, exposed, "WWW-Authenticate")
+}
+
 func TestHTTPSecurityConfigCORSOrigins(t *testing.T) {
 	cases := []struct {
 		name           string

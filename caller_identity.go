@@ -92,9 +92,14 @@ func RequireUserCredentials(identityHeaders []string, logger *slog.Logger) func(
 		}
 	}
 	forwardsAuthorization := containsFold(forwarded, "Authorization")
+	forwardedExceptAuthorization := slices.DeleteFunc(slices.Clone(forwarded), func(name string) bool {
+		return strings.EqualFold(name, "Authorization")
+	})
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if forwardsAuthorization && r.Method != http.MethodOptions && bearerJWTExpired(r, time.Now()) {
+			// An expired bearer is rejected only when it is the request's sole credential.
+			if forwardsAuthorization && r.Method != http.MethodOptions &&
+				!hasUserCredentials(r, forwardedExceptAuthorization) && bearerJWTExpired(r, time.Now()) {
 				logger.Warn("Rejected request with an expired bearer token",
 					"remote_addr", r.RemoteAddr, "method", r.Method, "path", r.URL.Path)
 				w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token", error_description="The access token expired"`)
