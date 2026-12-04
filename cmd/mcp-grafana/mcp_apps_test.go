@@ -8,11 +8,13 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
 
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 	"github.com/grafana/mcp-grafana/v2/tools"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/net/html"
 )
 
 func TestExplicitAppRegistration(t *testing.T) {
@@ -195,12 +197,35 @@ func decodeJSEscape(escape string) string {
 	return escape[1:] // JS identity escape, e.g. \' or \`
 }
 
-func pageResourceURIs(body string) []string {
-	uris := pageResourceURI.FindAllString(body, -1)
+func literalResourceURIs(text string) []string {
+	uris := pageResourceURI.FindAllString(text, -1)
 	for i, uri := range uris {
 		switch uri[0] {
 		case '\'', '"', '`':
 			uris[i] = jsStringEscape.ReplaceAllStringFunc(uri[1:len(uri)-1], decodeJSEscape)
+		}
+	}
+	return uris
+}
+
+func pageResourceURIs(body string) []string {
+	var uris []string
+	z := html.NewTokenizer(strings.NewReader(body))
+	for tt := z.Next(); tt != html.ErrorToken; tt = z.Next() {
+		switch tt {
+		case html.StartTagToken, html.SelfClosingTagToken:
+			for _, attr := range z.Token().Attr {
+				// A URI-valued attribute reaches the App with HTML character references resolved.
+				value := strings.TrimSpace(attr.Val)
+				if strings.HasPrefix(value, "ui://") && !strings.ContainsFunc(value, unicode.IsSpace) {
+					uris = append(uris, value)
+				} else {
+					uris = append(uris, literalResourceURIs(value)...)
+				}
+			}
+		case html.TextToken, html.CommentToken:
+			// The tokenizer preserves character references inside script text.
+			uris = append(uris, literalResourceURIs(string(z.Text()))...)
 		}
 	}
 	return uris
@@ -263,11 +288,11 @@ func TestCheckPageResourceDeclarations(t *testing.T) {
 	const chart = "ui://example/chart.js?v=1#main"
 	const extra = "ui://example/chart.js?v=2#main"
 	declared := map[string]bool{chart: true}
-	uri := pageResourceURIs("'" + chart + "'")
+	uri := literalResourceURIs("'" + chart + "'")
 	require.NoError(t, checkPageResourceDeclarations(page, uri, declared, nil))
 
 	t.Run("page adds a read", func(t *testing.T) {
-		uris := pageResourceURIs("[\"" + chart + "\", `" + extra + "`]")
+		uris := literalResourceURIs("[\"" + chart + "\", `" + extra + "`]")
 		err := checkPageResourceDeclarations(page, uris, declared, nil)
 		require.ErrorContains(t, err, page)
 		require.ErrorContains(t, err, extra)
@@ -288,7 +313,7 @@ func TestCheckPageResourceDeclarations(t *testing.T) {
 		const prefix = "ui://example/chart.js"
 		const full = prefix + "'preview.js"
 		for _, literal := range []string{"`" + full + "`", `"` + full + `"`, `'` + prefix + `\'preview.js'`} {
-			uris := pageResourceURIs(literal)
+			uris := literalResourceURIs(literal)
 			err := checkPageResourceDeclarations(page, uris, map[string]bool{prefix: true}, nil)
 			require.ErrorContains(t, err, page)
 			require.ErrorContains(t, err, full)
@@ -297,8 +322,22 @@ func TestCheckPageResourceDeclarations(t *testing.T) {
 	})
 	t.Run("static string escapes", func(t *testing.T) {
 		const literal = `'ui://example/\x27\u0027\u{27}/\uD83D\uDE00/\\\'end'`
-		require.Equal(t, []string{"ui://example/'''/😀/\\'end"}, pageResourceURIs(literal))
-		require.Equal(t, []string{"ui://example/next"}, pageResourceURIs("`ui://example/\\\r\nnext`"))
-		require.Equal(t, []string{"ui://example/\x00\v"}, pageResourceURIs(`"ui://example/\0\v"`))
+		require.Equal(t, []string{"ui://example/'''/😀/\\'end"}, literalResourceURIs(literal))
+		require.Equal(t, []string{"ui://example/next"}, literalResourceURIs("`ui://example/\\\r\nnext`"))
+		require.Equal(t, []string{"ui://example/\x00\v"}, literalResourceURIs(`"ui://example/\0\v"`))
+	})
+	t.Run("HTML attributes and script text", func(t *testing.T) {
+		const source = "ui://example/view?theme=dark&amp;tab=2"
+		const decoded = "ui://example/view?theme=dark&tab=2"
+		attr := `<div data-uri="` + source + `"></div>`
+		script := `<script>const uri = "` + source + `";</script>`
+		uris := pageResourceURIs(attr)
+		err := checkPageResourceDeclarations(page, uris, map[string]bool{source: true}, nil)
+		require.ErrorContains(t, err, page)
+		require.ErrorContains(t, err, decoded)
+		require.NoError(t, checkPageResourceDeclarations(page, uris, map[string]bool{decoded: true}, nil))
+		require.Equal(t, []string{decoded, source}, pageResourceURIs(attr+script))
+		require.Equal(t, []string{decoded, chart}, pageResourceURIs(`<div data-uris="`+source+` `+chart+`"></div>`))
+		require.Equal(t, []string{`ui://example/it's-here`}, pageResourceURIs(`<img data-uri="ui://example/it&#39;s-here"/>`))
 	})
 }
