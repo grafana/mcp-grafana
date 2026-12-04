@@ -17,7 +17,7 @@ import type { Renderer } from './loadRenderer';
 import { buildVizSpec, shownChart, type VizArgs, type VizSpec, vizCharts, vizDatasourceLabel } from './vizSpec';
 
 /** The controls of the App in the Renderer toolbar: one row that gives up width first (renderer.81, renderer.89). */
-const toolbarStartClass = css({ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 });
+const toolbarStartClass = css({ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 });
 // The Renderer root has the panel background of its theme, which the visual refresh theme makes darker than the card.
 // The card shows through, so the toolbar sits on the card above the chart, as it does in Grafana.
 const rendererClass = css({ '& > div': { background: 'transparent' } });

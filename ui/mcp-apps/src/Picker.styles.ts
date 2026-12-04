@@ -12,11 +12,17 @@ export const getPickerStyles = () => {
     picker: css({ position: 'relative' }),
 
     /**
-     * The xs secondary Button, kept in the Renderer toolbar. The Renderer resets the type, color and corners of the
+     * The secondary toolbar Button, sized to match the Renderer controls. The Renderer resets the type, color and corners of the
      * buttons in it with `.root:where(.root) button` (0,1,1), which beats a Button class (0,1,0); `&&` is (0,2,0).
      */
     trigger: css({
       '&&': {
+        boxSizing: 'border-box',
+        height: 28,
+        minHeight: 28,
+        padding: '0 11px',
+        gap: spacing[2],
+        '& > svg': { width: 16, height: 16, flexShrink: 0 },
         borderRadius: borderRadius.md,
         color: colors.surface.foreground,
         fontFamily: typography.fontFamily.ui,

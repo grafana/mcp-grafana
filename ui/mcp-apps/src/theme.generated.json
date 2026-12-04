@@ -1,5 +1,12 @@
 {
   "light": {
+    "field-background": "#ffffff",
+    "field-border": "#dddcdb",
+    "field-border-hover": "#b0afae",
+    "field-text": "#2c2b2a",
+    "field-placeholder": "#6b6a69",
+    "field-focus": "#da6900",
+    "field-focus-gap": "#ffffff",
     "primary": "#121111",
     "primary-hover": "rgb(65, 64, 64)",
     "primary-text": "#ffffff",
@@ -16,6 +23,13 @@
     "accent": "#ebebea"
   },
   "dark": {
+    "field-background": "#111419",
+    "field-border": "#282d33",
+    "field-border-hover": "#40454d",
+    "field-text": "#c9ced4",
+    "field-placeholder": "#7e858f",
+    "field-focus": "#da6900",
+    "field-focus-gap": "#040608",
     "primary": "#dadee3",
     "primary-hover": "rgb(185, 188, 192)",
     "primary-text": "#000000",

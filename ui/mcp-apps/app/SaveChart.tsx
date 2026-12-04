@@ -29,12 +29,22 @@ const buildStyles = () => {
   const input = {
     width: '100%',
     boxSizing: 'border-box' as const,
-    padding: `${spacing[1]} ${spacing[2]}`,
-    font: 'inherit',
-    color: colors.surface.foreground,
-    background: colors.surface.background,
-    border: `${borderWidth.thin} solid ${colors.line.input}`,
-    borderRadius: borderRadius.sm,
+    padding: `0 ${spacing[2]}`,
+    minHeight: 28,
+    fontFamily: typography.fontFamily.ui,
+    fontSize: typography.fontSize.ui.md,
+    lineHeight: '22px',
+    color: 'var(--mcp-field-text)',
+    background: 'var(--mcp-field-background)',
+    border: `${borderWidth.thin} solid var(--mcp-field-border)`,
+    borderRadius: borderRadius.md,
+    '&:hover': { borderColor: 'var(--mcp-field-border-hover)' },
+    '&::placeholder': { color: 'var(--mcp-field-placeholder)', opacity: 1 },
+    '&:focus': {
+      outline: '2px dotted transparent',
+      outlineOffset: 2,
+      boxShadow: '0 0 0 2px var(--mcp-field-focus-gap), 0 0 0 3px var(--mcp-field-focus)',
+    },
   };
   const popover = {
     position: 'fixed' as const,
