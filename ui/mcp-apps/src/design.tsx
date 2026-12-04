@@ -28,7 +28,7 @@ export const getDesignTokens = () => ({
     surface: { background: 'var(--mcp-background)', foreground: 'var(--mcp-foreground)', cardForeground: 'var(--mcp-foreground)', inset: 'var(--mcp-inset)', insetForeground: 'var(--mcp-foreground)' },
     line: { border: 'var(--mcp-border)', input: 'var(--mcp-input-border)', ring: 'var(--mcp-ring)' },
     interactive: { muted: 'var(--mcp-muted)', mutedForeground: 'var(--mcp-muted-foreground)', mutedForegroundSubtle: 'var(--mcp-muted-foreground)', accent: 'var(--mcp-accent)', primary: 'var(--mcp-primary)' },
-    status: { success: 'var(--mcp-success)', successSubtleForeground: 'var(--mcp-success-text)', destructive: 'var(--mcp-error)', destructiveSubtleForeground: 'var(--mcp-error-text)', info: 'var(--mcp-info)', infoSubtleForeground: 'var(--mcp-info-text)' },
+    status: { success: 'var(--mcp-success)', successSubtleForeground: 'var(--mcp-success-text)', destructive: 'var(--mcp-error)', destructiveSubtleForeground: 'var(--mcp-error-text)', info: 'var(--mcp-info)', infoSubtleForeground: 'var(--mcp-info-text)', warning: 'var(--mcp-warning)', warningSubtleForeground: 'var(--mcp-warning-text)' },
   } },
 });
 

@@ -3,8 +3,8 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { createPortal } from 'react-dom';
 
 import type { MessageRequest, RefreshRequest, RenderHandle, RenderState } from '../renderer/renderer.js';
+import { isSafeGrafanaUrl } from '../src/grafanaLink';
 import { type McpAppFeedback, McpAppShell } from '../src/McpAppShell';
-import { Button } from '../src/design';
 import { QueryBlock, type QueryBlockQuery } from '../src/QueryBlock';
 import '../styles.css';
 import type { AppHostState } from './appHostState';
@@ -20,9 +20,6 @@ import { buildVizSpec, shownChart, type VizArgs, type VizSpec, vizCharts, vizDat
 const toolbarStartClass = css({ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 });
 /** The options that a save dropped, on their own line below the dashboard. */
 const droppedClass = css({ display: 'block' });
-// The link is an xs button, taller than a line of the message: negative margins keep it in the line box, so the text
-// stays level with the icon and Close, as the action of the shell does.
-const openClass = css({ marginBlock: -6, verticalAlign: 'baseline' });
 
 // The query text of the common data sources: Prometheus and Loki, SQL, Graphite, and others.
 const QUERY_TEXT_FIELDS = ['expr', 'rawSql', 'query', 'queryText', 'target'];
@@ -43,42 +40,13 @@ export function queryTexts(args: VizArgs): QueryBlockQuery[] {
 }
 
 /**
- * The outcome of a save (save.50): the title of the dashboard, a link to it, and the options that it dropped. After
- * invalid-options, it also says that the panel has the default options (save.51).
+ * The outcome of a save (save.50): the dashboard and the options that it dropped. After invalid-options, it also says
+ * that the panel has the default options (save.51). The link to the dashboard is the action of the banner.
  */
-function SavedMessage({
-  saved,
-  defaults,
-  onOpen,
-}: {
-  saved: SaveResult;
-  defaults?: boolean;
-  onOpen: (url: string) => void;
-}) {
-  const { kind, target } = savedTarget(saved);
-  const { title, url } = target;
+function SavedMessage({ saved, defaults }: { saved: SaveResult; defaults?: boolean }) {
   return (
     <>
-      Saved to {title}.{' '}
-      {url && (
-        <Button
-          variant="ghost"
-          size="xs"
-          className={openClass}
-          render={
-            <a
-              href={url}
-              onClick={(event) => {
-                // The iframe cannot navigate itself; the Host opens the link (spec.7).
-                event.preventDefault();
-                onOpen(url);
-              }}
-            />
-          }
-        >
-          Open {kind}
-        </Button>
-      )}
+      Saved to {savedTarget(saved).target.title}.
       {defaults && (
         <span className={droppedClass}>
           The options of this chart are not valid now. The panel has the default options.
@@ -112,7 +80,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
       : {
           tone: 'error',
           message: <VizMessageError {...vizMessage} />,
-          action: { label: 'Close', onClick: host.closeVizMessage },
+          onDismiss: { onClick: host.closeVizMessage },
         };
   // A failed load of the Renderer. GrafanaApplication remounts this view for each new result, which clears it.
   const [loadFailure, setLoadFailure] = useState<string>();
@@ -127,6 +95,8 @@ export function VizApplication({ host }: { host: AppHostState }) {
   const sendSaveToChat = vizSave?.chat && state.messages && !messageSending ? host.sendVizSave : undefined;
   // While the form is open, it shows the wait and a failed save itself (save.49, save.52). A saved panel shows also
   // while a newer save waits (save.56); Close then waits too. With the form closed, a failed save shows over it.
+  const saved = vizSave?.saved && savedTarget(vizSave.saved);
+  const savedUrl = saved?.target.url;
   const saveFeedback: McpAppFeedback | undefined = !vizSave
     ? undefined
     : !saveOpen && !vizSave.saving && vizSave.error
@@ -134,19 +104,17 @@ export function VizApplication({ host }: { host: AppHostState }) {
           tone: 'error',
           message: vizSave.error,
           // Close, also for a refused save: Send to chat is in the form (save.53).
-          action: { label: 'Close', onClick: host.closeVizSave },
+          onDismiss: { onClick: host.closeVizSave },
         }
       : vizSave.saved
         ? {
             tone: 'success',
-            message: (
-              <SavedMessage
-                saved={vizSave.saved}
-                defaults={vizSave.defaults}
-                onOpen={(url) => host.openInGrafana({ url })}
-              />
-            ),
-            action: { label: 'Close', onClick: host.closeVizSave, disabled: vizSave.saving },
+            message: <SavedMessage saved={vizSave.saved} defaults={vizSave.defaults} />,
+            ...(isSafeGrafanaUrl(savedUrl) && {
+              // The iframe cannot navigate itself; the Host opens the link (spec.7).
+              action: { label: `Open ${saved!.kind}`, onClick: () => host.openInGrafana({ url: savedUrl }) },
+            }),
+            onDismiss: { onClick: host.closeVizSave, disabled: vizSave.saving },
           }
         : saveOpen
           ? undefined

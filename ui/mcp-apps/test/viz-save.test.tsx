@@ -236,8 +236,8 @@ describe.each([
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     const { dashboard, dropped } = saveResult.structuredContent;
     expect(screen.getByText(new RegExp(`Saved to ${dashboard.title}\\.`))).toBeTruthy();
-    const link = screen.queryByRole('link', { name: 'Open dashboard' });
-    expect(link?.getAttribute('href') ?? undefined).toBe(dashboard.url);
+    const link = screen.queryByRole('button', { name: 'Open dashboard' });
+    expect(!!link).toBe(!!dashboard.url);
     for (const path of dropped) expect(screen.getByText(new RegExp(path.replaceAll('.', '\\.')))).toBeTruthy();
     expect(!!screen.queryByText(/The panel has the default options\./)).toBe(!!retryArgs);
     if (link) {
@@ -245,6 +245,27 @@ describe.each([
       expect(app.openLink).toHaveBeenCalledWith({ url: dashboard.url });
     }
   });
+});
+
+describe('saved dashboard link', () => {
+  it.each(['javascript:alert(1)', 'data:text/html,x', 'https://user:pass@grafana.example/d/x'])(
+    'shows no Open dashboard for %s',
+    async (url) => {
+      const saved = readVizFixture('save-result', 'save-result.json');
+      const saveResult = {
+        ...saved,
+        structuredContent: { ...saved.structuredContent, dashboard: { ...saved.structuredContent.dashboard, url } },
+      };
+      const { chart, ...target } = readVizFixture('save-result', 'save-args.json');
+      await view(tools({ save: async () => saveResult, hits: targetHits(target) }), withSave(true), chart);
+      fireEvent.click(saveButton()!);
+      await pickTarget(target);
+      fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(screen.queryByRole('button', { name: 'Open dashboard' })).toBeNull();
+    },
+  );
 });
 
 describe('save retry (save.51)', () => {

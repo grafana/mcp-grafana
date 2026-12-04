@@ -217,10 +217,10 @@ describe('save to a notebook', () => {
 
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     expect(save.mock.calls[0][0]).toMatchObject({ notebookUid: 'nb-2' });
-    // The banner names the notebook and links to it.
+    // The banner names the notebook, and its action opens it.
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByText(/Saved to Latency investigation\./)).toBeTruthy();
-    fireEvent.click(screen.getByRole('link', { name: 'Open notebook' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open notebook' }));
     expect(app.openLink).toHaveBeenCalledWith({ url: 'https://grafana.example/notebooks/nb-1' });
   });
 

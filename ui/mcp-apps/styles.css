@@ -13,6 +13,7 @@
   --mcp-primary: #1f5fbf; --mcp-primary-hover: #194f9f; --mcp-primary-text: #fff;
   --mcp-success: #208549; --mcp-success-text: #176a3a; --mcp-error: #ce354d;
   --mcp-error-text: #a32238; --mcp-info: #3274c8; --mcp-info-text: #245eaa;
+  --mcp-warning: #b37d10; --mcp-warning-text: #8a5f00;
 }
 [data-color-mode='dark'] {
   color-scheme: dark;
@@ -22,6 +23,7 @@
   --mcp-primary: #5794ed; --mcp-primary-hover: #77a9f0; --mcp-primary-text: #111820;
   --mcp-success: #56c785; --mcp-success-text: #79d9a0; --mcp-error: #ff7384;
   --mcp-error-text: #ff9aa6; --mcp-info: #75adf0; --mcp-info-text: #a2c7f5;
+  --mcp-warning: #f2b84b; --mcp-warning-text: #f5cb7a;
 }
 /* The viz Renderer draws with @grafana/ui, which expects Grafana's GlobalStyles. These are the parts it needs:
    GlobalStyles itself would restyle the whole page. The App's own styles size in px, so the root size changes only

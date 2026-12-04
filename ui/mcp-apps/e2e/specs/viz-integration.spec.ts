@@ -355,7 +355,7 @@ test('Save in the Renderer toolbar saves the chart to a dashboard and links to i
   await expect(app.getByText(/Saved to HTTP overview\./)).toBeVisible();
   await expect(app.getByText(/Options not saved: options\.animation\.enabled/)).toBeVisible();
   await info.attach('saved', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
-  await app.getByRole('link', { name: 'Open dashboard' }).click();
+  await app.getByRole('button', { name: 'Open dashboard' }).click();
   await expect.poll(() => events(page, 'open-link')).toEqual([
     { url: 'http://localhost:3000/d/save-target?from=now-15m&to=now' },
   ]);
@@ -421,7 +421,18 @@ test('the banner of a refused save closes with Close (save.53)', async ({ page }
   const banner = app.getByText('The App could not save the chart. Ask in the chat to save it.');
   await expect(banner).toBeVisible();
   await expect(app.getByRole('button', { name: 'Send to chat' })).toHaveCount(0);
-  await app.getByRole('button', { name: 'Close' }).click();
+  // With no action, no empty track keeps a second gap before Close or a row under the message, also when narrow.
+  const close = app.getByRole('button', { name: 'Close' });
+  const alert = close.locator('..');
+  const fits = async () => {
+    const [a, c, m] = await Promise.all([alert, close, banner].map(async (l) => (await l.boundingBox())!));
+    expect(c.x - (m.x + m.width)).toBeLessThanOrEqual(9);
+    expect(a.y + a.height - Math.max(m.y + m.height, c.y + c.height)).toBeLessThanOrEqual(9);
+  };
+  await fits();
+  await page.getByRole('button', { name: 'Resize', exact: true }).click();
+  await fits();
+  await close.click();
   await expect(banner).toHaveCount(0);
   expect(await events(page, 'message')).toEqual([]);
 });
@@ -489,14 +500,14 @@ test('Save opens a menu of targets, and saves the chart to a notebook', async ({
   await expect.poll(saves).toEqual([{ notebookUid: 'nb-2', chart: { ...args, type: 'timeseries' } }]);
   await expect(form).toHaveCount(0);
   await expect(app.getByText(/Saved to Error budget\./)).toBeVisible();
-  // The link in the message does not push the text below the icon and Close.
+  // The message, Open notebook and Close sit level on one line.
   const banner = app.getByRole('status').filter({ hasText: 'Saved to Error budget.' });
   const middle = async (l: typeof banner) => { const b = (await l.boundingBox())!; return b.y + b.height / 2; };
   const line = await middle(banner);
   expect(Math.abs(line - await middle(app.getByRole('button', { name: 'Close' })))).toBeLessThan(2);
-  expect(Math.abs(line - await middle(app.getByRole('link', { name: 'Open notebook' })))).toBeLessThan(2);
+  expect(Math.abs(line - await middle(app.getByRole('button', { name: 'Open notebook' })))).toBeLessThan(2);
   await info.attach('saved-notebook', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
-  await app.getByRole('link', { name: 'Open notebook' }).click();
+  await app.getByRole('button', { name: 'Open notebook' }).click();
   await expect.poll(() => events(page, 'open-link')).toEqual([
     { url: 'http://localhost:3000/notebooks/nb-2?from=now-15m&to=now' },
   ]);
