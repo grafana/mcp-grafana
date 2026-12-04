@@ -6,10 +6,12 @@ import (
 	"net/url"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/grafana/incident-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
@@ -95,44 +97,6 @@ func TestExtractIncidentClientCached_KeysOnBasicAuth(t *testing.T) {
 	assert.Same(t, alice, clientFor("alice"))
 	assert.NotSame(t, alice, clientFor("bob"))
 	assert.NotSame(t, alice, clientFor(""))
-}
-
-func TestClientCache_ConcurrentAccess(t *testing.T) {
-	cache := NewClientCache(nil)
-	defer cache.Close()
-
-	key := clientCacheKey{url: "http://localhost:3000", apiKey: "test-key", orgID: 1}
-
-	var mu sync.Mutex
-	createCount := 0
-
-	createFn := func() *GrafanaClient {
-		mu.Lock()
-		createCount++
-		mu.Unlock()
-		return &GrafanaClient{}
-	}
-
-	const numGoroutines = 50
-	var wg sync.WaitGroup
-	wg.Add(numGoroutines)
-
-	clients := make([]*GrafanaClient, numGoroutines)
-	for i := 0; i < numGoroutines; i++ {
-		go func(idx int) {
-			defer wg.Done()
-			clients[idx] = cache.GetOrCreateGrafanaClient(key, createFn)
-		}(i)
-	}
-	wg.Wait()
-
-	// All goroutines should get the same client
-	for i := 1; i < numGoroutines; i++ {
-		assert.Same(t, clients[0], clients[i], "All goroutines should get the same cached client")
-	}
-
-	// createFn should be called exactly once
-	assert.Equal(t, 1, createCount, "Client should be created exactly once")
 }
 
 func TestClientCache_DifferentCredentials(t *testing.T) {
@@ -273,4 +237,139 @@ func TestClientCache_MetricsUseInjectedMeterProvider(t *testing.T) {
 	assert.True(t, names["mcp.client_cache.hits"])
 	assert.True(t, names["mcp.client_cache.misses"])
 	assert.True(t, names["mcp.client_cache.size"])
+}
+
+// clientCacheCases drives each GetOrCreate method the same way. get calls it
+// with a createFn that runs create and returns nil when create returns false.
+var clientCacheCases = []struct {
+	clientType string
+	get        func(c *ClientCache, key clientCacheKey, create func() bool) any
+}{
+	{"grafana", func(c *ClientCache, key clientCacheKey, create func() bool) any {
+		return c.GetOrCreateGrafanaClient(key, func() *GrafanaClient {
+			if !create() {
+				return nil
+			}
+			return &GrafanaClient{}
+		})
+	}},
+	{"incident", func(c *ClientCache, key clientCacheKey, create func() bool) any {
+		return c.GetOrCreateIncidentClient(key, func() *incident.Client {
+			if !create() {
+				return nil
+			}
+			return &incident.Client{}
+		})
+	}},
+	{"kubernetes", func(c *ClientCache, key clientCacheKey, create func() bool) any {
+		return c.GetOrCreateK8sClient(key, func() *KubernetesClient {
+			if !create() {
+				return nil
+			}
+			return &KubernetesClient{}
+		})
+	}},
+}
+
+func TestClientCache_ConcurrentCallersShareOneCreate(t *testing.T) {
+	for _, tc := range clientCacheCases {
+		t.Run(tc.clientType, func(t *testing.T) {
+			cache := NewClientCache(nil)
+			defer cache.Close()
+			key := clientCacheKey{url: "http://localhost:3000", apiKey: "key", orgID: 1}
+
+			// createFn blocks until every caller has started, so without
+			// deduplication each caller would create its own client.
+			release := make(chan struct{})
+			var mu sync.Mutex
+			creates := 0
+			create := func() bool {
+				mu.Lock()
+				creates++
+				mu.Unlock()
+				<-release
+				return true
+			}
+
+			const callers = 20
+			clients := make([]any, callers)
+			var wg sync.WaitGroup
+			for i := range callers {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					clients[i] = tc.get(cache, key, create)
+				}()
+			}
+			time.Sleep(50 * time.Millisecond)
+			close(release)
+			wg.Wait()
+
+			assert.Equal(t, 1, creates)
+			require.NotNil(t, clients[0])
+			for _, c := range clients[1:] {
+				assert.Same(t, clients[0], c)
+			}
+		})
+	}
+}
+
+func TestClientCache_NilClientIsNotCached(t *testing.T) {
+	for _, tc := range clientCacheCases {
+		t.Run(tc.clientType, func(t *testing.T) {
+			if tc.clientType != "kubernetes" {
+				t.Skip("nil client caching differs per type")
+			}
+			cache := NewClientCache(nil)
+			defer cache.Close()
+			key := clientCacheKey{url: "http://localhost:3000", apiKey: "key", orgID: 1}
+
+			assert.Nil(t, tc.get(cache, key, func() bool { return false }))
+
+			created := false
+			client := tc.get(cache, key, func() bool { created = true; return true })
+			assert.True(t, created, "a nil result must not be served from the cache")
+			assert.NotNil(t, client)
+		})
+	}
+}
+
+func TestClientCache_MetricsPerClientType(t *testing.T) {
+	for _, tc := range clientCacheCases {
+		t.Run(tc.clientType, func(t *testing.T) {
+			reader := sdkmetric.NewManualReader()
+			cache := NewClientCache(nil, WithClientCacheMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))))
+			defer cache.Close()
+
+			create := func() bool { return true }
+			tc.get(cache, clientCacheKey{url: "a"}, create)
+			tc.get(cache, clientCacheKey{url: "a"}, create)
+			tc.get(cache, clientCacheKey{url: "b"}, create)
+
+			var data metricdata.ResourceMetrics
+			require.NoError(t, reader.Collect(context.Background(), &data))
+			want := attribute.NewSet(attribute.String("client.type", tc.clientType))
+			got := map[string]int64{}
+			for _, m := range data.ScopeMetrics[0].Metrics {
+				switch d := m.Data.(type) {
+				case metricdata.Sum[int64]:
+					for _, dp := range d.DataPoints {
+						require.True(t, dp.Attributes.Equals(&want), "%s has attributes %v", m.Name, dp.Attributes.ToSlice())
+						got[m.Name] = dp.Value
+					}
+				case metricdata.Gauge[int64]:
+					for _, dp := range d.DataPoints {
+						require.True(t, dp.Attributes.Equals(&want), "%s has attributes %v", m.Name, dp.Attributes.ToSlice())
+						got[m.Name] = dp.Value
+					}
+				}
+			}
+			assert.Equal(t, map[string]int64{
+				"mcp.client_cache.lookups": 3,
+				"mcp.client_cache.hits":    1,
+				"mcp.client_cache.misses":  2,
+				"mcp.client_cache.size":    2,
+			}, got)
+		})
+	}
 }
