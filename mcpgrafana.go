@@ -1226,9 +1226,10 @@ var ExtractGrafanaInfoFromEnv StdioContextFunc = func(ctx context.Context) conte
 // half-written while it is updated.
 func TokenFileRefreshMiddleware() mcp.Middleware {
 	var (
-		mu      sync.Mutex
-		applied string
-		seeded  bool
+		mu             sync.Mutex
+		applied        string
+		seeded         bool
+		cachedIncident *incident.Client // rebuilt client for applied; nil when stale
 	)
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -1263,23 +1264,40 @@ func TokenFileRefreshMiddleware() mcp.Middleware {
 
 			// Always carry the token on the request context: the tool call needs
 			// it even when it is unchanged since the last call.
+			startupKey := cfg.APIKey
 			cfg.APIKey = apiKey
 			ctx = WithGrafanaConfig(ctx, cfg)
 
+			_, hasIncident := ctx.Value(incidentClientKey{}).(*incident.Client)
+			// True for every call whose token differs from the startup client's,
+			// not only the call that observed the rotation: each call starts from
+			// the startup context, so the rebuilt client must be injected again.
+			needsInjection := hasIncident && apiKey != startupKey
+
 			mu.Lock()
-			changed := apiKey != applied
-			if changed {
+			if apiKey != applied {
 				applied = apiKey
+				cachedIncident = nil
 			}
+			cached := cachedIncident
 			mu.Unlock()
 
 			// The Incident client bakes its bearer token in when it is built, so
-			// the startup client keeps the token it saw then. Rebuild it only
-			// when the token actually changed, mirroring the HTTP path.
-			if changed {
-				if _, ok := ctx.Value(incidentClientKey{}).(*incident.Client); ok {
-					ctx = context.WithValue(ctx, incidentClientKey{}, newIncidentClientFromConfig(ctx, cfg.URL, apiKey))
+			// the startup client keeps the token it saw then. Reuse the cached
+			// rebuild while the token is unchanged.
+			if needsInjection {
+				if cached == nil {
+					cached = newIncidentClientFromConfig(ctx, cfg.URL, apiKey)
+					// Cache only if the token applied is still this one: a
+					// concurrent call may have applied a newer token while this
+					// client was built, and caching it would then go stale.
+					mu.Lock()
+					if apiKey == applied {
+						cachedIncident = cached
+					}
+					mu.Unlock()
 				}
+				ctx = context.WithValue(ctx, incidentClientKey{}, cached)
 			}
 			return next(ctx, method, req)
 		}

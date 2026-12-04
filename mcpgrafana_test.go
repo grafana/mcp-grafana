@@ -3186,8 +3186,10 @@ func TestTokenFileRefreshMiddlewareUnreadableFirstCallUsesStartupToken(t *testin
 }
 
 // TestTokenFileRefreshMiddlewareDoesNotRebuildIncidentClientWhenUnchanged pins
-// the rebuild to a token change: an unchanged file must not allocate a new
-// Incident client on every call.
+// the rebuild to a token change and, crucially, that every later call with the
+// rotated token keeps using the rebuilt client. Each call starts from the
+// startup context, so injecting the new client only on the call that observes
+// the rotation would silently fall back to the startup bearer afterwards.
 func TestTokenFileRefreshMiddlewareDoesNotRebuildIncidentClientWhenUnchanged(t *testing.T) {
 	path := writeTokenFile(t, "t1")
 	t.Setenv("GRAFANA_URL", "http://grafana.test")
@@ -3197,24 +3199,44 @@ func TestTokenFileRefreshMiddlewareDoesNotRebuildIncidentClientWhenUnchanged(t *
 
 	ctx := ExtractGrafanaInfoFromEnv(context.Background())
 	ctx = ExtractIncidentClientFromEnv(ctx)
+	startup := IncidentClientFromContext(ctx)
+	require.NotNil(t, startup)
+	require.NotNil(t, startup.BeforeRequest)
 
 	var seen []*incident.Client
+	var auth []string
 	inner := func(ctx context.Context, _ string, _ mcp.Request) (mcp.Result, error) {
-		seen = append(seen, IncidentClientFromContext(ctx))
+		c := IncidentClientFromContext(ctx)
+		require.NotNil(t, c)
+		seen = append(seen, c)
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		require.NoError(t, c.BeforeRequest(req))
+		auth = append(auth, req.Header.Get("Authorization"))
 		return NewToolResultText("ok"), nil
 	}
 	handler := TokenFileRefreshMiddleware()(inner)
 
-	for i := 0; i < 2; i++ {
+	call := func() {
+		t.Helper()
 		_, err := handler(ctx, "tools/call", nil)
 		require.NoError(t, err)
 	}
+
+	call()
+	call()
 	require.Len(t, seen, 2)
-	assert.Same(t, seen[0], seen[1], "an unchanged token must not rebuild the Incident client")
+	assert.Same(t, startup, seen[0])
+	assert.Same(t, startup, seen[1], "an unchanged token must keep the startup client")
 
 	require.NoError(t, os.WriteFile(path, []byte("t2"), 0o600))
-	_, err := handler(ctx, "tools/call", nil)
-	require.NoError(t, err)
+	call()
 	require.Len(t, seen, 3)
-	assert.NotSame(t, seen[1], seen[2], "a rotated token must rebuild the Incident client")
+	assert.NotSame(t, startup, seen[2], "a rotated token must rebuild the Incident client")
+
+	call()
+	require.Len(t, seen, 4)
+	assert.Same(t, seen[2], seen[3], "a later call with the rotated token must reuse the rebuilt client")
+	assert.NotSame(t, startup, seen[3], "a later call must not fall back to the startup client")
+
+	assert.Equal(t, []string{"Bearer t1", "Bearer t1", "Bearer t2", "Bearer t2"}, auth)
 }
