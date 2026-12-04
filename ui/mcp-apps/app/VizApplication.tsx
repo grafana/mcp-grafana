@@ -1,6 +1,6 @@
 import { css } from '@emotion/css';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 
 import type { MessageRequest, RefreshRequest, RenderHandle, RenderState } from '../renderer/renderer.js';
 import { isSafeGrafanaUrl } from '../src/grafanaLink';
@@ -102,6 +102,22 @@ export function VizApplication({ host }: { host: AppHostState }) {
   // The start of the Renderer toolbar (renderer.81): the picker and Save share the row of the time controls. It goes
   // with each render, also with no control: a refresh can bring one, and an empty slot takes no height (renderer.82).
   const [toolbarStart] = useState(() => Object.assign(document.createElement('div'), { className: toolbarStartClass }));
+  // Grafana's time picker consumes outside interactions. Close it before a pointer
+  // interaction with our toolbar controls, allowing the original click to continue.
+  useEffect(() => {
+    const handoff = (event: PointerEvent) => {
+      if (!(event.target instanceof Node) || !toolbarStart.contains(event.target)) return;
+      const root = toolbarStart.closest('[data-testid="viz-renderer"]');
+      const time = root?.querySelector<HTMLButtonElement>(
+        'button[data-testid="data-testid TimePicker Open Button"][aria-expanded="true"]'
+      );
+      if (time) {
+        flushSync(() => time.click());
+      }
+    };
+    window.addEventListener('pointerdown', handoff, true);
+    return () => window.removeEventListener('pointerdown', handoff, true);
+  }, [toolbarStart]);
   // The form of a save. A new call remounts this view, which closes it.
   const [saveOpen, setSaveOpen] = useState(false);
   // save.53: only a Host that takes text messages gets the control that sends a refused save to the chat (state.20).

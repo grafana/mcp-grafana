@@ -86,12 +86,12 @@ export function Picker<T extends string>({
     const onScroll = (event: Event) => {
       if (!menuRef.current?.contains(event.target as Node)) dismiss();
     };
-    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('scroll', onScroll, true);
     window.addEventListener('resize', dismiss);
     return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('pointerdown', onPointerDown, true);
       document.removeEventListener('keydown', onKeyDown);
       document.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('resize', dismiss);

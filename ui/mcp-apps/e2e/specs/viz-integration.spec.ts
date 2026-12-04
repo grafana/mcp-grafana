@@ -541,3 +541,31 @@ test('Ask in chat in the query block sends the queries to the chat (state.38, st
   expect(message.content).toEqual([{ type: 'text', text: expect.stringContaining(`Explain the queries ${JSON.stringify(args.queries).slice(0, 20)}`) }]);
   expect(message.content[0].text).toContain(`of the data source ${JSON.stringify(args.datasourceUid)}`);
 });
+
+test('toolbar popovers dismiss outside and switch with one click', async ({ page }) => {
+  await page.goto('/?save=available');
+  const app = appFrame(page);
+  await rendered(app);
+  const picker = app.getByRole('button', { name: 'Chart: Time series' });
+  const save = app.getByRole('button', { name: 'Save', exact: true });
+  const form = app.getByRole('dialog', { name: 'Save to a dashboard' });
+  const time = app.getByTestId('data-testid TimePicker Open Button');
+  await picker.click();
+  await expect(app.getByRole('option', { name: 'Bar chart' })).toBeVisible();
+  await save.click();
+  await expect(form).toBeVisible();
+  await expect(app.getByRole('option', { name: 'Bar chart' })).toHaveCount(0);
+  await form.getByRole('textbox', { name: 'Title' }).fill('Keep my draft');
+  await picker.click();
+  await expect(app.getByRole('option', { name: 'Bar chart' })).toBeVisible();
+  await expect(form).toHaveCount(0);
+  await save.click();
+  await expect(form).toBeVisible();
+  await expect(form.getByRole('textbox', { name: 'Title' })).toHaveValue('Keep my draft');
+  await time.click();
+  await expect(form).toHaveCount(0);
+  await expect(app.getByPlaceholder('Type quick ranges e.g. 3h')).toBeVisible();
+  await save.click();
+  await expect(form).toBeVisible();
+  await expect(app.getByPlaceholder('Type quick ranges e.g. 3h')).toHaveCount(0);
+});
