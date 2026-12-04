@@ -15,7 +15,7 @@ describe.each(vizMessageFixtureSets)('vizMessageText: %s', (set) => {
   });
 });
 
-// fixtures.42: the text of Ask in chat for the queries.
+// fixtures.45: the text of Ask in chat for the queries.
 describe('vizQueryMessageText', () => {
   it('has fixture sets', () => {
     expect(vizQueryMessageFixtureSets.length).toBeGreaterThan(0);
@@ -29,5 +29,34 @@ describe('vizQueryMessageText', () => {
     const spec = readVizFixture('message-no-title', 'spec.json');
     const long = { ...spec, panel: { ...spec.panel, targets: [{ refId: 'A', expr: 'x'.repeat(4000) }] } };
     expect(vizQueryMessageText(long)).toBeUndefined();
+  });
+
+  // state.39: a character that state.23 would remove hides the control; an escape of JSON.stringify does not.
+  const spec = readVizFixture('message-no-title', 'spec.json');
+  const withPanel = (panel: object) => vizQueryMessageText({ ...spec, panel: { ...spec.panel, ...panel } });
+  const withTarget = (target: object) => withPanel({ targets: [{ refId: 'A', ...target }] });
+
+  it.each([
+    ['a direction mark in a string', { expr: 'up\u202E' }],
+    ['a zero-width space in a key', { 'ex\u200Bpr': 'up' }],
+    ['a run of joiners', { expr: 'a\u200D\u200Db' }],
+    ['a joiner at the end', { expr: 'up\u200D' }],
+    ['U+007F', { expr: 'up\u007F' }],
+    ['a string in a nested object', { model: { filters: [{ value: 'a\u2066b' }] } }],
+  ])('gives no text for %s in the targets', (_, target) => {
+    expect(withTarget(target)).toBeUndefined();
+  });
+
+  it('gives no text for a hidden character in the uid', () => {
+    expect(withPanel({ datasource: { ...spec.panel.datasource, uid: 'prom\u007F' } })).toBeUndefined();
+  });
+
+  it('gives no text with no array of targets or no string uid (state.38)', () => {
+    expect(withPanel({ targets: undefined })).toBeUndefined();
+    expect(withPanel({ datasource: {} })).toBeUndefined();
+  });
+
+  it('gives a text for a line break, which JSON.stringify escapes, and a joiner between two characters', () => {
+    expect(withTarget({ expr: 'sum(up)\n by (job)', legend: '👩\u200D💻' })).toContain('sum(up)\\n by (job)');
   });
 });

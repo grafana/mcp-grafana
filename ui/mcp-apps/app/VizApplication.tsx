@@ -74,10 +74,19 @@ export function VizApplication({ host }: { host: AppHostState }) {
     () => (vizArgs && viz ? queryMeta(vizArgs, viz, timeZone) : undefined),
     [vizArgs, viz, timeZone],
   );
-  // state.38, state.40: Ask in chat for the queries, when the Host takes text and the text fits.
+  // The last state of the Renderer. GrafanaApplication remounts this view for each call, which clears it.
+  const [renderState, setRenderState] = useState<RenderState['state']>();
+  // state.38 to state.40: Ask in chat for the queries, while the chart is ready or has no data, when the Host takes
+  // text and the text fits.
   const askQuery = useMemo(
-    () => (spec && state.messages && vizQueryMessageText(spec) !== undefined ? () => host.askVizQuery(spec) : undefined),
-    [host, spec, state.messages],
+    () =>
+      spec &&
+      state.messages &&
+      (renderState === 'ready' || renderState === 'no-data') &&
+      vizQueryMessageText(spec) !== undefined
+        ? () => host.askVizQuery(spec)
+        : undefined,
+    [host, spec, state.messages, renderState],
   );
   const messageFeedback: McpAppFeedback | undefined = !vizMessage
     ? undefined
@@ -158,7 +167,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
           queries={queries}
           meta={meta}
           onAsk={askQuery}
-          askBusy={!!vizMessage && 'sending' in vizMessage}
+          askBusy={messageSending}
         />
       )}
       {spec && !loadFailure ? (
@@ -172,7 +181,10 @@ export function VizApplication({ host }: { host: AppHostState }) {
           message={() => (host.getSnapshot().messages ? host.askVizPoint : undefined)}
           toolbarStart={toolbarStart}
           // GrafanaApplication remounts this view for each call, so the generation is the one of this spec.
-          onState={(renderState) => host.reportVizState(renderState, state.generation)}
+          onState={(next) => {
+            setRenderState(next.state);
+            host.reportVizState(next, state.generation);
+          }}
           onFailure={(message) => host.reportVizFailure(message, state.generation)}
         />
       ) : null}

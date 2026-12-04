@@ -458,11 +458,15 @@ describe('query block', () => {
 
 describe('Ask in chat for the queries (state.38 to state.41)', () => {
   const button = () => screen.queryByRole<HTMLButtonElement>('button', { name: 'Explain' });
+  // The state that the Renderer reports for the drawn spec.
+  const report = (state: 'ready' | 'no-data' | 'error') =>
+    act(() => renderer.render.mock.calls[0][2].onState({ state, notices: [] }));
 
   it('sends the query text of the drawn spec as a user message (state.39)', async () => {
     const sendMessage = vi.fn(async () => ({}));
     view(vi.fn(), true, true, { sendMessage });
     await waitFor(() => expect(renderer.render).toHaveBeenCalledTimes(1));
+    report('ready');
     fireEvent.click(button()!);
     const text = vizQueryMessageText(renderer.render.mock.calls[0][1]);
     expect(text).toMatch(/^Explain the queries \[\{"refId":"A",.*\] of the data source ".+" in the chart /);
@@ -472,6 +476,17 @@ describe('Ask in chat for the queries (state.38 to state.41)', () => {
   it('shows no control when the host takes messages with no text (state.38)', async () => {
     view(vi.fn(), true, true, { message: { image: {} } });
     await waitFor(() => expect(renderer.render).toHaveBeenCalledTimes(1));
+    report('ready');
+    expect(button()).toBeNull();
+  });
+
+  it('shows the control only while the state is ready or no-data (state.38)', async () => {
+    view(vi.fn(), true, true, { message: { text: {} } });
+    await waitFor(() => expect(renderer.render).toHaveBeenCalledTimes(1));
+    expect(button()).toBeNull();
+    report('no-data');
+    expect(button()).not.toBeNull();
+    report('error');
     expect(button()).toBeNull();
   });
 
@@ -480,6 +495,7 @@ describe('Ask in chat for the queries (state.38 to state.41)', () => {
     const sendMessage = vi.fn(() => new Promise((r) => (resolve = r)));
     view(vi.fn(), true, true, { sendMessage });
     await waitFor(() => expect(renderer.render).toHaveBeenCalledTimes(1));
+    report('ready');
     fireEvent.click(button()!);
     expect(button()!.disabled).toBe(true);
     fireEvent.click(button()!);
