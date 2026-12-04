@@ -278,8 +278,8 @@ func TestClientCache_ConcurrentCallersShareOneCreate(t *testing.T) {
 			defer cache.Close()
 			key := clientCacheKey{url: "http://localhost:3000", apiKey: "key", orgID: 1}
 
-			// createFn blocks until every caller has started, so without
-			// deduplication each caller would create its own client.
+			// createFn stays blocked while the callers start, so they overlap
+			// and, without deduplication, each would create its own client.
 			release := make(chan struct{})
 			var mu sync.Mutex
 			creates := 0
@@ -317,9 +317,6 @@ func TestClientCache_ConcurrentCallersShareOneCreate(t *testing.T) {
 func TestClientCache_NilClientIsNotCached(t *testing.T) {
 	for _, tc := range clientCacheCases {
 		t.Run(tc.clientType, func(t *testing.T) {
-			if tc.clientType != "kubernetes" {
-				t.Skip("nil client caching differs per type")
-			}
 			cache := NewClientCache(nil)
 			defer cache.Close()
 			key := clientCacheKey{url: "http://localhost:3000", apiKey: "key", orgID: 1}
@@ -345,6 +342,8 @@ func TestClientCache_MetricsPerClientType(t *testing.T) {
 			tc.get(cache, clientCacheKey{url: "a"}, create)
 			tc.get(cache, clientCacheKey{url: "a"}, create)
 			tc.get(cache, clientCacheKey{url: "b"}, create)
+			// A nil result counts as a lookup only: it is neither a miss nor cached.
+			tc.get(cache, clientCacheKey{url: "c"}, func() bool { return false })
 
 			var data metricdata.ResourceMetrics
 			require.NoError(t, reader.Collect(context.Background(), &data))
@@ -365,7 +364,7 @@ func TestClientCache_MetricsPerClientType(t *testing.T) {
 				}
 			}
 			assert.Equal(t, map[string]int64{
-				"mcp.client_cache.lookups": 3,
+				"mcp.client_cache.lookups": 4,
 				"mcp.client_cache.hits":    1,
 				"mcp.client_cache.misses":  2,
 				"mcp.client_cache.size":    2,

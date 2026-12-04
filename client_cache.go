@@ -86,7 +86,7 @@ func (k clientCacheKey) singleflightKey() string {
 
 // clientCacheMetrics holds OTel instruments for cache observability.
 type clientCacheMetrics struct {
-	lookups metric.Int64Counter // Total lookups (hits + misses)
+	lookups metric.Int64Counter // Total lookups, including nil results and callers that shared another caller's create
 	hits    metric.Int64Counter // Cache hits
 	misses  metric.Int64Counter // Cache misses (new client created)
 	size    metric.Int64Gauge   // Current number of cached clients
@@ -195,120 +195,57 @@ func NewClientCache(logger *slog.Logger, opts ...ClientCacheOption) *ClientCache
 	}
 }
 
-// GetOrCreateGrafanaClient returns a cached Grafana client for the given key,
-// or creates one using createFn if no cached client exists.
-// The createFn is called outside the cache lock via singleflight to avoid
-// blocking concurrent cache reads during slow client creation (e.g. network I/O).
-func (c *ClientCache) GetOrCreateGrafanaClient(key clientCacheKey, createFn func() *GrafanaClient) *GrafanaClient {
+// getOrCreate returns the client cached under key, or creates one with
+// createFn. createFn runs outside the cache lock, and singleflight makes
+// concurrent callers for the same key share one call. A nil client means
+// creation failed, so it is returned but not cached, and the next call retries.
+func getOrCreate[T any](c *ClientCache, clients *lru.Cache[clientCacheKey, *T], sf *singleflight.Group, clientType attribute.KeyValue, key clientCacheKey, createFn func() *T) *T {
 	ctx := context.Background()
-	typeAttr := metric.WithAttributes(attrClientTypeGrafana)
+	typeAttr := metric.WithAttributes(clientType)
 	c.metrics.lookups.Add(ctx, 1, typeAttr)
 
-	// Fast path: check the cache
-	if client, ok := c.grafanaClients.Get(key); ok {
+	if client, ok := clients.Get(key); ok {
 		c.metrics.hits.Add(ctx, 1, typeAttr)
 		return client
 	}
 
-	// Slow path: use singleflight to create outside the lock,
-	// deduplicating concurrent requests for the same key.
 	// Include every credential and override policy in the grouping key. The
 	// display String method is redacted and would merge distinct callers.
-	sfKey := key.singleflightKey()
-	val, _, _ := c.sfGrafana.Do(sfKey, func() (any, error) {
-		// Double-check after winning the singleflight race
-		if client, ok := c.grafanaClients.Get(key); ok {
-			return client, nil
-		}
-
-		// Create the client without holding any lock
-		client := createFn()
-
-		// Store the result
-		c.grafanaClients.Add(key, client)
-		c.metrics.misses.Add(ctx, 1, typeAttr)
-		c.metrics.size.Record(ctx, int64(c.grafanaClients.Len()), typeAttr)
-		c.logger.Debug("Cached new Grafana client", "key", key, "cache_size", c.grafanaClients.Len())
-
-		return client, nil
-	})
-
-	return val.(*GrafanaClient)
-}
-
-// GetOrCreateIncidentClient returns a cached incident client for the given key,
-// or creates one using createFn if no cached client exists.
-// The createFn is called outside the cache lock via singleflight to avoid
-// blocking concurrent cache reads during slow client creation.
-func (c *ClientCache) GetOrCreateIncidentClient(key clientCacheKey, createFn func() *incident.Client) *incident.Client {
-	ctx := context.Background()
-	typeAttr := metric.WithAttributes(attrClientTypeIncident)
-	c.metrics.lookups.Add(ctx, 1, typeAttr)
-
-	// Fast path: check the cache
-	if client, ok := c.incidentClients.Get(key); ok {
-		c.metrics.hits.Add(ctx, 1, typeAttr)
-		return client
-	}
-
-	// Slow path: use singleflight to create outside the lock
-	sfKey := key.singleflightKey()
-	val, _, _ := c.sfIncident.Do(sfKey, func() (any, error) {
-		if client, ok := c.incidentClients.Get(key); ok {
+	val, _, _ := sf.Do(key.singleflightKey(), func() (any, error) {
+		// Another caller may have stored the client before this one won the race.
+		if client, ok := clients.Get(key); ok {
 			return client, nil
 		}
 
 		client := createFn()
-
-		c.incidentClients.Add(key, client)
-		c.metrics.misses.Add(ctx, 1, typeAttr)
-		c.metrics.size.Record(ctx, int64(c.incidentClients.Len()), typeAttr)
-		c.logger.Debug("Cached new incident client", "key", key, "cache_size", c.incidentClients.Len())
-
-		return client, nil
-	})
-
-	return val.(*incident.Client)
-}
-
-// GetOrCreateK8sClient returns a cached Kubernetes client for the given key,
-// or creates one using createFn if no cached client exists. createFn may return
-// nil (e.g. if the transport could not be built); nil results are not cached, so
-// the next call retries. The createFn is called outside the cache lock via
-// singleflight to avoid blocking concurrent cache reads during slow creation.
-func (c *ClientCache) GetOrCreateK8sClient(key clientCacheKey, createFn func() *KubernetesClient) *KubernetesClient {
-	ctx := context.Background()
-	typeAttr := metric.WithAttributes(attrClientTypeK8s)
-	c.metrics.lookups.Add(ctx, 1, typeAttr)
-
-	// Fast path: check the cache
-	if client, ok := c.k8sClients.Get(key); ok {
-		c.metrics.hits.Add(ctx, 1, typeAttr)
-		return client
-	}
-
-	// Slow path: use singleflight to create outside the lock
-	sfKey := key.singleflightKey()
-	val, _, _ := c.sfK8s.Do(sfKey, func() (any, error) {
-		if client, ok := c.k8sClients.Get(key); ok {
-			return client, nil
-		}
-
-		client := createFn()
-		// Don't cache nil clients, so a transient creation failure is retried.
 		if client == nil {
-			return (*KubernetesClient)(nil), nil
+			return client, nil
 		}
 
-		c.k8sClients.Add(key, client)
+		clients.Add(key, client)
 		c.metrics.misses.Add(ctx, 1, typeAttr)
-		c.metrics.size.Record(ctx, int64(c.k8sClients.Len()), typeAttr)
-		c.logger.Debug("Cached new Kubernetes client", "key", key, "cache_size", c.k8sClients.Len())
+		c.metrics.size.Record(ctx, int64(clients.Len()), typeAttr)
+		c.logger.Debug("Cached new client", "type", clientType.Value.AsString(), "key", key, "cache_size", clients.Len())
 
 		return client, nil
 	})
 
-	return val.(*KubernetesClient)
+	return val.(*T)
+}
+
+// GetOrCreateGrafanaClient returns the cached Grafana client for key, or creates one with createFn.
+func (c *ClientCache) GetOrCreateGrafanaClient(key clientCacheKey, createFn func() *GrafanaClient) *GrafanaClient {
+	return getOrCreate(c, c.grafanaClients, &c.sfGrafana, attrClientTypeGrafana, key, createFn)
+}
+
+// GetOrCreateIncidentClient returns the cached incident client for key, or creates one with createFn.
+func (c *ClientCache) GetOrCreateIncidentClient(key clientCacheKey, createFn func() *incident.Client) *incident.Client {
+	return getOrCreate(c, c.incidentClients, &c.sfIncident, attrClientTypeIncident, key, createFn)
+}
+
+// GetOrCreateK8sClient returns the cached Kubernetes client for key, or creates one with createFn.
+func (c *ClientCache) GetOrCreateK8sClient(key clientCacheKey, createFn func() *KubernetesClient) *KubernetesClient {
+	return getOrCreate(c, c.k8sClients, &c.sfK8s, attrClientTypeK8s, key, createFn)
 }
 
 // Close cleans up cached clients. For incident clients, idle connections
