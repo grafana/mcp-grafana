@@ -17,6 +17,9 @@
   color-scheme: dark;
   /* The theme's strong border is under 3 to 1 on the dark background. */
   --mcp-input-border: #767e87; --mcp-ring: #79a7fa;
+  /* Save fields need the same contrast correction, including on hover. */
+  --mcp-field-border: var(--mcp-input-border);
+  --mcp-field-border-hover: var(--mcp-input-border);
   --mcp-success: #56c785; --mcp-success-text: #79d9a0; --mcp-error: #ff7384;
   --mcp-error-text: #ff9aa6; --mcp-info: #75adf0; --mcp-info-text: #a2c7f5;
   --mcp-warning: #f2b84b; --mcp-warning-text: #f5cb7a;
