@@ -529,3 +529,15 @@ test('a notebook save with an unreadable result tells the user to check the note
   await expect(alert).not.toContainText('dashboard');
   await info.attach('save-notebook-unreadable', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
 });
+
+test('Ask in chat in the query block sends the queries to the chat (state.38, state.39)', async ({ page }) => {
+  await page.goto('/');
+  const app = appFrame(page);
+  await rendered(app);
+  await app.getByRole('button', { name: 'Explain' }).click();
+  await expect.poll(() => events(page, 'message')).toHaveLength(1);
+  const [message] = await events(page, 'message');
+  expect(message.role).toBe('user');
+  expect(message.content).toEqual([{ type: 'text', text: expect.stringContaining(`Explain the queries ${JSON.stringify(args.queries).slice(0, 20)}`) }]);
+  expect(message.content[0].text).toContain(`of the data source ${JSON.stringify(args.datasourceUid)}`);
+});
