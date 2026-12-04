@@ -501,3 +501,20 @@ test('Save opens a menu of targets, and saves the chart to a notebook', async ({
     { url: 'http://localhost:3000/notebooks/nb-2?from=now-15m&to=now' },
   ]);
 });
+
+test('a notebook save with an unreadable result tells the user to check the notebook', async ({ page }, info) => {
+  await page.goto('/?save=available&save-notebook&save-answer=unreadable');
+  const app = appFrame(page);
+  await rendered(app);
+  await app.getByRole('button', { name: 'Save', exact: true }).click();
+  await app.getByRole('menu').getByRole('menuitem', { name: 'To notebook' }).click();
+  const form = app.getByRole('dialog', { name: 'Save to a notebook' });
+  await form.getByRole('radio', { name: 'Existing notebook' }).check();
+  await form.getByRole('searchbox', { name: 'Search notebooks' }).fill('error');
+  await form.getByRole('option', { name: 'Error budget' }).click();
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  const alert = form.getByRole('alert');
+  await expect(alert).toContainText('Check the notebook before you save again.');
+  await expect(alert).not.toContainText('dashboard');
+  await info.attach('save-notebook-unreadable', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+});
