@@ -73,35 +73,12 @@ jobs:
       - name: Set up mise
         uses: ./.github/actions/setup-mise
 
-      - name: Set up Grafana Bench
-        uses: ./.github/actions/setup-bench
-
       - name: Run unit tests
-        run: |
-          grafana-bench test \
-            --service mcp-grafana \
-            --service-version "$GITHUB_SHA" \
-            --test-runner go \
-            --test-type smoke \
-            --suite-path . \
-            --suite-name mcp-grafana/unit \
-            --go-test-packages ./... \
-            --go-args=-tags=unit \
-            --run-stage ci \
-            --report-output log
+        run: go test -v -tags unit ./...
 
       - name: Run lokiguard unit tests
-        run: |
-          grafana-bench test \
-            --service mcp-grafana \
-            --service-version "$GITHUB_SHA" \
-            --test-runner go \
-            --test-type smoke \
-            --suite-path lokiguard \
-            --suite-name mcp-grafana/lokiguard/unit \
-            --go-test-packages ./... \
-            --run-stage ci \
-            --report-output log
+        working-directory: lokiguard
+        run: go test -v ./...
 
   # Catches forgotten `mise run build-ui` runs: rebuilds ui/*/dist from source
   # and fails if it differs from what's checked in.

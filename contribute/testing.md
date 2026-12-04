@@ -146,3 +146,40 @@ verify suite `grafana/mcp-grafana`, service `mcp-grafana`, package
 `@mcp-grafana/mcp-apps`, and owner `@grafana/dataviz-squad` in the destination.
 Local validation does not verify Vault access, remote ingestion, or dashboard
 filters. Coverage artifacts are retained for 14 days.
+
+## Flaky-test reporting preparation
+
+CI Analysis collects GitHub Actions logs and compares job outcomes across workflow
+reruns. These workflows do not need to publish Bench metrics for that analysis.
+Repository registration and parser support in `grafana/ci-analysis` are still required;
+these workflow changes alone do not enable dashboard reporting.
+
+When onboarding `grafana/mcp-grafana`, configure `codeowners_path` as `CODEOWNERS`
+(the file is at the repository root).
+
+| Workflow | Job | Test steps | Output |
+| --- | --- | --- | --- |
+| `unit.yml` | `Test Unit` | `Run unit tests`, `Run lokiguard unit tests` | Native verbose Go output |
+| `e2e.yml` | `Python E2E Tests (stdio)`, `Python E2E Tests (sse)`, `Python E2E Tests (streamable-http)` | `Run Python e2e tests` | Native pytest output with repository-relative node IDs |
+| `browser-e2e.yml` | `browser` | `Run browser contract tests in the pinned browser image` | Native Playwright list output, plus separate Bench log reporting |
+
+Before enabling per-test or team reporting, validate failed-job fixtures in
+CI Analysis and implement the following upstream handling:
+
+- Add a pytest parser for `FAILED` and `ERROR` summary entries. Strip the `::`
+  test/class/parameter suffix from node IDs before matching paths to CODEOWNERS.
+  Preserve the full node ID for test identification. Treat collection errors and
+  dependency/service startup failures separately from failed test assertions.
+- Normalize Go import paths using this repository's module paths, including the
+  separate `lokiguard` module, rather than relying on a `/pkg/` directory prefix.
+- Resolve Playwright paths against `ui/mcp-apps/e2e/specs` when the list reporter
+  emits spec-root-relative filenames. Resolve container-absolute `/work/...`
+  paths against the repository root. Confirm actual path forms from failed logs
+  before applying prefixes; do not double-prefix repository-relative paths.
+- Select failures from the configured test steps, not successful test filenames
+  or build/setup logs. Keep job-level failure and rerun tracking when no test
+  location can be resolved.
+
+The root Go suite and lokiguard still run sequentially in one job: a root-suite
+failure skips lokiguard. Browser tests have no automatic retries; flakiness signals
+come from workflow reruns. Python transport jobs remain separate.
