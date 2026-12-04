@@ -1395,14 +1395,14 @@ func TestServiceAccountTokenFromFile(t *testing.T) {
 		return path
 	}
 
-	t.Run("file-only returns the path with no inline token", func(t *testing.T) {
+	t.Run("file-only returns the value and the path", func(t *testing.T) {
 		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN", "")
 		t.Setenv("GRAFANA_API_KEY", "")
 		path := writeToken(t, "file-token")
 		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE", path)
 
 		_, apiKey, tokenFile := urlAndAPIKeyFromEnv(logger)
-		assert.Empty(t, apiKey)
+		assert.Equal(t, "file-token", apiKey)
 		assert.Equal(t, path, tokenFile)
 	})
 
@@ -1423,7 +1423,7 @@ func TestServiceAccountTokenFromFile(t *testing.T) {
 		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE", path)
 
 		_, apiKey, tokenFile := urlAndAPIKeyFromEnv(logger)
-		assert.Empty(t, apiKey)
+		assert.Equal(t, "file-token", apiKey)
 		assert.Equal(t, path, tokenFile)
 	})
 
@@ -3104,14 +3104,14 @@ func TestTokenFileRefreshMiddlewareRebuildsIncidentClient(t *testing.T) {
 func TestURLAndAPIKeyFromEnvTokenFile(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 
-	t.Run("file only returns the path with an empty api key", func(t *testing.T) {
+	t.Run("file only returns the trimmed value and the path", func(t *testing.T) {
 		path := writeTokenFile(t, "file-token\n")
 		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN", "")
 		t.Setenv("GRAFANA_API_KEY", "")
 		t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE", path)
 
 		_, apiKey, tokenFile := urlAndAPIKeyFromEnv(logger)
-		assert.Empty(t, apiKey)
+		assert.Equal(t, "file-token", apiKey)
 		assert.Equal(t, path, tokenFile)
 	})
 
@@ -3136,9 +3136,9 @@ func TestURLAndAPIKeyFromEnvTokenFile(t *testing.T) {
 	})
 }
 
-// TestExtractGrafanaInfoFromEnvWithTokenFile verifies the path reaches the
-// config while APIKey stays empty, so the seed value is never reused as the
-// per-request token.
+// TestExtractGrafanaInfoFromEnvWithTokenFile verifies the startup config carries
+// both the resolved value (for the clients built at startup and the HTTP
+// transports) and the path (for the stdio per-request refresh).
 func TestExtractGrafanaInfoFromEnvWithTokenFile(t *testing.T) {
 	path := writeTokenFile(t, "file-token\n")
 	t.Setenv("GRAFANA_URL", "http://grafana.test")
@@ -3147,6 +3147,74 @@ func TestExtractGrafanaInfoFromEnvWithTokenFile(t *testing.T) {
 	t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE", path)
 
 	config := GrafanaConfigFromContext(ExtractGrafanaInfoFromEnv(context.Background()))
-	assert.Empty(t, config.APIKey)
+	assert.Equal(t, "file-token", config.APIKey)
 	assert.Equal(t, path, config.TokenFile)
+}
+
+// TestExtractGrafanaInfoFromReqTokenFile is the HTTP transport's path: a
+// deployment with only GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE set must still send
+// the token when no request header supplies one.
+func TestExtractGrafanaInfoFromReqTokenFile(t *testing.T) {
+	logger := slog.New(slog.DiscardHandler)
+	path := writeTokenFile(t, "file-token\n")
+	t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN", "")
+	t.Setenv("GRAFANA_API_KEY", "")
+	t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE", path)
+
+	req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+	_, apiKey, _, _ := extractKeyGrafanaInfoFromReq(req, logger)
+	assert.Equal(t, "file-token", apiKey)
+}
+
+// TestTokenFileRefreshMiddlewareUnreadableFirstCallUsesStartupToken covers a
+// Secret that is unreadable before the first tool call: the token resolved at
+// startup must still be used rather than sending no bearer at all.
+func TestTokenFileRefreshMiddlewareUnreadableFirstCallUsesStartupToken(t *testing.T) {
+	var seen []string
+	inner := func(ctx context.Context, _ string, _ mcp.Request) (mcp.Result, error) {
+		seen = append(seen, GrafanaConfigFromContext(ctx).APIKey)
+		return NewToolResultText("ok"), nil
+	}
+	handler := TokenFileRefreshMiddleware()(inner)
+
+	missing := filepath.Join(t.TempDir(), "does-not-exist")
+	ctx := WithGrafanaConfig(context.Background(), GrafanaConfig{URL: "http://grafana.test", TokenFile: missing, APIKey: "startup-token"})
+	_, err := handler(ctx, "tools/call", nil)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"startup-token"}, seen)
+}
+
+// TestTokenFileRefreshMiddlewareDoesNotRebuildIncidentClientWhenUnchanged pins
+// the rebuild to a token change: an unchanged file must not allocate a new
+// Incident client on every call.
+func TestTokenFileRefreshMiddlewareDoesNotRebuildIncidentClientWhenUnchanged(t *testing.T) {
+	path := writeTokenFile(t, "t1")
+	t.Setenv("GRAFANA_URL", "http://grafana.test")
+	t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN", "")
+	t.Setenv("GRAFANA_API_KEY", "")
+	t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE", path)
+
+	ctx := ExtractGrafanaInfoFromEnv(context.Background())
+	ctx = ExtractIncidentClientFromEnv(ctx)
+
+	var seen []*incident.Client
+	inner := func(ctx context.Context, _ string, _ mcp.Request) (mcp.Result, error) {
+		seen = append(seen, IncidentClientFromContext(ctx))
+		return NewToolResultText("ok"), nil
+	}
+	handler := TokenFileRefreshMiddleware()(inner)
+
+	for i := 0; i < 2; i++ {
+		_, err := handler(ctx, "tools/call", nil)
+		require.NoError(t, err)
+	}
+	require.Len(t, seen, 2)
+	assert.Same(t, seen[0], seen[1], "an unchanged token must not rebuild the Incident client")
+
+	require.NoError(t, os.WriteFile(path, []byte("t2"), 0o600))
+	_, err := handler(ctx, "tools/call", nil)
+	require.NoError(t, err)
+	require.Len(t, seen, 3)
+	assert.NotSame(t, seen[1], seen[2], "a rotated token must rebuild the Incident client")
 }

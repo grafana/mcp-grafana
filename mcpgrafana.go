@@ -79,17 +79,18 @@ func urlAndAPIKeyFromEnv(logger *slog.Logger) (url, apiKey, tokenFile string) {
 		return u, apiKey, ""
 	}
 
-	// Next, check for a file-based service account token. The path is carried on
-	// GrafanaConfig instead of the value so that stdio re-reads it per request
-	// (see TokenFileRefreshMiddleware) and a rotated token (e.g. a Kubernetes
-	// Secret mounted as a volume) is picked up without restarting the server.
+	// Next, check for a file-based service account token. The value is resolved
+	// once here so the HTTP transports and the startup clients authenticate as
+	// before; the path is also carried on GrafanaConfig so that stdio re-reads
+	// it per request (see TokenFileRefreshMiddleware) and a rotated token (e.g. a
+	// Kubernetes Secret mounted as a volume) is picked up without a restart.
 	// See issue #800.
 	if file := getEnv(grafanaServiceAccountTokenFileEnvVar); file != "" {
 		token, err := os.ReadFile(file)
 		if err != nil {
 			logger.Warn("Failed to read GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE, ignoring", "path", file, "error", err)
-		} else if strings.TrimSpace(string(token)) != "" {
-			return u, "", file
+		} else if apiKey = strings.TrimSpace(string(token)); apiKey != "" {
+			return u, apiKey, file
 		}
 	}
 
@@ -1220,13 +1221,14 @@ var ExtractGrafanaInfoFromEnv StdioContextFunc = func(ctx context.Context) conte
 
 // TokenFileRefreshMiddleware re-reads config.TokenFile on every call. The HTTP
 // transports already resolve the token per request, so register it for stdio
-// only. An unreadable or empty file keeps the last token read successfully and
-// never fails the call: a Kubernetes Secret mounted as a volume is briefly empty
-// or half-written while it is updated.
+// only. An unreadable or empty file keeps the token last applied and never
+// fails the call: a Kubernetes Secret mounted as a volume is briefly empty or
+// half-written while it is updated.
 func TokenFileRefreshMiddleware() mcp.Middleware {
 	var (
-		mu       sync.Mutex
-		lastGood string
+		mu      sync.Mutex
+		applied string
+		seeded  bool
 	)
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -1234,6 +1236,16 @@ func TokenFileRefreshMiddleware() mcp.Middleware {
 			if cfg.TokenFile == "" {
 				return next(ctx, method, req)
 			}
+
+			// Seed from the token resolved at startup, so a file that is
+			// unreadable on the very first call still authenticates.
+			mu.Lock()
+			if !seeded {
+				applied = cfg.APIKey
+				seeded = true
+			}
+			previous := applied
+			mu.Unlock()
 
 			token, err := os.ReadFile(cfg.TokenFile)
 			apiKey := strings.TrimSpace(string(token))
@@ -1243,28 +1255,31 @@ func TokenFileRefreshMiddleware() mcp.Middleware {
 				} else {
 					cfg.LoggerOrDefault().Warn("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE is empty, keeping the previous token", "path", cfg.TokenFile)
 				}
-				mu.Lock()
-				apiKey = lastGood
-				mu.Unlock()
+				apiKey = previous
 				if apiKey == "" {
 					return next(ctx, method, req)
 				}
-			} else {
-				mu.Lock()
-				lastGood = apiKey
-				mu.Unlock()
-			}
-			if apiKey == cfg.APIKey {
-				return next(ctx, method, req)
 			}
 
+			// Always carry the token on the request context: the tool call needs
+			// it even when it is unchanged since the last call.
 			cfg.APIKey = apiKey
 			ctx = WithGrafanaConfig(ctx, cfg)
+
+			mu.Lock()
+			changed := apiKey != applied
+			if changed {
+				applied = apiKey
+			}
+			mu.Unlock()
+
 			// The Incident client bakes its bearer token in when it is built, so
-			// the startup client would keep the token it saw then. Rebuild it
-			// only when the token actually changed, mirroring the HTTP path.
-			if _, ok := ctx.Value(incidentClientKey{}).(*incident.Client); ok {
-				ctx = context.WithValue(ctx, incidentClientKey{}, newIncidentClientFromConfig(ctx, cfg.URL, apiKey))
+			// the startup client keeps the token it saw then. Rebuild it only
+			// when the token actually changed, mirroring the HTTP path.
+			if changed {
+				if _, ok := ctx.Value(incidentClientKey{}).(*incident.Client); ok {
+					ctx = context.WithValue(ctx, incidentClientKey{}, newIncidentClientFromConfig(ctx, cfg.URL, apiKey))
+				}
 			}
 			return next(ctx, method, req)
 		}
