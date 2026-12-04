@@ -12,18 +12,41 @@ export const getPickerStyles = () => {
     picker: css({ position: 'relative' }),
 
     /**
-     * The xs secondary Button, kept in the Renderer toolbar. The Renderer resets the type, color and corners of the
+     * The secondary toolbar Button, sized to match the Renderer controls. The Renderer resets the type, color and corners of the
      * buttons in it with `.root:where(.root) button` (0,1,1), which beats a Button class (0,1,0); `&&` is (0,2,0).
      */
     trigger: css({
       '&&': {
+        boxSizing: 'border-box',
+        height: 28,
+        minHeight: 28,
+        padding: '0 8px',
+        gap: spacing[2],
+        '& > svg': { width: 16, height: 16, flexShrink: 0 },
         borderRadius: borderRadius.md,
         color: colors.surface.foreground,
-        fontFamily: typography.fontFamily.ui,
-        fontSize: typography.fontSize.ui.xs,
+        fontFamily: 'var(--mcp-toolbar-font-family)',
+        fontSize: typography.fontSize.ui.md,
         fontWeight: typography.fontWeight.medium,
-        lineHeight: 1.2,
+        lineHeight: '26px',
         letterSpacing: 'normal',
+        '@media (prefers-reduced-motion: no-preference)': {
+          transition: 'var(--mcp-toolbar-transition)',
+        },
+        '&:hover:not(:disabled):not([aria-disabled="true"])': {
+          borderColor: 'var(--mcp-secondary-border-hover)',
+        },
+        '&:active:not(:disabled):not([aria-disabled="true"])': {
+          background: 'var(--mcp-secondary)',
+        },
+        '&:focus, &:focus-visible': {
+          outline: '2px dotted transparent',
+          outlineOffset: 2,
+          boxShadow: '0 0 0 2px var(--mcp-field-focus-gap), 0 0 0 3px var(--mcp-field-focus)',
+          zIndex: 1,
+          transition: 'box-shadow 0.2s cubic-bezier(0.19, 1, 0.22, 1)',
+        },
+        '&:focus:not(:focus-visible)': { outline: 'none', boxShadow: 'none' },
       },
     }),
 

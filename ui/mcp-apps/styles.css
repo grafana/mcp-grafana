@@ -1,3 +1,4 @@
+@import './theme.generated.css';
 /* Reference the woff2 files directly: @fontsource's stylesheets also list a woff
    fallback, and apps inline every asset, so each would ship both formats. */
 @font-face { font-family: 'Inter'; font-style: normal; font-display: swap; font-weight: 400; src: url('@fontsource/inter/files/inter-latin-400-normal.woff2') format('woff2'); }
@@ -6,21 +7,19 @@
 @keyframes mcp-spin { to { transform: rotate(360deg); } }
 :root, [data-color-mode='light'] {
   color-scheme: light;
-  /* Neutrals of the Grafana visual refresh theme, which the viz Renderer draws with. */
-  --mcp-background: #fff; --mcp-foreground: #2c2b2a; --mcp-inset: #f0f0ef;
-  --mcp-border: #dddcdb; --mcp-input-border: #b0afae; --mcp-ring: #3d71d9;
-  --mcp-muted: #f0f0ef; --mcp-muted-foreground: #5c5b5a; --mcp-accent: #ebebea;
-  --mcp-primary: #1f5fbf; --mcp-primary-hover: #194f9f; --mcp-primary-text: #fff;
+  /* The neutrals come from the visual refresh theme: theme.generated.css. */
+  --mcp-ring: #3d71d9;
   --mcp-success: #208549; --mcp-success-text: #176a3a; --mcp-error: #ce354d;
   --mcp-error-text: #a32238; --mcp-info: #3274c8; --mcp-info-text: #245eaa;
   --mcp-warning: #b37d10; --mcp-warning-text: #8a5f00;
 }
 [data-color-mode='dark'] {
   color-scheme: dark;
-  --mcp-background: #111419; --mcp-foreground: #c9ced4; --mcp-inset: #191d22;
-  --mcp-border: #282d33; --mcp-input-border: #767e87; --mcp-ring: #79a7fa;
-  --mcp-muted: #191d22; --mcp-muted-foreground: #9299a2; --mcp-accent: #282d33;
-  --mcp-primary: #5794ed; --mcp-primary-hover: #77a9f0; --mcp-primary-text: #111820;
+  /* The theme's strong border is under 3 to 1 on the dark background. */
+  --mcp-input-border: #767e87; --mcp-ring: #79a7fa;
+  /* Save fields need the same contrast correction, including on hover. */
+  --mcp-field-border: var(--mcp-input-border);
+  --mcp-field-border-hover: var(--mcp-input-border);
   --mcp-success: #56c785; --mcp-success-text: #79d9a0; --mcp-error: #ff7384;
   --mcp-error-text: #ff9aa6; --mcp-info: #75adf0; --mcp-info-text: #a2c7f5;
   --mcp-warning: #f2b84b; --mcp-warning-text: #f5cb7a;
