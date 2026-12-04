@@ -308,15 +308,16 @@ export function SaveChart({
     return () => window.removeEventListener('resize', place);
   }, [open, step]);
 
-  // A click out of the menu closes it, as the menu of Picker does. A form stays open: it can hold typed text.
+  // Dismiss every step on outside pointerdown without consuming the click or moving focus.
+  // Capture runs before Renderer handlers can stop propagation; draft state survives dismissal.
   useEffect(() => {
-    if (!open || step !== 'menu') return;
+    if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
       const at = event.target as Node;
       if (!wrapperRef.current?.contains(at) && !popoverRef.current?.contains(at)) onOpenChange(false);
     };
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
   }, [open, step, onOpenChange]);
 
   if (kinds.length === 0 && !open) return null;

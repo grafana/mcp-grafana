@@ -78,6 +78,8 @@ describe('dist/viz-renderer.js', () => {
         // The calendar button is on the Absolute tab.
         fireEvent.click(screen.getByRole('tab', { name: 'Absolute' }));
         await vi.waitFor(() => expect(screen.queryAllByRole('button', { name: 'Open calendar' })).not.toHaveLength(0));
+        for (const icon of await settledIcons()) drawn.add(icon);
+        fireEvent.click(screen.getAllByRole('button', { name: 'Open calendar' })[0]);
       }
       for (const icon of await settledIcons()) drawn.add(icon);
       handle.destroy();

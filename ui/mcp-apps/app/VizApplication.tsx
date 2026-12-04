@@ -1,6 +1,6 @@
 import { css } from '@emotion/css';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 
 import type { MessageRequest, RefreshRequest, RenderHandle, RenderState } from '../renderer/renderer.js';
 import { isSafeGrafanaUrl } from '../src/grafanaLink';
@@ -11,6 +11,7 @@ import type { AppHostState } from './appHostState';
 import { ChartPicker } from './ChartPicker';
 import { SaveChart } from './SaveChart';
 import { VizMessageError } from './VizMessageError';
+import { vizQueryMessageText } from './vizMessage';
 import { queryMeta } from './queryMeta';
 import { type SaveResult, saveKinds, savedTarget } from './vizSave';
 import type { Renderer } from './loadRenderer';
@@ -76,6 +77,20 @@ export function VizApplication({ host }: { host: AppHostState }) {
     () => (vizArgs && viz ? queryMeta(vizArgs, viz, timeZone) : undefined),
     [vizArgs, viz, timeZone],
   );
+  // The last state of the Renderer. GrafanaApplication remounts this view for each call, which clears it.
+  const [renderState, setRenderState] = useState<RenderState['state']>();
+  // state.38 to state.40: Ask in chat for the queries, while the chart is ready or has no data, when the Host takes
+  // text and the text fits.
+  const askQuery = useMemo(
+    () =>
+      spec &&
+      state.messages &&
+      (renderState === 'ready' || renderState === 'no-data') &&
+      vizQueryMessageText(spec) !== undefined
+        ? () => host.askVizQuery(spec)
+        : undefined,
+    [host, spec, state.messages, renderState],
+  );
   const messageFeedback: McpAppFeedback | undefined = !vizMessage
     ? undefined
     : 'sending' in vizMessage
@@ -90,6 +105,22 @@ export function VizApplication({ host }: { host: AppHostState }) {
   // The start of the Renderer toolbar (renderer.81): the picker and Save share the row of the time controls. It goes
   // with each render, also with no control: a refresh can bring one, and an empty slot takes no height (renderer.82).
   const [toolbarStart] = useState(() => Object.assign(document.createElement('div'), { className: toolbarStartClass }));
+  // Grafana's time picker consumes outside interactions. Close it before a pointer
+  // interaction with our toolbar controls, allowing the original click to continue.
+  useEffect(() => {
+    const handoff = (event: PointerEvent) => {
+      if (!(event.target instanceof Node) || !toolbarStart.contains(event.target)) return;
+      const root = toolbarStart.closest('[data-testid="viz-renderer"]');
+      const time = root?.querySelector<HTMLButtonElement>(
+        'button[data-testid="data-testid TimePicker Open Button"][aria-expanded="true"]'
+      );
+      if (time) {
+        flushSync(() => time.click());
+      }
+    };
+    window.addEventListener('pointerdown', handoff, true);
+    return () => window.removeEventListener('pointerdown', handoff, true);
+  }, [toolbarStart]);
   // The form of a save. A new call remounts this view, which closes it.
   const [saveOpen, setSaveOpen] = useState(false);
   // save.53: only a Host that takes text messages gets the control that sends a refused save to the chat (state.20).
@@ -148,10 +179,16 @@ export function VizApplication({ host }: { host: AppHostState }) {
               : (messageFeedback ?? saveFeedback)
       }
     >
-      {vizArgs && <QueryBlock
+      {vizArgs && (
+        <QueryBlock
           datasource={vizDatasourceLabel(vizArgs, viz)}
           datasourceTitle={vizArgs.datasourceUid}
-          queries={queries} meta={meta} />}
+          queries={queries}
+          meta={meta}
+          onAsk={askQuery}
+          askBusy={messageSending}
+        />
+      )}
       {spec && !loadFailure ? (
         <RendererView
           spec={spec}
@@ -163,7 +200,10 @@ export function VizApplication({ host }: { host: AppHostState }) {
           message={() => (host.getSnapshot().messages ? host.askVizPoint : undefined)}
           toolbarStart={toolbarStart}
           // GrafanaApplication remounts this view for each call, so the generation is the one of this spec.
-          onState={(renderState) => host.reportVizState(renderState, state.generation)}
+          onState={(next) => {
+            setRenderState(next.state);
+            host.reportVizState(next, state.generation);
+          }}
           onFailure={(message) => host.reportVizFailure(message, state.generation)}
         />
       ) : null}
