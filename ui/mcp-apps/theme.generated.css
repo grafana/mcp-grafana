@@ -13,6 +13,9 @@
   --mcp-secondary: #ebebea;
   --mcp-secondary-hover: #dddcdb;
   --mcp-secondary-border: #dddcdb;
+  --mcp-secondary-border-hover: #b0afae;
+  --mcp-toolbar-font-family: 'Inter', 'Helvetica', 'Arial', sans-serif;
+  --mcp-toolbar-transition: background-color 250ms cubic-bezier(0.4, 0, 0.2, 1) 0ms,border-color 250ms cubic-bezier(0.4, 0, 0.2, 1) 0ms,color 250ms cubic-bezier(0.4, 0, 0.2, 1) 0ms;
   --mcp-background: #ffffff;
   --mcp-foreground: #2c2b2a;
   --mcp-inset: #f0f0ef;
@@ -36,6 +39,9 @@
   --mcp-secondary: #202429;
   --mcp-secondary-hover: #282d33;
   --mcp-secondary-border: #282d33;
+  --mcp-secondary-border-hover: #40454d;
+  --mcp-toolbar-font-family: 'Inter', 'Helvetica', 'Arial', sans-serif;
+  --mcp-toolbar-transition: background-color 250ms cubic-bezier(0.4, 0, 0.2, 1) 0ms,border-color 250ms cubic-bezier(0.4, 0, 0.2, 1) 0ms,color 250ms cubic-bezier(0.4, 0, 0.2, 1) 0ms;
   --mcp-background: #111419;
   --mcp-foreground: #c9ced4;
   --mcp-inset: #191d22;

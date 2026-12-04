@@ -105,13 +105,12 @@ test('chart picker is at the start of the Renderer toolbar, on the row of Refres
 
   await picker.click();
   await expectOptionsOnScreen(app);
-  // The Renderer's reset of its buttons doesn't reach the trigger: it has the type, color and corners of the
-  // xs options, which are App Buttons outside the Renderer.
+  // The trigger matches the Renderer toolbar typography and corners despite its button reset.
   const look = (el: Element) => {
     const s = getComputedStyle(el);
     return [s.fontFamily, s.fontSize, s.fontWeight, s.lineHeight, s.letterSpacing, s.color, s.borderRadius];
   };
-  expect(await picker.evaluate(look)).toEqual(await app.getByRole('option', { name: 'Bar chart' }).evaluate(look));
+  expect(await picker.evaluate(look)).toEqual(await refresh.evaluate(look));
   await app.getByRole('option', { name: 'Bar chart' }).click();
   await expect(app.getByRole('button', { name: 'Chart: Bar chart' })).toBeVisible();
   await rendered(app);
@@ -569,3 +568,42 @@ test('toolbar popovers dismiss outside and switch with one click', async ({ page
   await expect(form).toBeVisible();
   await expect(app.getByPlaceholder('Type quick ranges e.g. 3h')).toHaveCount(0);
 });
+
+for (const mode of ['light', 'dark']) {
+  test(`App toolbar buttons match Renderer states in ${mode} mode`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.goto('/?save=available');
+    const app = appFrame(page);
+    await rendered(app);
+    if (mode === 'dark') await page.getByRole('button', { name: 'Toggle theme' }).click();
+    const refresh = app.getByRole('button', { name: 'Refresh', exact: true });
+    const properties = (el: Element) => {
+      const s = getComputedStyle(el);
+      return [s.height, s.padding, s.fontSize, s.fontWeight, s.lineHeight, s.borderRadius,
+        s.borderColor, s.backgroundColor, s.color, s.transition, s.boxShadow, s.outline];
+    };
+    for (const name of ['Chart: Time series', 'Save']) {
+      const button = app.getByRole('button', { name, exact: true });
+      await page.mouse.move(0, 0);
+      await expect(async () => {
+        expect(await button.evaluate(properties)).toEqual(await refresh.evaluate(properties));
+      }).toPass({ timeout: 5000 });
+      await refresh.hover();
+      await expect.poll(() => refresh.evaluate(el => getComputedStyle(el).borderColor))
+        .not.toBe(await button.evaluate(el => getComputedStyle(el).borderColor));
+      // Finish the Renderer's transition before comparing its settled hover state.
+      await refresh.evaluate(async el => { await Promise.all(el.getAnimations().map(a => a.finished)); });
+      const hover = await refresh.evaluate(properties);
+      await button.hover();
+      await expect.poll(() => button.evaluate(properties)).toEqual(hover);
+      await page.mouse.move(0, 0);
+      await page.keyboard.press('Tab');
+      await refresh.focus();
+      await refresh.evaluate(async el => { await Promise.all(el.getAnimations().map(a => a.finished)); });
+      const focus = await refresh.evaluate(properties);
+      await button.focus();
+      await expect.poll(() => button.evaluate(properties)).toEqual(focus);
+      await button.blur();
+    }
+  });
+}
