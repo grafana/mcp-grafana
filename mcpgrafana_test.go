@@ -1000,7 +1000,7 @@ func TestAuthRoundTripper(t *testing.T) {
 			return &http.Response{StatusCode: 200}, nil
 		}}
 
-		rt := NewAuthRoundTripper(mock, "access-tok", "id-tok", "api-key", nil)
+		rt := NewAuthRoundTripper(mock, "access-tok", "id-tok", "api-key", nil, nil)
 		req, _ := http.NewRequest("GET", "http://example.com", nil)
 		_, err := rt.RoundTrip(req)
 		require.NoError(t, err)
@@ -1017,7 +1017,7 @@ func TestAuthRoundTripper(t *testing.T) {
 			return &http.Response{StatusCode: 200}, nil
 		}}
 
-		rt := NewAuthRoundTripper(mock, "", "", "my-api-key", nil)
+		rt := NewAuthRoundTripper(mock, "", "", "my-api-key", nil, nil)
 		req, _ := http.NewRequest("GET", "http://example.com", nil)
 		_, err := rt.RoundTrip(req)
 		require.NoError(t, err)
@@ -1033,7 +1033,7 @@ func TestAuthRoundTripper(t *testing.T) {
 			return &http.Response{StatusCode: 200}, nil
 		}}
 
-		rt := NewAuthRoundTripper(mock, "", "", "", url.UserPassword("user", "pass"))
+		rt := NewAuthRoundTripper(mock, "", "", "", url.UserPassword("user", "pass"), nil)
 		req, _ := http.NewRequest("GET", "http://example.com", nil)
 		_, err := rt.RoundTrip(req)
 		require.NoError(t, err)
@@ -1049,7 +1049,7 @@ func TestAuthRoundTripper(t *testing.T) {
 			return &http.Response{StatusCode: 200}, nil
 		}}
 
-		rt := NewAuthRoundTripper(mock, "", "", "my-key", nil)
+		rt := NewAuthRoundTripper(mock, "", "", "my-key", nil, nil)
 		req, _ := http.NewRequest("GET", "http://example.com", nil)
 		_, err := rt.RoundTrip(req)
 		require.NoError(t, err)
@@ -2455,7 +2455,7 @@ func TestAuthRoundTripperContextOverride(t *testing.T) {
 			return &http.Response{StatusCode: 200}, nil
 		}}
 
-		rt := NewAuthRoundTripper(mock, "", "", "captured-key", nil)
+		rt := NewAuthRoundTripper(mock, "", "", "captured-key", nil, nil)
 		ctx := WithGrafanaConfig(context.Background(), GrafanaConfig{
 			AccessToken: "ctx-access",
 			IDToken:     "ctx-id",
@@ -2476,7 +2476,7 @@ func TestAuthRoundTripperContextOverride(t *testing.T) {
 			return &http.Response{StatusCode: 200}, nil
 		}}
 
-		rt := NewAuthRoundTripper(mock, "", "", "captured-key", nil)
+		rt := NewAuthRoundTripper(mock, "", "", "captured-key", nil, nil)
 		ctx := WithGrafanaConfig(context.Background(), GrafanaConfig{APIKey: "ctx-key"})
 		req, _ := http.NewRequestWithContext(ctx, "GET", "http://example.com", nil)
 		_, err := rt.RoundTrip(req)
@@ -2492,7 +2492,7 @@ func TestAuthRoundTripperContextOverride(t *testing.T) {
 			return &http.Response{StatusCode: 200}, nil
 		}}
 
-		rt := NewAuthRoundTripper(mock, "", "", "", url.UserPassword("old-user", "old-pass"))
+		rt := NewAuthRoundTripper(mock, "", "", "", url.UserPassword("old-user", "old-pass"), nil)
 		ctx := WithGrafanaConfig(context.Background(), GrafanaConfig{
 			BasicAuth: url.UserPassword("new-user", "new-pass"),
 		})
@@ -2513,7 +2513,7 @@ func TestAuthRoundTripperContextOverride(t *testing.T) {
 			return &http.Response{StatusCode: 200}, nil
 		}}
 
-		rt := NewAuthRoundTripper(mock, "", "", "captured-key", nil)
+		rt := NewAuthRoundTripper(mock, "", "", "captured-key", nil, nil)
 		ctx := WithGrafanaConfig(context.Background(), GrafanaConfig{})
 		req, _ := http.NewRequestWithContext(ctx, "GET", "http://example.com", nil)
 		_, err := rt.RoundTrip(req)
@@ -2529,7 +2529,7 @@ func TestAuthRoundTripperContextOverride(t *testing.T) {
 			return &http.Response{StatusCode: 200}, nil
 		}}
 
-		rt := NewAuthRoundTripper(mock, "", "", "", nil)
+		rt := NewAuthRoundTripper(mock, "", "", "", nil, nil)
 		ctx := WithGrafanaConfig(context.Background(), GrafanaConfig{
 			AccessToken: "ctx-access",
 			IDToken:     "ctx-id",
