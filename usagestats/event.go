@@ -33,6 +33,7 @@ const (
 	AuthMethodAccessToken         = "access_token"
 	AuthMethodServiceAccountToken = "service_account_token"
 	AuthMethodBasicAuth           = "basic_auth"
+	AuthMethodSessionCookie       = "session_cookie"
 	AuthMethodAnonymous           = "anonymous"
 )
 
@@ -44,6 +45,7 @@ var authMethods = observability.ValueSet(
 	AuthMethodAccessToken,
 	AuthMethodServiceAccountToken,
 	AuthMethodBasicAuth,
+	AuthMethodSessionCookie,
 	AuthMethodAnonymous,
 )
 
@@ -188,7 +190,7 @@ func TargetKind(rawURL string) string {
 
 // AuthMethodFor names the credential category a connection resolved, in the
 // same precedence order the Grafana client's auth round-tripper applies.
-func AuthMethodFor(accessTokenSet, idTokenSet, serviceAccountTokenSet, basicAuthSet bool) string {
+func AuthMethodFor(accessTokenSet, idTokenSet, serviceAccountTokenSet, basicAuthSet, sessionCookieSet bool) string {
 	switch {
 	case accessTokenSet && idTokenSet:
 		return AuthMethodOnBehalfOf
@@ -198,6 +200,8 @@ func AuthMethodFor(accessTokenSet, idTokenSet, serviceAccountTokenSet, basicAuth
 		return AuthMethodServiceAccountToken
 	case basicAuthSet:
 		return AuthMethodBasicAuth
+	case sessionCookieSet:
+		return AuthMethodSessionCookie
 	default:
 		return AuthMethodAnonymous
 	}
