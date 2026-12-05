@@ -50,13 +50,14 @@ const (
 )
 
 const (
-	skipNoSQL          = "mcptests has no SQL datasource"
-	skipNoCloudWatch   = "mcptests has no CloudWatch datasource"
-	skipNoCloudLogging = "mcptests has no Google Cloud Logging datasource"
-	skipNoAzureMonitor = "mcptests has no Azure Monitor datasource"
-	skipNoXRay         = "mcptests has no X-Ray datasource"
-	skipIncident       = "needs a live incident; list_incidents covers the same declared permissions"
-	skipNotebooks      = "notebooks are behind the dashboard.notebooks toggle, which mcptests does not have on"
+	skipNoSQL           = "mcptests has no SQL datasource"
+	skipNoCloudWatch    = "mcptests has no CloudWatch datasource"
+	skipNoCloudLogging  = "mcptests has no Google Cloud Logging datasource"
+	skipNoAzureMonitor  = "mcptests has no Azure Monitor datasource"
+	skipNoXRay          = "mcptests has no X-Ray datasource"
+	skipNoErrorTracking = "mcptests has no Error Tracking project"
+	skipIncident        = "needs a live incident; list_incidents covers the same declared permissions"
+	skipNotebooks       = "notebooks are behind the dashboard.notebooks toggle, which mcptests does not have on"
 )
 
 var rbacSeq atomic.Int64
@@ -456,6 +457,13 @@ var rbacFixtures = map[string]rbacFixture{
 	"query_azure_log_analytics":   {skip: skipNoAzureMonitor},
 	"query_azure_resource_graph":  {skip: skipNoAzureMonitor},
 	"query_azure_monitor_metrics": {skip: skipNoAzureMonitor},
+
+	"error_tracking_projects_read":    {skip: skipNoErrorTracking},
+	"error_tracking_projects_write":   {skip: skipNoErrorTracking},
+	"error_tracking_errors_read":      {skip: skipNoErrorTracking},
+	"error_tracking_errors_write":     {skip: skipNoErrorTracking},
+	"error_tracking_sourcemaps_read":  {skip: skipNoErrorTracking},
+	"error_tracking_sourcemaps_write": {skip: skipNoErrorTracking},
 
 	"query_elasticsearch": {skip: "mcptests has no Elasticsearch datasource"},
 	"query_quickwit":      {skip: "mcptests has no Quickwit datasource"},
