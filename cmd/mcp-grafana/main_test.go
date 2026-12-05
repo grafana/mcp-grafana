@@ -1528,23 +1528,73 @@ func TestValidateServerName_ErrorMessages(t *testing.T) {
 	}
 }
 
-func TestCallerAuthConfigResolveToken(t *testing.T) {
+func TestCallerAuthConfigResolveTokens(t *testing.T) {
+	newFlags := func(ca *callerAuthConfig) *flag.FlagSet {
+		fs := flag.NewFlagSet("test", flag.ContinueOnError)
+		fs.Var(&ca.tokens, "server-auth-token", "")
+		return fs
+	}
+	parse := func(t *testing.T, args ...string) callerAuthConfig {
+		t.Helper()
+		var ca callerAuthConfig
+		require.NoError(t, newFlags(&ca).Parse(args))
+		return ca
+	}
+	resolve := func(t *testing.T, ca callerAuthConfig) []string {
+		t.Helper()
+		tokens, err := ca.resolveTokens()
+		require.NoError(t, err)
+		return tokens
+	}
+
 	t.Run("flag takes precedence and is trimmed", func(t *testing.T) {
 		t.Setenv(serverAuthTokenEnvVar, "from-env")
-		ca := callerAuthConfig{token: "  from-flag  "}
-		assert.Equal(t, "from-flag", ca.resolveToken())
+		ca := parse(t, "--server-auth-token", "  from-flag  ")
+		assert.Equal(t, []string{"from-flag"}, resolve(t, ca))
 	})
 
-	t.Run("falls back to env when flag empty", func(t *testing.T) {
+	t.Run("flag repeats and splits on commas", func(t *testing.T) {
+		t.Setenv(serverAuthTokenEnvVar, "from-env")
+		ca := parse(t, "--server-auth-token", "old", "--server-auth-token", " new , , next ")
+		assert.Equal(t, []string{"old", "new", "next"}, resolve(t, ca))
+	})
+
+	t.Run("empty flag falls back to env", func(t *testing.T) {
+		t.Setenv(serverAuthTokenEnvVar, "from-env")
+		ca := parse(t, "--server-auth-token", "  ")
+		assert.Equal(t, []string{"from-env"}, resolve(t, ca))
+	})
+
+	t.Run("trailing empty flag clears earlier ones", func(t *testing.T) {
+		t.Setenv(serverAuthTokenEnvVar, "from-env")
+		ca := parse(t, "--server-auth-token", "old", "--server-auth-token=")
+		assert.Equal(t, []string{"from-env"}, resolve(t, ca))
+	})
+
+	t.Run("separator-only flag is rejected", func(t *testing.T) {
+		var ca callerAuthConfig
+		assert.Error(t, newFlags(&ca).Parse([]string{"--server-auth-token", " , "}))
+	})
+
+	t.Run("falls back to env when flag unset", func(t *testing.T) {
 		t.Setenv(serverAuthTokenEnvVar, "  from-env  ")
-		ca := callerAuthConfig{}
-		assert.Equal(t, "from-env", ca.resolveToken())
+		assert.Equal(t, []string{"from-env"}, resolve(t, parse(t)))
+	})
+
+	t.Run("env takes a comma-separated list", func(t *testing.T) {
+		t.Setenv(serverAuthTokenEnvVar, " old, ,new ,")
+		assert.Equal(t, []string{"old", "new"}, resolve(t, parse(t)))
+	})
+
+	t.Run("separator-only env is rejected", func(t *testing.T) {
+		t.Setenv(serverAuthTokenEnvVar, " , ")
+		_, err := parse(t).resolveTokens()
+		assert.Error(t, err)
 	})
 
 	t.Run("empty when neither set", func(t *testing.T) {
 		t.Setenv(serverAuthTokenEnvVar, "")
-		ca := callerAuthConfig{}
-		assert.Empty(t, ca.resolveToken())
+		assert.Empty(t, resolve(t, parse(t)))
 	})
 }
 
@@ -1573,7 +1623,7 @@ func TestCallerAuthConfigResolveHeader(t *testing.T) {
 func TestValidateCallerAuthHeader(t *testing.T) {
 	t.Run("custom header listed in GRAFANA_FORWARD_HEADERS is refused, ignoring case", func(t *testing.T) {
 		t.Setenv("GRAFANA_FORWARD_HEADERS", "X-Tenant, x-mcp-token")
-		err := validateCallerAuthHeader(callerCredential{token: "t", header: "X-Mcp-Token"})
+		err := validateCallerAuthHeader(callerCredential{tokens: []string{"t"}, header: "X-Mcp-Token"})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "refusing to start")
 		assert.Contains(t, err.Error(), "X-Mcp-Token")
@@ -1581,14 +1631,14 @@ func TestValidateCallerAuthHeader(t *testing.T) {
 
 	t.Run("Authorization is still refused by default", func(t *testing.T) {
 		t.Setenv("GRAFANA_FORWARD_HEADERS", "authorization")
-		err := validateCallerAuthHeader(callerCredential{token: "t", header: "Authorization"})
+		err := validateCallerAuthHeader(callerCredential{tokens: []string{"t"}, header: "Authorization"})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "refusing to start")
 	})
 
 	t.Run("Authorization may be forwarded when the token uses another header", func(t *testing.T) {
 		t.Setenv("GRAFANA_FORWARD_HEADERS", "Authorization")
-		assert.NoError(t, validateCallerAuthHeader(callerCredential{token: "t", header: "X-Mcp-Token"}))
+		assert.NoError(t, validateCallerAuthHeader(callerCredential{tokens: []string{"t"}, header: "X-Mcp-Token"}))
 	})
 
 	t.Run("no token is proxy-forwarding mode", func(t *testing.T) {
@@ -1599,7 +1649,7 @@ func TestValidateCallerAuthHeader(t *testing.T) {
 	t.Run("invalid header name is refused", func(t *testing.T) {
 		t.Setenv("GRAFANA_FORWARD_HEADERS", "")
 		for _, name := range []string{"", "X Bad", "X-Bad:", "X-Bad\n"} {
-			assert.Error(t, validateCallerAuthHeader(callerCredential{token: "t", header: name}), "%q", name)
+			assert.Error(t, validateCallerAuthHeader(callerCredential{tokens: []string{"t"}, header: name}), "%q", name)
 		}
 	})
 }
@@ -1612,7 +1662,7 @@ func TestCallerAuthHeaderOverHTTP(t *testing.T) {
 		assert.Empty(t, r.Header.Get("X-Mcp-Token"))
 		w.WriteHeader(http.StatusOK)
 	})
-	mux := newStreamableHTTPMux(mcp, "/mcp", callerCredential{token: token, header: "X-Mcp-Token"}, nil)
+	mux := newStreamableHTTPMux(mcp, "/mcp", callerCredential{tokens: []string{token}, header: "X-Mcp-Token"}, nil)
 
 	for _, tc := range []struct {
 		name       string
@@ -1645,29 +1695,29 @@ func TestCheckCallerAuthPolicy(t *testing.T) {
 	cases := []struct {
 		name      string
 		address   string
-		token     string
+		tokens    []string
 		wantLevel string // "INFO" or "WARN"
 		wantMsg   string // substring expected in the emitted log line
 	}{
 		// A caller token authenticates every request, so any bind is fine.
-		{"token set, public bind", "0.0.0.0:8000", "tok", "INFO", "Caller authentication enabled"},
-		{"token set, loopback bind", "localhost:8000", "tok", "INFO", "Caller authentication enabled"},
+		{"token set, public bind", "0.0.0.0:8000", []string{"tok"}, "INFO", "Caller authentication enabled"},
+		{"token set, loopback bind", "localhost:8000", []string{"tok"}, "INFO", "Caller authentication enabled"},
 
 		// No token on a loopback bind: only local processes can connect, so this
 		// warns about the missing token rather than about public exposure.
-		{"no token, loopback", "127.0.0.1:8000", "", "WARN", "bound to a loopback address"},
+		{"no token, loopback", "127.0.0.1:8000", nil, "WARN", "bound to a loopback address"},
 
 		// No token on a reachable bind: logged at ERROR (highest --log-level, so
 		// the exposure can't be filtered out); starts today (backward compatible).
-		{"no token, public bind", "0.0.0.0:8000", "", "ERROR", "startup error in a future release"},
-		{"no token, wildcard port", ":8000", "", "ERROR", "startup error in a future release"},
-		{"no token, routable IP", "192.168.1.5:8000", "", "ERROR", "startup error in a future release"},
+		{"no token, public bind", "0.0.0.0:8000", nil, "ERROR", "startup error in a future release"},
+		{"no token, wildcard port", ":8000", nil, "ERROR", "startup error in a future release"},
+		{"no token, routable IP", "192.168.1.5:8000", nil, "ERROR", "startup error in a future release"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var buf bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
-			checkCallerAuthPolicy("streamable-http", tc.address, tc.token, logger)
+			checkCallerAuthPolicy("streamable-http", tc.address, tc.tokens, logger)
 			out := buf.String()
 			assert.Contains(t, out, tc.wantMsg)
 			assert.Contains(t, out, `"level":"`+tc.wantLevel+`"`)
