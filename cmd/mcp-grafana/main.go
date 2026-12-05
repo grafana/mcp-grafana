@@ -1462,6 +1462,10 @@ func run(transport, addr, basePath, endpointPath string, logLevel slog.Level, dt
 		if mcpgrafana.DynamicMultiOrgEnabled {
 			s.AddReceivingMiddleware(mcpgrafana.OrgIDOverrideMiddleware())
 		}
+		// stdio composes its context once at startup, so the token file is
+		// re-read per call here; the HTTP transports already resolve it per
+		// request.
+		s.AddReceivingMiddleware(mcpgrafana.TokenFileRefreshMiddleware())
 		s.AddReceivingMiddleware(recoveryMiddleware())
 
 		slog.Info("Starting Grafana MCP server using stdio transport", "version", mcpgrafana.Version())
