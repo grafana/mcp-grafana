@@ -25,7 +25,7 @@ func TestErrorTrackingProjectsRead(t *testing.T) {
 			"ingestKey":          "fake-ingest-key",
 			"dsn":                fmt.Sprintf("https://fake-ingest-key@et.example/%d", id),
 			"sourceMapUploadUrl": "https://maps.example", "createdAt": "2026-11-01T00:00:00.000Z",
-			"stats": map[string]any{"unresolvedErrors": 3, "eventsLast24h": 9, "dailyEvents": []any{map[string]any{"day": "2026-12-03", "eventCount": 9}}},
+			"stats": map[string]any{"openErrors": 3, "regressedErrors": 1, "eventsLast24h": 9, "dailyEvents": []any{map[string]any{"day": "2026-12-03", "eventCount": 9}}},
 		}
 	}
 	reply := func(w http.ResponseWriter, body any) {
@@ -59,7 +59,7 @@ func TestErrorTrackingProjectsRead(t *testing.T) {
 	})
 	mux.HandleFunc("GET "+base+"/{project}/errors", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
-		available := map[string]int{"regressed": 5, "unresolved": 2, "all": 0}[q.Get("status")]
+		available := map[string]int{"regressed": 5, "open": 2, "": 0}[q.Get("status")]
 		if q.Get("release") == "1.0.0" {
 			available = 1
 		}
@@ -70,7 +70,7 @@ func TestErrorTrackingProjectsRead(t *testing.T) {
 			rows = append(rows, map[string]any{"id": i + 1, "status": q.Get("status")})
 		}
 		page := map[string]any{"project": map[string]any{"id": 7, "name": "checkout"}, "errors": rows, "total": available}
-		if q.Get("status") == "all" {
+		if !q.Has("status") {
 			page["nextCursor"] = "next"
 		}
 		reply(w, page)
@@ -79,7 +79,7 @@ func TestErrorTrackingProjectsRead(t *testing.T) {
 	t.Cleanup(ts.Close)
 	ctx := mcpgrafana.WithGrafanaConfig(t.Context(), mcpgrafana.GrafanaConfig{URL: ts.URL})
 
-	stats := `{"unresolvedErrors":3,"eventsLast24h":9,"dailyEvents":[{"day":"2026-12-03","eventCount":9}]}`
+	stats := `{"openErrors":3,"regressedErrors":1,"eventsLast24h":9,"dailyEvents":[{"day":"2026-12-03","eventCount":9}]}`
 	tests := []struct {
 		name string
 		args ErrorTrackingProjectsReadParams
@@ -103,8 +103,8 @@ func TestErrorTrackingProjectsRead(t *testing.T) {
 			want: `{"release":{"release":"1.0.0","firstSeen":"2026-11-20T00:00:00.000Z","lastSeen":"2026-12-03T00:00:00.000Z","eventCount":4},` +
 				`"project":{"id":7,"name":"checkout"},` +
 				`"regressed":{"errors":[{"id":1,"status":"regressed"},{"id":2,"status":"regressed"}],"truncated":true},` +
-				`"new":{"errors":[{"id":1,"status":"unresolved"},{"id":2,"status":"unresolved"}],"truncated":false},` +
-				`"busiest":{"errors":[{"id":1,"status":"all"}],"truncated":true}}`,
+				`"new":{"errors":[{"id":1,"status":"open"},{"id":2,"status":"open"}],"truncated":false},` +
+				`"busiest":{"errors":[{"id":1,"status":""}],"truncated":true}}`,
 		},
 	}
 	for _, tt := range tests {

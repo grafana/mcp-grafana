@@ -52,7 +52,7 @@ type ErrorTrackingErrorsReadParams struct {
 	Project      string   `json:"project,omitempty" jsonschema:"description=Project ID or name; optional for list and summary"`
 	ErrorID      int64    `json:"error_id,omitempty" jsonschema:"description=Error ID"`
 	EventID      string   `json:"event_id,omitempty" jsonschema:"description=The SDK's 32-hex eventId (get_event)"`
-	Status       string   `json:"status,omitempty" jsonschema:"enum=new,enum=regressed,enum=unresolved,enum=resolved,enum=ignored,enum=all,description=Status filter; unresolved (the default) includes regressed"`
+	Status       string   `json:"status,omitempty" jsonschema:"enum=new,enum=open,enum=regressed,enum=resolved,enum=ignored,enum=all,description=Status filter; open and regressed when empty; new is open and not reviewed and first seen recently"`
 	Reviewed     *bool    `json:"reviewed,omitempty" jsonschema:"description=Review state filter (list with a project)"`
 	Assignee     string   `json:"assignee,omitempty" jsonschema:"description='me'\\, 'none' or a user UID"`
 	Release      string   `json:"release,omitempty" jsonschema:"description=Exact release name; with a project\\, matched against each error's latest event"`
@@ -74,7 +74,7 @@ func (p ErrorTrackingErrorsReadParams) validate() error {
 	}
 	switch p.Operation {
 	case "list", "summary":
-		status := cmp.Or(p.Status, "unresolved")
+		status := p.Status
 		if p.Reviewed != nil && (p.Project == "" || p.Operation == "summary") {
 			return errors.New("reviewed filtering needs list with a project")
 		}
@@ -82,7 +82,7 @@ func (p ErrorTrackingErrorsReadParams) validate() error {
 			return errors.New("status new means not reviewed, so reviewed=true does not combine with it")
 		}
 		if p.Assignee == "me" && slices.Contains([]string{"resolved", "ignored", "all"}, status) {
-			return errors.New("assignee me works only with status new, regressed or unresolved")
+			return errors.New("assignee me works only with status new, open or regressed")
 		}
 		return nil
 	case "list_users", "list_events":
@@ -181,8 +181,15 @@ func errorTrackingErrorsRead(ctx context.Context, args ErrorTrackingErrorsReadPa
 
 	switch args.Operation {
 	case "list", "summary":
-		status := cmp.Or(args.Status, "unresolved")
+		status := args.Status
 		q := url.Values{"search": {args.Search}, "release": {args.Release}, "customField": slices.DeleteFunc(slices.Clone(args.CustomFields), func(f string) bool { return f == "" })}
+		switch status {
+		case "":
+			q["status"] = []string{"open", "regressed"}
+		case "new", "all":
+		default:
+			q.Set("status", status)
+		}
 		if args.Assignee == "none" {
 			q.Set("assigned", "false")
 		} else if args.Assignee != "me" {
@@ -205,9 +212,8 @@ func errorTrackingErrorsRead(ctx context.Context, args ErrorTrackingErrorsReadPa
 			if args.Reviewed != nil {
 				q.Set("reviewed", strconv.FormatBool(*args.Reviewed))
 			}
-			q.Set("status", status)
 			if status == "new" {
-				q.Set("status", "unresolved")
+				q.Set("status", "open")
 				q.Set("reviewed", "false")
 				q.Set("firstSeenFrom", cmp.Or(q.Get("from"), time.Now().Add(-7*24*time.Hour).UTC().Format(time.RFC3339)))
 				q.Del("from")
@@ -232,8 +238,8 @@ func errorTrackingErrorsRead(ctx context.Context, args ErrorTrackingErrorsReadPa
 				q.Set("view", "mine")
 			}
 			q.Set("environment", args.Environment)
-			if status != "all" {
-				q.Set("status", status)
+			if status == "new" {
+				q.Set("isNew", "true")
 			}
 			if args.Project != "" {
 				q.Set("project", strconv.FormatInt(project, 10))
@@ -283,7 +289,7 @@ func errorTrackingErrorsRead(ctx context.Context, args ErrorTrackingErrorsReadPa
 			ProjectID         int64                        `json:"projectId"`
 			ProjectName       string                       `json:"projectName"`
 			Status            string                       `json:"status"`
-			Regressed         bool                         `json:"regressed"`
+			IsNew             bool                         `json:"isNew"`
 			Reviewed          bool                         `json:"reviewed"`
 			ExceptionType     string                       `json:"exceptionType"`
 			Message           string                       `json:"message"`
@@ -448,7 +454,7 @@ type ErrorTrackingErrorsWriteParams struct {
 	Project      string  `json:"project" jsonschema:"required,description=Project ID or name"`
 	ErrorID      int64   `json:"error_id,omitempty" jsonschema:"description=Error ID (all but update)"`
 	ErrorIDs     []int64 `json:"error_ids,omitempty" jsonschema:"description=1 to 100 error IDs (update)"`
-	Status       string  `json:"status,omitempty" jsonschema:"enum=resolved,enum=unresolved,enum=ignored,description=New status (update)"`
+	Status       string  `json:"status,omitempty" jsonschema:"enum=open,enum=resolved,enum=ignored,description=New status (update); open reopens an error"`
 	IgnoredUntil string  `json:"ignored_until,omitempty" jsonschema:"description=When an ignore ends: RFC 3339 or relative like now+7d (status ignored)"`
 	Reviewed     *bool   `json:"reviewed,omitempty" jsonschema:"description=true marks the errors reviewed (update without status)"`
 	UserUID      string  `json:"user_uid,omitempty" jsonschema:"description='me' or a user UID from list_users"`

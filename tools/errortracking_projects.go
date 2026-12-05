@@ -68,10 +68,11 @@ type errorTrackingProjectsProject struct {
 	IngestKeyRotatedAt     *string `json:"ingestKeyRotatedAt,omitempty"`
 	PreviousIngestKeyUntil *string `json:"previousIngestKeyUntil,omitempty"`
 	Stats                  struct {
-		UnresolvedErrors int64   `json:"unresolvedErrors"`
-		EventsLast24h    int64   `json:"eventsLast24h"`
-		LastEventAt      *string `json:"lastEventAt,omitempty"`
-		DailyEvents      []struct {
+		OpenErrors      int64   `json:"openErrors"`
+		RegressedErrors int64   `json:"regressedErrors"`
+		EventsLast24h   int64   `json:"eventsLast24h"`
+		LastEventAt     *string `json:"lastEventAt,omitempty"`
+		DailyEvents     []struct {
 			Day        string `json:"day"`
 			EventCount int64  `json:"eventCount"`
 		} `json:"dailyEvents"`
@@ -165,8 +166,8 @@ func errorTrackingProjectsRead(ctx context.Context, args ErrorTrackingProjectsRe
 
 		sections := map[string]url.Values{
 			"regressed": {"status": {"regressed"}, "regressedFrom": {release.FirstSeen}, "sort": {"lastSeen"}},
-			"new":       {"status": {"unresolved"}, "reviewed": {"false"}, "firstSeenFrom": {release.FirstSeen}, "sort": {"lastSeen"}},
-			"busiest":   {"status": {"all"}, "release": {release.Release}, "from": {release.FirstSeen}, "sort": {"eventsInRange"}},
+			"new":       {"status": {"open"}, "reviewed": {"false"}, "firstSeenFrom": {release.FirstSeen}, "sort": {"lastSeen"}},
+			"busiest":   {"release": {release.Release}, "from": {release.FirstSeen}, "sort": {"eventsInRange"}},
 		}
 		out := map[string]any{"release": release}
 		for section, q := range sections {
