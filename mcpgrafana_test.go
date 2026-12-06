@@ -3002,3 +3002,52 @@ func TestGrafanaConfigTimeoutOr(t *testing.T) {
 	assert.Equal(t, 30*time.Second, GrafanaConfig{}.TimeoutOr(30*time.Second))
 	assert.Equal(t, 5*time.Second, GrafanaConfig{Timeout: 5 * time.Second}.TimeoutOr(30*time.Second))
 }
+
+func TestStdioTokenFileRefreshOnRotation(t *testing.T) {
+	var seen []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = append(seen, r.Header.Get("Authorization"))
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[]`))
+	}))
+	defer ts.Close()
+
+	tokenPath := filepath.Join(t.TempDir(), "token")
+	require.NoError(t, os.WriteFile(tokenPath, []byte("initial-token\n"), 0o600))
+
+	t.Setenv("GRAFANA_URL", ts.URL)
+	t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN", "")
+	t.Setenv("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE", tokenPath)
+
+	// Simulate stdio startup: ComposedStdioContextFunc runs once.
+	ctx := ComposedStdioContextFunc(GrafanaConfig{})(context.Background())
+	gc := GrafanaClientFromContext(ctx)
+	require.NotNil(t, gc)
+
+	// First request via OpenAPI GrafanaClient sees initial-token.
+	_, err := gc.Search.Search(nil)
+	require.NoError(t, err)
+
+	// Rotate token on disk without re-running ComposedStdioContextFunc.
+	require.NoError(t, os.WriteFile(tokenPath, []byte("  rotated-token\n"), 0o600))
+
+	_, err = gc.Search.Search(nil)
+	require.NoError(t, err)
+
+	// Also verify BuildTransport (used by Loki/Prometheus/etc.) picks up the rotated token.
+	cfg := GrafanaConfigFromContext(ctx)
+	rt, err := BuildTransport(&cfg, nil)
+	require.NoError(t, err)
+	httpClient := &http.Client{Transport: rt}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/api/health", nil)
+	require.NoError(t, err)
+	resp, err := httpClient.Do(req)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+
+	assert.Equal(t, []string{
+		"Bearer initial-token",
+		"Bearer rotated-token",
+		"Bearer rotated-token",
+	}, seen)
+}

@@ -474,6 +474,12 @@ type GrafanaConfig struct {
 	// per-request context such as tenant_id.
 	Logger *slog.Logger
 
+	// TokenFile is an optional path to a file containing a Grafana service
+	// account token. When set (and GRAFANA_SERVICE_ACCOUNT_TOKEN is unset),
+	// AuthRoundTripper re-reads it on each request so rotated tokens take
+	// effect without restarting stdio servers.
+	TokenFile string
+
 	// UserAgent overrides the default "mcp-grafana/<version>" User-Agent
 	// header sent with every Grafana API request. Embedders (e.g. the
 	// hosted Cloud MCP server) can set this to distinguish their traffic
@@ -813,6 +819,7 @@ type AuthRoundTripper struct {
 	accessToken string
 	idToken     string
 	apiKey      string
+	tokenFile   string
 	basicAuth   *url.Userinfo
 	underlying  http.RoundTripper
 }
@@ -821,6 +828,7 @@ func (rt *AuthRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 	clonedReq := req.Clone(req.Context())
 
 	accessToken, idToken, apiKey, basicAuth := rt.accessToken, rt.idToken, rt.apiKey, rt.basicAuth
+	tokenFile := rt.tokenFile
 	cfg := GrafanaConfigFromContext(req.Context())
 	if cfg.AccessToken != "" {
 		accessToken = cfg.AccessToken
@@ -831,8 +839,19 @@ func (rt *AuthRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 	if cfg.APIKey != "" {
 		apiKey = cfg.APIKey
 	}
+	if cfg.TokenFile != "" {
+		tokenFile = cfg.TokenFile
+	}
 	if cfg.BasicAuth != nil {
 		basicAuth = cfg.BasicAuth
+	}
+
+	if accessToken == "" && idToken == "" && tokenFile != "" {
+		if b, err := os.ReadFile(tokenFile); err == nil {
+			if fresh := strings.TrimSpace(string(b)); fresh != "" {
+				apiKey = fresh
+			}
+		}
 	}
 
 	if accessToken != "" && idToken != "" {
@@ -1104,7 +1123,9 @@ func BuildTransport(cfg *GrafanaConfig, base http.RoundTripper, opts ...Transpor
 
 	// Auth (innermost header layer — wins on conflicts with ExtraHeaders)
 	if !options.withoutAuth {
-		transport = NewAuthRoundTripper(transport, cfg.AccessToken, cfg.IDToken, cfg.APIKey, cfg.BasicAuth)
+		authRT := NewAuthRoundTripper(transport, cfg.AccessToken, cfg.IDToken, cfg.APIKey, cfg.BasicAuth)
+		authRT.tokenFile = cfg.TokenFile
+		transport = authRT
 	}
 
 	// Extra headers (always included so per-request context overrides work)
@@ -1206,6 +1227,9 @@ var ExtractGrafanaInfoFromEnv StdioContextFunc = func(ctx context.Context) conte
 	logger.Info("Using Grafana configuration", "url", parsedURL.Redacted(), "api_key_set", apiKey != "", "basic_auth_set", basicAuth != nil, "org_id", orgID, "extra_headers_count", len(extraHeaders))
 	config.URL = u
 	config.APIKey = apiKey
+	if getEnv(grafanaServiceAccountTokenEnvVar) == "" {
+		config.TokenFile = getEnv(grafanaServiceAccountTokenFileEnvVar)
+	}
 	config.BasicAuth = basicAuth
 	config.OrgID = orgID
 	config.ExtraHeaders = extraHeaders
@@ -1251,6 +1275,7 @@ var ExtractGrafanaInfoFromHeaders httpContextFunc = func(ctx context.Context, re
 
 	config.URL = u
 	config.APIKey = apiKey
+	config.TokenFile = ""
 	config.BasicAuth = basicAuth
 	config.OrgID = orgID
 
@@ -1811,6 +1836,7 @@ func NewGrafanaClient(ctx context.Context, grafanaURL, apiKey string, auth *url.
 					oboConfig := GrafanaConfig{
 						AccessToken:               config.AccessToken,
 						IDToken:                   config.IDToken,
+						TokenFile:                 config.TokenFile,
 						OrgID:                     config.OrgID,
 						TLSConfig:                 config.TLSConfig,
 						ExtraHeaders:              config.ExtraHeaders,
