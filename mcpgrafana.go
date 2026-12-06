@@ -1888,6 +1888,8 @@ func NewGrafanaClient(ctx context.Context, grafanaURL, apiKey string, auth *url.
 		BasicAuth:                 auth,
 		AccessToken:               config.AccessToken,
 		IDToken:                   config.IDToken,
+		TokenFile:                 config.TokenFile,
+		OrgID:                     config.OrgID,
 		TLSConfig:                 config.TLSConfig,
 		ExtraHeaders:              config.ExtraHeaders,
 		OverrideURL:               config.OverrideURL,
