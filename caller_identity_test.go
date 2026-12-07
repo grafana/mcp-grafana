@@ -307,6 +307,65 @@ func TestToolCallLog_UnauthorizedCallIsLogged(t *testing.T) {
 	assert.NotContains(t, h.logs.String(), "bad", "credential must not be logged")
 }
 
+func TestToolCallLog_GrafanaUID(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		profile string
+		uid     string
+		login   string
+		id      float64
+	}{
+		{
+			name:    "service account",
+			profile: `{"id":0,"uid":"service-account:2","login":"sa-alpha","orgId":1}`,
+			uid:     "service-account:2",
+			login:   "sa-alpha",
+		},
+		{
+			name:    "human user",
+			profile: `{"id":1,"uid":"user-uid","login":"alice","orgId":1}`,
+			uid:     "user-uid",
+			login:   "alice",
+			id:      1,
+		},
+		{
+			name:    "profile without uid",
+			profile: `{"id":7,"login":"legacy","orgId":1}`,
+			login:   "legacy",
+			id:      7,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodGet, r.Method)
+				assert.Equal(t, "/api/user", r.URL.Path)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(tc.profile))
+			}))
+			defer ts.Close()
+
+			ctx := context.Background()
+			identity, status := fetchCallerIdentity(ctx, &GrafanaConfig{URL: ts.URL})
+			require.Equal(t, http.StatusOK, status)
+			var buf bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&buf, nil))
+			call := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: "query_prometheus"}}
+			logToolCall(ctx, logger, call, &mcp.CallToolResult{}, nil, 0, identityResult{identity: identity, status: status})
+
+			var record map[string]any
+			require.NoError(t, json.Unmarshal(buf.Bytes(), &record))
+			assert.Equal(t, tc.login, record["grafana_user"])
+			assert.Equal(t, tc.id, record["user_id"])
+			assert.Equal(t, float64(1), record["org_id"])
+			if tc.uid == "" {
+				assert.NotContains(t, record, "grafana_uid")
+			} else {
+				assert.Equal(t, tc.uid, record["grafana_uid"])
+			}
+		})
+	}
+}
+
 func TestToolCallLog_DatasourceUIDWithoutArguments(t *testing.T) {
 	h := newCallLogHarness(t, &mcp.CallToolResult{})
 	h.call(t, http.Header{"X-Webauth-User": {"alice"}},
