@@ -2,13 +2,19 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode"
 
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
+	"github.com/grafana/mcp-grafana/v2/tools"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/net/html"
 )
 
 func TestExplicitAppRegistration(t *testing.T) {
@@ -154,4 +160,184 @@ func TestVizRendererToolFollowsQueryDatasource(t *testing.T) {
 			require.Equal(t, tc.listed, listed)
 		})
 	}
+}
+
+// Consume escape sequences together so an escaped delimiter stays inside the URI.
+const escapedChar = `\\(?:\r\n|(?s:.))`
+
+var pageResourceURI = regexp.MustCompile(
+	`'ui://(?:[^'\s<>\\]|` + escapedChar + `)+'|` +
+		`"ui://(?:[^"\s<>\\]|` + escapedChar + `)+"|` +
+		"`ui://(?:[^`\\s<>\\\\]|" + escapedChar + ")+`|" +
+		"ui://[^\"`\\s<>\\\\]+")
+
+// Keep consecutive UTF-16 escapes together so JSON decoding combines surrogate pairs.
+var jsStringEscape = regexp.MustCompile(`(?:\\u[[:xdigit:]]{4})+|\\(?:u\{[[:xdigit:]]+\}|x[[:xdigit:]]{2})|` + escapedChar)
+
+func decodeJSEscape(escape string) string {
+	switch escape {
+	case `\0`:
+		return "\x00"
+	case `\v`:
+		return "\v"
+	case "\\\n", "\\\r", "\\\r\n", "\\\u2028", "\\\u2029":
+		return "" // JS line continuation
+	}
+	if strings.HasPrefix(escape, `\u{`) {
+		code, _ := strconv.ParseUint(escape[3:len(escape)-1], 16, 32)
+		return string(rune(code))
+	}
+	if strings.HasPrefix(escape, `\x`) && len(escape) == 4 {
+		escape = `\u00` + escape[2:]
+	}
+	var decoded string
+	if json.Unmarshal([]byte(`"`+escape+`"`), &decoded) == nil {
+		return decoded
+	}
+	return escape[1:] // JS identity escape, e.g. \' or \`
+}
+
+func literalResourceURIs(text string) []string {
+	uris := pageResourceURI.FindAllString(text, -1)
+	for i, uri := range uris {
+		switch uri[0] {
+		case '\'', '"', '`':
+			uris[i] = jsStringEscape.ReplaceAllStringFunc(uri[1:len(uri)-1], decodeJSEscape)
+		}
+	}
+	return uris
+}
+
+func pageResourceURIs(body string) []string {
+	var uris []string
+	z := html.NewTokenizer(strings.NewReader(body))
+	for tt := z.Next(); tt != html.ErrorToken; tt = z.Next() {
+		switch tt {
+		case html.StartTagToken, html.SelfClosingTagToken:
+			for _, attr := range z.Token().Attr {
+				// A URI-valued attribute reaches the App with HTML character references resolved.
+				value := strings.TrimSpace(attr.Val)
+				if strings.HasPrefix(value, "ui://") && !strings.ContainsFunc(value, unicode.IsSpace) {
+					uris = append(uris, value)
+				} else {
+					uris = append(uris, literalResourceURIs(value)...)
+				}
+			}
+		case html.TextToken, html.CommentToken:
+			// The tokenizer preserves character references inside script text.
+			uris = append(uris, literalResourceURIs(string(z.Text()))...)
+		}
+	}
+	return uris
+}
+
+func checkPageResourceDeclarations(page string, uris []string, declared, nonReads map[string]bool) error {
+	for _, uri := range uris {
+		if !declared[uri] && !nonReads[uri] {
+			return fmt.Errorf("%s reads %q but no tool declares it in _meta.ui.resourceUri", page, uri)
+		}
+	}
+	return nil
+}
+
+func TestAppPageResourceDeclarations(t *testing.T) {
+	ctx := t.Context()
+	s := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, &mcp.ServerOptions{PageSize: 10})
+	config := disabledTools{enabledTools: strings.Join(tools.CategoryNames(), ",")}
+	config.processTools(s)
+	mcpgrafana.RegisterAppResources(s)
+
+	serverTransport, clientTransport := mcp.NewInMemoryTransports()
+	go func() { _ = s.Run(ctx, serverTransport) }()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0"}, &mcp.ClientOptions{
+		Capabilities: &mcp.ClientCapabilities{Extensions: map[string]any{mcpgrafana.AppsExtensionID: map[string]any{}}},
+	})
+	session, err := client.Connect(ctx, clientTransport, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = session.Close() })
+
+	declared := map[string]bool{}
+	for tool, err := range session.Tools(ctx, nil) {
+		require.NoError(t, err)
+		ui, _ := tool.Meta["ui"].(map[string]any)
+		if uri, ok := ui["resourceUri"].(string); ok {
+			declared[uri] = true
+		}
+	}
+
+	// Only list literal URIs here if the page does not read them.
+	nonReads := map[string]bool{}
+	for _, page := range []string{mcpgrafana.GrafanaAppResourceURI, mcpgrafana.PanelViewerResourceURI} {
+		t.Run(page, func(t *testing.T) {
+			result, err := session.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: page})
+			require.NoError(t, err)
+			require.Len(t, result.Contents, 1)
+			body := result.Contents[0].Text
+			require.NotEmpty(t, strings.TrimSpace(body))
+			uris := pageResourceURIs(body)
+			if page == mcpgrafana.GrafanaAppResourceURI {
+				require.NotEmpty(t, uris, "expected the Grafana App to read a UI resource")
+			}
+			require.NoError(t, checkPageResourceDeclarations(page, uris, declared, nonReads))
+		})
+	}
+}
+
+func TestCheckPageResourceDeclarations(t *testing.T) {
+	const page = "viewer.html"
+	const chart = "ui://example/chart.js?v=1#main"
+	const extra = "ui://example/chart.js?v=2#main"
+	declared := map[string]bool{chart: true}
+	uri := literalResourceURIs("'" + chart + "'")
+	require.NoError(t, checkPageResourceDeclarations(page, uri, declared, nil))
+
+	t.Run("page adds a read", func(t *testing.T) {
+		uris := literalResourceURIs("[\"" + chart + "\", `" + extra + "`]")
+		err := checkPageResourceDeclarations(page, uris, declared, nil)
+		require.ErrorContains(t, err, page)
+		require.ErrorContains(t, err, extra)
+	})
+	t.Run("tool declaration removed", func(t *testing.T) {
+		err := checkPageResourceDeclarations(page, uri, nil, nil)
+		require.ErrorContains(t, err, page)
+		require.ErrorContains(t, err, chart)
+	})
+	t.Run("non-read literal", func(t *testing.T) {
+		require.NoError(t, checkPageResourceDeclarations(page, uri, nil, map[string]bool{chart: true}))
+	})
+	t.Run("unquoted URI", func(t *testing.T) {
+		const link = "ui://example/what's-new"
+		require.Equal(t, []string{link}, pageResourceURIs("<p>"+link+"</p>"))
+	})
+	t.Run("apostrophe in path", func(t *testing.T) {
+		const prefix = "ui://example/chart.js"
+		const full = prefix + "'preview.js"
+		for _, literal := range []string{"`" + full + "`", `"` + full + `"`, `'` + prefix + `\'preview.js'`} {
+			uris := literalResourceURIs(literal)
+			err := checkPageResourceDeclarations(page, uris, map[string]bool{prefix: true}, nil)
+			require.ErrorContains(t, err, page)
+			require.ErrorContains(t, err, full)
+			require.NoError(t, checkPageResourceDeclarations(page, uris, map[string]bool{full: true}, nil))
+		}
+	})
+	t.Run("static string escapes", func(t *testing.T) {
+		const literal = `'ui://example/\x27\u0027\u{27}/\uD83D\uDE00/\\\'end'`
+		require.Equal(t, []string{"ui://example/'''/😀/\\'end"}, literalResourceURIs(literal))
+		require.Equal(t, []string{"ui://example/next"}, literalResourceURIs("`ui://example/\\\r\nnext`"))
+		require.Equal(t, []string{"ui://example/\x00\v"}, literalResourceURIs(`"ui://example/\0\v"`))
+	})
+	t.Run("HTML attributes and script text", func(t *testing.T) {
+		const source = "ui://example/view?theme=dark&amp;tab=2"
+		const decoded = "ui://example/view?theme=dark&tab=2"
+		attr := `<div data-uri="` + source + `"></div>`
+		script := `<script>const uri = "` + source + `";</script>`
+		uris := pageResourceURIs(attr)
+		err := checkPageResourceDeclarations(page, uris, map[string]bool{source: true}, nil)
+		require.ErrorContains(t, err, page)
+		require.ErrorContains(t, err, decoded)
+		require.NoError(t, checkPageResourceDeclarations(page, uris, map[string]bool{decoded: true}, nil))
+		require.Equal(t, []string{decoded, source}, pageResourceURIs(attr+script))
+		require.Equal(t, []string{decoded, chart}, pageResourceURIs(`<div data-uris="`+source+` `+chart+`"></div>`))
+		require.Equal(t, []string{`ui://example/it's-here`}, pageResourceURIs(`<img data-uri="ui://example/it&#39;s-here"/>`))
+	})
 }
