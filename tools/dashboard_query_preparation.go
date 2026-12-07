@@ -27,7 +27,7 @@ func preparePanelQueries(db map[string]interface{}, args DashboardPanelQueriesPa
 	if err != nil {
 		return nil, fmt.Errorf("parsing start time: %w", err)
 	}
-	to, err := parseTime(end)
+	to, err := parseEndTime(end)
 	if err != nil {
 		return nil, fmt.Errorf("parsing end time: %w", err)
 	}
