@@ -70,24 +70,27 @@ func getEnv(key string) string {
 	return v
 }
 
-func urlAndAPIKeyFromEnv(logger *slog.Logger) (string, string) {
+func urlAndAPIKeyFromEnv(logger *slog.Logger) (url, apiKey, tokenFile string) {
 	u := normalizeGrafanaURL(getEnv(grafanaURLEnvVar))
 
 	// Check for the new service account token environment variable first.
-	apiKey := getEnv(grafanaServiceAccountTokenEnvVar)
+	apiKey = getEnv(grafanaServiceAccountTokenEnvVar)
 	if apiKey != "" {
-		return u, apiKey
+		return u, apiKey, ""
 	}
 
-	// Next, check for a file-based service account token. This is read fresh on
-	// every call so that rotated tokens (e.g. a Kubernetes Secret mounted as a
-	// volume) are picked up without restarting the server. See issue #800.
-	if tokenFile := getEnv(grafanaServiceAccountTokenFileEnvVar); tokenFile != "" {
-		token, err := os.ReadFile(tokenFile)
+	// Next, check for a file-based service account token. The value is resolved
+	// once here so the HTTP transports and the startup clients authenticate as
+	// before; the path is also carried on GrafanaConfig so that stdio re-reads
+	// it per request (see TokenFileRefreshMiddleware) and a rotated token (e.g. a
+	// Kubernetes Secret mounted as a volume) is picked up without a restart.
+	// See issue #800.
+	if file := getEnv(grafanaServiceAccountTokenFileEnvVar); file != "" {
+		token, err := os.ReadFile(file)
 		if err != nil {
-			logger.Warn("Failed to read GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE, ignoring", "path", tokenFile, "error", err)
+			logger.Warn("Failed to read GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE, ignoring", "path", file, "error", err)
 		} else if apiKey = strings.TrimSpace(string(token)); apiKey != "" {
-			return u, apiKey
+			return u, apiKey, file
 		}
 	}
 
@@ -97,7 +100,7 @@ func urlAndAPIKeyFromEnv(logger *slog.Logger) (string, string) {
 		logger.Warn("GRAFANA_API_KEY is deprecated, please use GRAFANA_SERVICE_ACCOUNT_TOKEN instead. See https://grafana.com/docs/grafana/latest/administration/service-accounts/#add-a-token-to-a-service-account-in-grafana for details on creating service account tokens.")
 	}
 
-	return u, apiKey
+	return u, apiKey, ""
 }
 
 func userAndPassFromEnv() *url.Userinfo {
@@ -304,6 +307,10 @@ type GrafanaConfig struct {
 	// APIKey is the API key or service account token for the Grafana instance.
 	// It may be empty if we are using on-behalf-of auth.
 	APIKey string
+
+	// TokenFile, when set, is re-read on every request so a rotated token is
+	// picked up without a restart.
+	TokenFile string
 
 	// Credentials if user is using basic auth
 	BasicAuth *url.Userinfo
@@ -1136,8 +1143,8 @@ func BuildTransport(cfg *GrafanaConfig, base http.RoundTripper, opts ...Transpor
 }
 
 // Gets info from environment
-func extractKeyGrafanaInfoFromEnv(logger *slog.Logger) (url, apiKey string, auth *url.Userinfo, orgId int64) {
-	url, apiKey = urlAndAPIKeyFromEnv(logger)
+func extractKeyGrafanaInfoFromEnv(logger *slog.Logger) (url, apiKey, tokenFile string, auth *url.Userinfo, orgId int64) {
+	url, apiKey, tokenFile = urlAndAPIKeyFromEnv(logger)
 	if url == "" {
 		url = defaultGrafanaURL
 	}
@@ -1154,7 +1161,7 @@ func extractKeyGrafanaInfoFromReq(req *http.Request, logger *slog.Logger) (grafa
 		// Never consult credentials from the environment for a selected target.
 		return overrideURL, apiKeyFromHeaders(req), nil, orgIdFromHeaders(req, logger)
 	}
-	eUrl, eApiKey, eAuth, eOrgId := extractKeyGrafanaInfoFromEnv(logger)
+	eUrl, eApiKey, _, eAuth, eOrgId := extractKeyGrafanaInfoFromEnv(logger)
 	username, password, _ := req.BasicAuth()
 
 	grafanaUrl = eUrl
@@ -1195,7 +1202,7 @@ var ExtractGrafanaInfoFromEnv StdioContextFunc = func(ctx context.Context) conte
 	config := GrafanaConfigFromContext(ctx)
 	logger := config.LoggerOrDefault()
 
-	u, apiKey, basicAuth, orgID := extractKeyGrafanaInfoFromEnv(logger)
+	u, apiKey, tokenFile, basicAuth, orgID := extractKeyGrafanaInfoFromEnv(logger)
 	parsedURL, err := url.Parse(u)
 	if err != nil {
 		panic(fmt.Errorf("invalid Grafana URL %s: %w", u, err))
@@ -1203,13 +1210,99 @@ var ExtractGrafanaInfoFromEnv StdioContextFunc = func(ctx context.Context) conte
 
 	extraHeaders := extraHeadersFromEnv(logger)
 
-	logger.Info("Using Grafana configuration", "url", parsedURL.Redacted(), "api_key_set", apiKey != "", "basic_auth_set", basicAuth != nil, "org_id", orgID, "extra_headers_count", len(extraHeaders))
+	logger.Info("Using Grafana configuration", "url", parsedURL.Redacted(), "api_key_set", apiKey != "", "token_file_set", tokenFile != "", "basic_auth_set", basicAuth != nil, "org_id", orgID, "extra_headers_count", len(extraHeaders))
 	config.URL = u
 	config.APIKey = apiKey
+	config.TokenFile = tokenFile
 	config.BasicAuth = basicAuth
 	config.OrgID = orgID
 	config.ExtraHeaders = extraHeaders
 	return WithGrafanaConfig(ctx, config)
+}
+
+// TokenFileRefreshMiddleware re-reads config.TokenFile on every call. The HTTP
+// transports already resolve the token per request, so register it for stdio
+// only. An unreadable or empty file keeps the token last applied and never
+// fails the call: a Kubernetes Secret mounted as a volume is briefly empty or
+// half-written while it is updated.
+func TokenFileRefreshMiddleware() mcp.Middleware {
+	var (
+		mu             sync.Mutex
+		applied        string
+		seeded         bool
+		cachedIncident *incident.Client // rebuilt client for applied; nil when stale
+	)
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			cfg := GrafanaConfigFromContext(ctx)
+			if cfg.TokenFile == "" {
+				return next(ctx, method, req)
+			}
+
+			// Seed from the token resolved at startup, so a file that is
+			// unreadable on the very first call still authenticates.
+			mu.Lock()
+			if !seeded {
+				applied = cfg.APIKey
+				seeded = true
+			}
+			previous := applied
+			mu.Unlock()
+
+			token, err := os.ReadFile(cfg.TokenFile)
+			apiKey := strings.TrimSpace(string(token))
+			if err != nil || apiKey == "" {
+				if err != nil {
+					cfg.LoggerOrDefault().Warn("Failed to re-read GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE, keeping the previous token", "path", cfg.TokenFile, "error", err)
+				} else {
+					cfg.LoggerOrDefault().Warn("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE is empty, keeping the previous token", "path", cfg.TokenFile)
+				}
+				apiKey = previous
+				if apiKey == "" {
+					return next(ctx, method, req)
+				}
+			}
+
+			// Always carry the token on the request context: the tool call needs
+			// it even when it is unchanged since the last call.
+			startupKey := cfg.APIKey
+			cfg.APIKey = apiKey
+			ctx = WithGrafanaConfig(ctx, cfg)
+
+			_, hasIncident := ctx.Value(incidentClientKey{}).(*incident.Client)
+			// True for every call whose token differs from the startup client's,
+			// not only the call that observed the rotation: each call starts from
+			// the startup context, so the rebuilt client must be injected again.
+			needsInjection := hasIncident && apiKey != startupKey
+
+			mu.Lock()
+			if apiKey != applied {
+				applied = apiKey
+				cachedIncident = nil
+			}
+			cached := cachedIncident
+			mu.Unlock()
+
+			// The Incident client bakes its bearer token in when it is built, so
+			// the startup client keeps the token it saw then. Reuse the cached
+			// rebuild while the token is unchanged.
+			if needsInjection {
+				if cached == nil {
+					cached = newIncidentClientFromConfig(ctx, cfg.URL, apiKey)
+					// Cache only if the token applied is still this one: a
+					// concurrent call may have applied a newer token while this
+					// client was built, and caching it would then go stale.
+					mu.Lock()
+					if apiKey == applied {
+						cachedIncident = cached
+					}
+					mu.Unlock()
+				}
+				ctx = context.WithValue(ctx, incidentClientKey{}, cached)
+			}
+			return next(ctx, method, req)
+		}
+	}
 }
 
 // httpContextFunc extracts or modifies the context for HTTP-based transports
@@ -1891,7 +1984,7 @@ func NewGrafanaClient(ctx context.Context, grafanaURL, apiKey string, auth *url.
 var ExtractGrafanaClientFromEnv StdioContextFunc = func(ctx context.Context) context.Context {
 	// Extract transport config from env vars
 	logger := LoggerFromContext(ctx)
-	grafanaURL, apiKey := urlAndAPIKeyFromEnv(logger)
+	grafanaURL, apiKey, _ := urlAndAPIKeyFromEnv(logger)
 	if grafanaURL == "" {
 		grafanaURL = defaultGrafanaURL
 	}
@@ -2015,7 +2108,15 @@ func newIncidentClient(incidentURL, apiKey string) (*incident.Client, []Transpor
 var ExtractIncidentClientFromEnv StdioContextFunc = func(ctx context.Context) context.Context {
 	config := GrafanaConfigFromContext(ctx)
 	logger := config.LoggerOrDefault()
-	grafanaURL, apiKey := urlAndAPIKeyFromEnv(logger)
+	grafanaURL, apiKey, _ := urlAndAPIKeyFromEnv(logger)
+	return context.WithValue(ctx, incidentClientKey{}, newIncidentClientFromConfig(ctx, grafanaURL, apiKey))
+}
+
+// newIncidentClientFromConfig builds an Incident client for grafanaURL and
+// apiKey, applying the transport implied by the GrafanaConfig in ctx.
+func newIncidentClientFromConfig(ctx context.Context, grafanaURL, apiKey string) *incident.Client {
+	config := GrafanaConfigFromContext(ctx)
+	logger := config.LoggerOrDefault()
 	if grafanaURL == "" {
 		grafanaURL = defaultGrafanaURL
 	}
@@ -2035,8 +2136,7 @@ var ExtractIncidentClientFromEnv StdioContextFunc = func(ctx context.Context) co
 		client.HTTPClient.Transport = failClosedTransport(fmt.Errorf("grafana URL override transport could not be built"))
 	}
 	rejectIncidentErrorStatuses(client)
-
-	return context.WithValue(ctx, incidentClientKey{}, client)
+	return client
 }
 
 // ExtractIncidentClientFromHeaders is a HTTPContextFunc that creates and injects a Grafana Incident client into the context.
