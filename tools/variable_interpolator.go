@@ -243,8 +243,9 @@ var genericFormat = datasourceFormat{explicit: formatTemplateVariable}
 // case-insensitively. BigQuery has its own sqlstring quoting; Prometheus, Loki
 // and the SQL datasources format multi-value variables, and Prometheus and the
 // SQL datasources escape single-value ones. Elasticsearch formats every
-// variable in the lucene format, as its interpolateLuceneQuery does, and
-// ClickHouse quotes multi-value variables as its format function does.
+// variable in the lucene format, as its interpolateLuceneQuery does,
+// ClickHouse quotes multi-value variables as its format function does, and
+// InfluxDB writes them as a regex group.
 func formatForDatasource(datasourceType string) datasourceFormat {
 	lower := strings.ToLower(datasourceType)
 	f := genericFormat
@@ -264,6 +265,8 @@ func formatForDatasource(datasourceType string) datasourceFormat {
 		f.unformatted = formatLucene
 	case "grafana-clickhouse-datasource":
 		f.unformatted = formatClickHouse
+	case "influxdb":
+		f.unformatted = formatInfluxDB
 	}
 	return f
 }
@@ -277,6 +280,25 @@ func formatClickHouse(values []string, list bool) string {
 		return firstTemplateVariableValue(values)
 	}
 	return "'" + strings.Join(values, "','") + "'"
+}
+
+// influxDBRegexCharacters are the characters Grafana's escapeRegex escapes.
+var influxDBRegexCharacters = regexp.MustCompile(`[\\^$*+?.()|[\]{}/]`)
+
+// formatInfluxDB formats an unformatted reference as the InfluxDB plugin's
+// interpolateQueryExpr does for InfluxQL and Flux. A multi-value selection,
+// which Grafana passes as an array even with one value, becomes a regex
+// group, (a|b), each value regex-escaped, for /^$host$/ to match every
+// selected value; any other value is inserted raw.
+func formatInfluxDB(values []string, list bool) string {
+	if !list {
+		return firstTemplateVariableValue(values)
+	}
+	escaped := make([]string, len(values))
+	for i, value := range values {
+		escaped[i] = influxDBRegexCharacters.ReplaceAllString(value, `\${0}`)
+	}
+	return "(" + strings.Join(escaped, "|") + ")"
 }
 
 // prometheusRegularEscape is Grafana's classic escaping of a single-value
