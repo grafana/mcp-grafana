@@ -78,7 +78,8 @@ const appToolName = "render_grafana_app"
 
 // grafanaBeyondHint stands in the tool list for the schema of query_datasource, so a user who does not ask for
 // Grafana Beyond does not pay for that schema in each conversation.
-const grafanaBeyondHint = "Grafana Beyond: chart a query of any data source. Call once with empty arguments to get the schema."
+// It is in the description of toolName: some hosts drop the anyOf of arguments from the schema that the model gets.
+const grafanaBeyondHint = " Grafana Beyond is query_datasource: it charts a query of any data source. Call it once with empty arguments to get its schema."
 
 // schemaOnRequest reports whether render_grafana_app lists source by name only, and gives its schema as the answer
 // to a call with no arguments.
@@ -90,6 +91,8 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 	var names []any
 	var schemas []*jsonschema.Schema
 	var permissions []string
+	// The required arguments of each source that gives its schema on request.
+	needs := map[string][]string{}
 	// A source whose queries can mutate data makes the viewer mutating too.
 	readOnly := true
 	for _, source := range sources {
@@ -105,7 +108,8 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 		schema.Title = source.Tool.Name
 		schema.Description = source.Tool.Description
 		if schemaOnRequest(source) {
-			schema = &jsonschema.Schema{Type: "object", Title: source.Tool.Name, Description: grafanaBeyondHint}
+			needs[source.Tool.Name] = schema.Required
+			schema = &jsonschema.Schema{Type: "object", Title: source.Tool.Name}
 		}
 		schemas = append(schemas, schema)
 		required, _ := mcpgrafana.ToolRequiredPermissions(source.Tool)
@@ -126,7 +130,11 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 				if _, nested := args.Arguments["orgId"]; nested {
 					return nil, fmt.Errorf("orgId belongs on render_grafana_app, outside arguments")
 				}
-				if schemaOnRequest(source) && len(args.Arguments) == 0 {
+				// The model has no schema yet, so any call that lacks a required argument gets the schema.
+				if slices.ContainsFunc(needs[source.Tool.Name], func(name string) bool {
+					_, ok := args.Arguments[name]
+					return !ok
+				}) {
 					return mcpgrafana.NewToolResultError(fmt.Sprintf(
 						"%s\nSchema of arguments: %s\nCall render_grafana_app again with toolName %q and arguments of this schema.",
 						source.Tool.Description, source.Tool.InputSchema, source.Tool.Name)), nil
@@ -157,6 +165,9 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 			}
 			toolName, _ := schema.Properties.Get("toolName")
 			toolName.Enum = names
+			if len(needs) > 0 {
+				toolName.Description += grafanaBeyondHint
+			}
 			arguments, _ := schema.Properties.Get("arguments")
 			arguments.AnyOf = schemas
 			body, err := json.Marshal(schema)

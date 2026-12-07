@@ -208,4 +208,12 @@ func TestAppGivesQueryDatasourceSchemaOnRequest(t *testing.T) {
 	text := view.Content[0].(*mcp.TextContent).Text
 	assert.Contains(t, text, string(QueryDatasource.Tool.InputSchema.(json.RawMessage)))
 	assert.Contains(t, text, QueryDatasource.Tool.Description)
+
+	// A call that lacks a required argument also gets the schema.
+	partial, err := c.CallTool(t.Context(), &mcp.CallToolParams{Name: "render_grafana_app", Arguments: map[string]any{
+		"toolName": "query_datasource", "arguments": map[string]any{"queries": []any{}},
+	}})
+	require.NoError(t, err)
+	require.True(t, partial.IsError)
+	assert.Equal(t, text, partial.Content[0].(*mcp.TextContent).Text)
 }
