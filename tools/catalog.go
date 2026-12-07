@@ -290,11 +290,11 @@ var catalog = []category{
 	}},
 	{
 		name:               "errortracking",
-		description:        "Error Tracking: Read and update projects, errors, assignees, comments, releases, events, and source maps.",
-		reducedDescription: "Error Tracking: Read projects, errors, releases, events, and source maps.",
+		description:        "Error Tracking: Read and update projects, errors, assignees, comments, releases, events, source maps, and heatmaps.",
+		reducedDescription: "Error Tracking: Read projects, errors, releases, events, source maps, and heatmaps.",
 		tools: []toolSpec{
-			read(ErrorTrackingProjectsRead), read(ErrorTrackingErrorsRead), read(ErrorTrackingSourcemapsRead),
-			write(ErrorTrackingProjectsWrite), write(ErrorTrackingErrorsWrite), write(ErrorTrackingSourcemapsWrite),
+			read(ErrorTrackingProjectsRead), read(ErrorTrackingErrorsRead), read(ErrorTrackingSourcemapsRead), read(ErrorTrackingHeatmapsRead),
+			write(ErrorTrackingProjectsWrite), write(ErrorTrackingErrorsWrite), write(ErrorTrackingSourcemapsWrite), write(ErrorTrackingHeatmapsWrite),
 		},
 	},
 	{name: "docs", description: "Docs: Search and retrieve Grafana product documentation (powered by grafana.com/llms-full.txt).", tools: []toolSpec{

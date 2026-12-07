@@ -23,7 +23,7 @@ import (
 const errorTrackingErrorsReadDescription = `Read Grafana Error Tracking errors with their events, activity and assignees.
 
 Operations:
-- 'list': errors of a project, or of all projects without project. Its cursor works only with the returned from and to as start and end.
+- 'list': errors of a project, or of all projects without project, then also with each project's event counts per bucket from bucketStart (activity). Its cursor works only with the returned from and to as start and end.
 - 'summary': new errors and event counts against the period before, with the filters of 'list'.
 - 'get': one error with its history and latest event.
 - 'inspect': one error's status, counts, releases and latest event with its trace ID and top frames.
@@ -259,7 +259,7 @@ func errorTrackingErrorsRead(ctx context.Context, args ErrorTrackingErrorsReadPa
 			maps.Copy(res, out)
 			return res, nil
 		}
-		path, keys := []any{"inbox"}, []string{"errors", "total", "occurrences", "bucket"}
+		path, keys := []any{"inbox"}, []string{"errors", "total", "occurrences", "bucket", "bucketStart", "activity"}
 		if args.Project != "" {
 			path, keys = []any{"projects", project, "errors"}, []string{"project", "errors", "total"}
 		}

@@ -387,6 +387,7 @@ When enabled, the following writes are disabled. Each one can be kept individual
 - `error_tracking_projects_write` (create and update projects)
 - `error_tracking_errors_write` (update errors, add and delete assignees, create, update, and delete comments)
 - `error_tracking_sourcemaps_write` (delete source maps)
+- `error_tracking_heatmaps_write` (create, update, and delete heatmaps)
 
 **Agent Observability tools**
 
