@@ -58,7 +58,7 @@ func TestErrorTrackingErrors(t *testing.T) {
 			return
 		}
 		fmt.Fprint(w, `{"errors":[{"id":5,"projectName":"web","assignments":{"assignees":[{"userUid":"u1","name":"Ann"}],"canAssign":true}}],
-			"projects":[{"id":7}],"total":1,"occurrences":3,"viewCounts":{"all":1},"dimensions":{},"activity":[],"bucketStart":"2026-12-01T00:00:00Z","bucket":"1h","nextCursor":"c2"}`)
+			"projects":[{"id":7}],"total":1,"occurrences":3,"viewCounts":{"all":1},"dimensions":{},"activity":[{"name":"web","values":[1,2]}],"bucketStart":"2026-12-01T00:00:00Z","bucket":"1h","nextCursor":"c2"}`)
 	})
 	mux.HandleFunc("GET "+base+"projects/{project}/errors", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -118,7 +118,7 @@ func TestErrorTrackingErrors(t *testing.T) {
 				return errorTrackingErrorsRead(ctx, ErrorTrackingErrorsReadParams{Operation: "list", Start: "2026-12-01T00:00:00Z", End: "2026-12-02T00:00:00Z"})
 			},
 			want: `{"errors":[{"id":5,"projectName":"web","assignments":{"assignees":[{"userUid":"u1","name":"Ann"}],"canAssign":true}}],
-				"total":1,"occurrences":3,"bucket":"1h","from":"2026-12-01T00:00:00Z","to":"2026-12-02T00:00:00Z","next_cursor":"c2","truncated":true}`,
+				"total":1,"occurrences":3,"bucket":"1h","bucketStart":"2026-12-01T00:00:00Z","activity":[{"name":"web","values":[1,2]}],"from":"2026-12-01T00:00:00Z","to":"2026-12-02T00:00:00Z","next_cursor":"c2","truncated":true}`,
 		},
 		{
 			name: "OK list without a project sends status new as isNew",
@@ -126,7 +126,7 @@ func TestErrorTrackingErrors(t *testing.T) {
 				return errorTrackingErrorsRead(ctx, ErrorTrackingErrorsReadParams{Operation: "list", Status: "new", Start: "2026-12-01T00:00:00Z", End: "2026-12-02T00:00:00Z"})
 			},
 			want: `{"errors":[{"id":5,"projectName":"web","assignments":{"assignees":[{"userUid":"u1","name":"Ann"}],"canAssign":true}}],
-				"total":1,"occurrences":3,"bucket":"1h","from":"2026-12-01T00:00:00Z","to":"2026-12-02T00:00:00Z","next_cursor":"c2","truncated":true}`,
+				"total":1,"occurrences":3,"bucket":"1h","bucketStart":"2026-12-01T00:00:00Z","activity":[{"name":"web","values":[1,2]}],"from":"2026-12-01T00:00:00Z","to":"2026-12-02T00:00:00Z","next_cursor":"c2","truncated":true}`,
 		},
 		{
 			name: "OK list of a project sends status new as unreviewed errors first seen since start",
