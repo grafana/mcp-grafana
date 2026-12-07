@@ -58,6 +58,8 @@ func listTools(t *testing.T, dt disabledTools) map[string]*mcp.Tool {
 	for _, tool := range result.Tools {
 		listed[tool.Name] = tool
 	}
+	// It only declares a UI resource for the App. TestVizRendererToolFollowsQueryDatasource covers it.
+	delete(listed, "grafana_app_viz_renderer")
 	return listed
 }
 

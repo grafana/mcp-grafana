@@ -562,6 +562,8 @@ func newSaveChart(notebook bool) mcpgrafana.Tool {
 		mcpgrafana.WithDestructiveHintAnnotation(false),
 		mcpgrafana.WithIdempotentHintAnnotation(false),
 		mcpgrafana.WithOpenWorldHintAnnotation(false),
+		// The Save button of the App calls it. The model does not list it, so dsquery can be on by default.
+		mcpgrafana.WithAppOnlyVisibility(),
 		mcpgrafana.RequiresPermissions(perms...),
 	)
 }

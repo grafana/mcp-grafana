@@ -34,6 +34,12 @@ Tools use the configured Grafana connection and caller identity. Credentials
 stay on the server. Apps are self-contained HTML with no external connection or
 resource domains; trace sharing requests host-controlled clipboard permission.
 
+## Grafana Beyond (`query_datasource`)
+
+The `dsquery` category is on by default. It adds `query_datasource` as a source of `render_grafana_app`, which charts a query of any data source, and `save_chart`, which the Save button of the App calls. `--disable-dsquery` turns both off.
+
+To keep the tool list small for users who do not ask for it, the server does not list the schema of `query_datasource`. `render_grafana_app` lists the name with a one-line hint. When a user asks for "Grafana Beyond", the model calls `render_grafana_app` with `toolName: "query_datasource"` and empty `arguments`. The answer is a tool error that carries the schema, and the model calls again with real arguments. `save_chart` has `_meta.ui.visibility: ["app"]`, so a host of MCP Apps keeps it out of the model's tool list, and `tools/list` leaves it out for a client that cannot show MCP Apps.
+
 The `query_datasource` view draws with the viz Renderer, which is not in the App HTML. On its first chart the App reads the Renderer resource through the host (`resources/read`) and runs it as an inline script, so metrics and trace views never load it. This needs a host that passes resource reads to the server (the `serverResources` host capability). Claude Desktop, Cursor and VS Code do. In a host without it, the view shows an error and keeps the link to open the query in Grafana.
 
 A host can pass such a read only for a URI that a tool declares in `_meta.ui.resourceUri`. The Code tab of Claude Desktop does. So the server registers one more tool, `grafana_app_viz_renderer`, that declares the Renderer resource. It registers the tool only when `query_datasource` is a source of `render_grafana_app`, so a server without that view does not list it. The tool has `_meta.ui.visibility: ["app"]`, so a host of MCP Apps hides it from the model. The server leaves it out of `tools/list` for a client that does not list the MCP Apps extension. The tool takes no arguments and returns no data.

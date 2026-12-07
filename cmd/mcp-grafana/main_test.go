@@ -1334,7 +1334,10 @@ func connectTestClient(t *testing.T, s *mcp.Server) *mcp.ClientSession {
 	t.Helper()
 	serverTransport, clientTransport := mcp.NewInMemoryTransports()
 	go func() { _ = s.Run(context.Background(), serverTransport) }()
-	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0"}, nil)
+	// A client of MCP Apps: tools/list hides the tools of the App alone, such as save_chart, from any other client.
+	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0"}, &mcp.ClientOptions{
+		Capabilities: &mcp.ClientCapabilities{Extensions: map[string]any{mcpgrafana.AppsExtensionID: map[string]any{}}},
+	})
 	session, err := client.Connect(context.Background(), clientTransport, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = session.Close() })
@@ -1855,6 +1858,8 @@ func listAllCategoryTools(t *testing.T, dt disabledTools) map[string]*mcp.Tool {
 	for _, tool := range result.Tools {
 		tools[tool.Name] = tool
 	}
+	// It only declares a UI resource for the App. TestVizRendererToolFollowsQueryDatasource covers it.
+	delete(tools, "grafana_app_viz_renderer")
 	return tools
 }
 

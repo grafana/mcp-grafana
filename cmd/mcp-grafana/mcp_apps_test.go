@@ -155,3 +155,29 @@ func TestVizRendererToolFollowsQueryDatasource(t *testing.T) {
 		})
 	}
 }
+
+// dsquery is on by default (Grafana Beyond), and the model does not pay for it: render_grafana_app names
+// query_datasource without its schema, and save_chart is for the App alone.
+func TestDsqueryIsOnByDefaultAndHiddenFromTheModel(t *testing.T) {
+	apps := toolsWithConfig(t, "", disabledTools{})
+	schema, err := json.Marshal(apps["render_grafana_app"].InputSchema)
+	require.NoError(t, err)
+	require.Contains(t, string(schema), `"query_datasource"`)
+	require.NotContains(t, string(schema), "/api/ds/query", "the schema of query_datasource is not in the tool list")
+	require.Contains(t, apps, "save_chart")
+	ui, _ := apps["save_chart"].Meta["ui"].(map[string]any)
+	require.Equal(t, []any{"app"}, ui["visibility"], "hidden from the model")
+
+	// A client that cannot show MCP Apps.
+	s := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	dt := withConfig(t, "", disabledTools{})
+	dt.processTools(s)
+	serverTransport, clientTransport := mcp.NewInMemoryTransports()
+	go func() { _ = s.Run(t.Context(), serverTransport) }()
+	session, err := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0"}, nil).Connect(t.Context(), clientTransport, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = session.Close() })
+	result, err := session.ListTools(t.Context(), nil)
+	require.NoError(t, err)
+	require.False(t, slices.ContainsFunc(result.Tools, func(tool *mcp.Tool) bool { return tool.Name == "save_chart" }))
+}
