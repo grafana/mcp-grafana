@@ -309,8 +309,8 @@ func exploreTimeRangeForQuery(args QueryPrometheusParams) *TimeRange {
 		return nil
 	}
 	return &TimeRange{
-		From: end.Add(-instantExploreWindow).UTC().Format(time.RFC3339),
-		To:   end.UTC().Format(time.RFC3339),
+		From: end.Add(-instantExploreWindow).UTC().Format(time.RFC3339Nano),
+		To:   end.UTC().Format(time.RFC3339Nano),
 	}
 }
 
@@ -321,9 +321,16 @@ const maxMetricsViewBytes = 1 << 20
 
 // queryPrometheusTool returns text and structured data shared by query and chart calls.
 func queryPrometheusTool(ctx context.Context, args QueryPrometheusParams) (*mcp.CallToolResult, error) {
-	// Default here too, so empty-result hints and the Explore link use the
-	// same end time as the query.
 	args = withDefaultEndTime(args)
+	if args.QueryType == "instant" {
+		// Pin the evaluation time before querying. Resolving "now" again when
+		// building the Explore link would include time spent in the datasource.
+		end, err := parseTime(args.EndTime)
+		if err != nil {
+			return nil, fmt.Errorf("parsing end time: %w", err)
+		}
+		args.EndTime = strconv.FormatInt(end.UnixMilli(), 10)
+	}
 	result, err := queryPrometheusWithHints(ctx, args)
 	if err != nil {
 		return nil, err
