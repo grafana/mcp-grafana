@@ -81,6 +81,10 @@ const appToolName = "render_grafana_app"
 // It is in the description of toolName: some hosts drop the anyOf of arguments from the schema that the model gets.
 const grafanaBeyondHint = ". Grafana Beyond is query_datasource: it charts a query of any data source. Call it once with empty arguments to get its schema."
 
+// schemaAnswerMarker is in the text of the schema answer. The App reads it to tell that answer from a failed query
+// (SCHEMA_ANSWER in ui/mcp-apps/app/appHostState.ts), so the two must stay the same.
+const schemaAnswerMarker = "Schema of arguments:"
+
 // schemaOnRequest reports whether render_grafana_app lists source by name only, and gives its schema as the answer
 // to a call with no arguments.
 func schemaOnRequest(source mcpgrafana.Tool) bool {
@@ -130,8 +134,8 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 				// Only a call with no arguments asks for the schema. Any other call gets the short error of the source.
 				if schemaOnRequest(source) && len(args.Arguments) == 0 {
 					return mcpgrafana.NewToolResultError(fmt.Sprintf(
-						"%s\nSchema of arguments: %s\nCall render_grafana_app again with toolName %q and arguments of this schema.",
-						source.Tool.Description, source.Tool.InputSchema, source.Tool.Name)), nil
+						"%s\n%s %s\nCall render_grafana_app again with toolName %q and arguments of this schema.",
+						source.Tool.Description, schemaAnswerMarker, source.Tool.InputSchema, source.Tool.Name)), nil
 				}
 				body, err := json.Marshal(args.Arguments)
 				if err != nil {

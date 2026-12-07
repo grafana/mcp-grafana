@@ -54,9 +54,20 @@ describe('createAppHostState with query_datasource', () => {
     expect(state.getSnapshot().isError).toBe(false);
     expect(state.getSnapshot().status).toMatch(/Preparing the data source query/);
 
-    // A failed query with arguments stays an error.
-    app.ontoolinput?.(vizCall);
-    app.ontoolresult?.(schemaAnswer);
+  });
+
+  it('knows the schema answer when the call has no arguments field', () => {
+    const { app, state } = host();
+    app.ontoolinput?.({ arguments: { toolName: 'query_datasource' } });
+    app.ontoolresult?.({ isError: true, content: [{ type: 'text', text: 'Schema of arguments: {}' }] });
+    expect(state.getSnapshot().isError).toBe(false);
+    expect(state.getSnapshot().status).toMatch(/Preparing the data source query/);
+  });
+
+  it('shows another error of a call with no arguments as an error', () => {
+    const { app, state } = host();
+    app.ontoolinput?.({ arguments: { toolName: 'query_datasource', arguments: {}, orgId: 2 } });
+    app.ontoolresult?.({ isError: true, content: [{ type: 'text', text: 'orgId belongs on render_grafana_app, outside arguments' }] });
     expect(state.getSnapshot().isError).toBe(true);
     expect(state.getSnapshot().status).toMatch(/The query failed/);
   });

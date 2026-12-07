@@ -208,6 +208,8 @@ func TestAppGivesQueryDatasourceSchemaOnRequest(t *testing.T) {
 	text := view.Content[0].(*mcp.TextContent).Text
 	assert.Contains(t, text, string(QueryDatasource.Tool.InputSchema.(json.RawMessage)))
 	assert.Contains(t, text, QueryDatasource.Tool.Description)
+	// The App finds the schema answer by this text (SCHEMA_ANSWER in ui/mcp-apps/app/appHostState.ts).
+	assert.Contains(t, text, "Schema of arguments:")
 
 	// A call that has some arguments gets the short error of the source, not the schema.
 	partial, err := c.CallTool(t.Context(), &mcp.CallToolParams{Name: "render_grafana_app", Arguments: map[string]any{

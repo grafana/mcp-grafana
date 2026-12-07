@@ -117,7 +117,7 @@ if (scenario === 'go') {
   const payload = structuredClone(result);
   if (scenario === 'empty') payload.data.results.A.frames = [];
   await bridge.sendToolResult(scenario === 'error' || scenario === 'schema'
-    ? { content: [{ type: 'text', text: 'Data source unavailable' }], isError: true }
+    ? { content: [{ type: 'text', text: scenario === 'schema' ? 'Schema of arguments: {}' : 'Data source unavailable' }], isError: true }
     : withSave(params, { content: [], structuredContent: payload }));
 }
 }
