@@ -693,3 +693,38 @@ func TestRunPanelQueryLokiKeepsMacroLikeVariableValue(t *testing.T) {
 	q := (*payload)["queries"].([]interface{})[0].(map[string]interface{})
 	assert.Equal(t, `sum(count_over_time({app="$__auto"}[30s]))`, q["expr"])
 }
+
+func TestLokiNativeBackend_ListLabelValues_EscapesLabelName(t *testing.T) {
+	for _, tc := range []struct {
+		label    string
+		wantPath string
+	}{
+		{"service", "/loki/api/v1/label/service/values"},
+		{"a?b", "/loki/api/v1/label/a%3Fb/values"},
+		{"a#b", "/loki/api/v1/label/a%23b/values"},
+		{"a/b", "/loki/api/v1/label/a%2Fb/values"},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			var gotURI string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotURI = r.RequestURI
+				_, _ = w.Write([]byte(`{"status":"success","data":["x"]}`))
+			}))
+			defer server.Close()
+
+			b := &lokiNativeBackend{client: &Client{httpClient: server.Client(), baseURL: server.URL}}
+			_, err := b.ListLabelValues(context.Background(), tc.label, "", time.Time{}, time.Time{})
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantPath, strings.SplitN(gotURI, "?", 2)[0])
+		})
+	}
+}
+
+func TestLokiNativeBackend_ListLabelValues_RejectsDotSegments(t *testing.T) {
+	b := &lokiNativeBackend{client: &Client{httpClient: http.DefaultClient, baseURL: "http://127.0.0.1:1"}}
+	for _, label := range []string{".", ".."} {
+		_, err := b.ListLabelValues(context.Background(), label, "", time.Time{}, time.Time{})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "invalid label name")
+	}
+}

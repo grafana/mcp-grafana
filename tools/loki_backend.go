@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -149,7 +150,12 @@ func (b *lokiNativeBackend) ListLabelNames(ctx context.Context, matcher string, 
 }
 
 func (b *lokiNativeBackend) ListLabelValues(ctx context.Context, labelName, matcher string, start, end time.Time) ([]string, error) {
-	urlPath := fmt.Sprintf("/loki/api/v1/label/%s/values", labelName)
+	// PathEscape keeps "/", "?" and "#" inside the label's path segment but
+	// leaves "." and ".." alone, which would address another route.
+	if labelName == "." || labelName == ".." {
+		return nil, fmt.Errorf("invalid label name %q", labelName)
+	}
+	urlPath := fmt.Sprintf("/loki/api/v1/label/%s/values", url.PathEscape(labelName))
 	query, err := labelEnumerationQuery(ctx, matcher)
 	if err != nil {
 		return nil, err
