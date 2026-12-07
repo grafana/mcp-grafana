@@ -43,7 +43,7 @@ jobs:
           fi
 
       # Go, goreleaser, cosign, syft, Node and pnpm, as pinned in mise.toml and
-      # mise.lock. Go stays on 1.26 there until golang/go#81199 is resolved.
+      # mise.lock.
       - name: Set up mise
         uses: ./.github/actions/setup-mise
         with:
