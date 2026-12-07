@@ -1088,6 +1088,7 @@ func TestIntervalOptionsLowerLimit(t *testing.T) {
 		{"postgres default", "", "grafana-postgresql-datasource", nil, "1m"},
 		{"mysql time interval", "", "mysql", map[string]interface{}{"timeInterval": "5m"}, "5m"},
 		{"mssql default", "", "mssql", nil, "1m"},
+		{"elasticsearch time interval", "", "elasticsearch", map[string]interface{}{"timeInterval": "10s"}, "10s"},
 		{"loki has none", "", "loki", map[string]interface{}{"timeInterval": "30s"}, ""},
 		{"cloudwatch has none", "", "cloudwatch", nil, ""},
 		{"stackdriver is not prometheus", "", "stackdriver", nil, ""},
