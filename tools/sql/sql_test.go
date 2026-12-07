@@ -227,13 +227,22 @@ func TestPostgresSubstituteMacros(t *testing.T) {
 
 	t.Run("timeFilter", func(t *testing.T) {
 		result := d.SubstituteMacros("SELECT * FROM t WHERE $__timeFilter(ts)", from, to)
-		assert.Contains(t, result, "ts BETWEEN '2026-01-01 00:00:00' AND '2026-01-01 01:00:00'")
+		assert.Contains(t, result, "ts BETWEEN '2026-01-01T00:00:00Z' AND '2026-01-01T01:00:00Z'")
 		assert.NotContains(t, result, "$__timeFilter")
 	})
 
-	t.Run("timeFrom uses timestamp cast", func(t *testing.T) {
-		result := d.SubstituteMacros("SELECT * FROM t WHERE ts > $__timeFrom()", from, to)
-		assert.Contains(t, result, "'2026-01-01 00:00:00'::timestamp")
+	// Like Grafana, the bounds are UTC instants: a literal without a zone
+	// would be read in the server's TimeZone for timestamptz columns.
+	t.Run("timeFilter keeps the zone and milliseconds", func(t *testing.T) {
+		ny := time.FixedZone("EST", -5*3600)
+		result := d.SubstituteMacros("SELECT * FROM t WHERE $__timeFilter(ts)",
+			time.Date(2025, 12, 31, 19, 0, 0, 465e6, ny), time.Date(2025, 12, 31, 20, 0, 0, 465e6, ny))
+		assert.Equal(t, "SELECT * FROM t WHERE ts BETWEEN '2026-01-01T00:00:00.465Z' AND '2026-01-01T01:00:00.465Z'", result)
+	})
+
+	t.Run("timeFrom and timeTo are untyped UTC literals", func(t *testing.T) {
+		result := d.SubstituteMacros("SELECT * FROM t WHERE ts > $__timeFrom() AND ts < $__timeTo()", from, to)
+		assert.Equal(t, "SELECT * FROM t WHERE ts > '2026-01-01T00:00:00Z' AND ts < '2026-01-01T01:00:00Z'", result)
 	})
 
 	t.Run("interval is bare integer", func(t *testing.T) {
