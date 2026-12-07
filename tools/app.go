@@ -91,8 +91,6 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 	var names []any
 	var schemas []*jsonschema.Schema
 	var permissions []string
-	// The required arguments of each source that gives its schema on request.
-	needs := map[string][]string{}
 	// A source whose queries can mutate data makes the viewer mutating too.
 	readOnly := true
 	for _, source := range sources {
@@ -108,7 +106,6 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 		schema.Title = source.Tool.Name
 		schema.Description = source.Tool.Description
 		if schemaOnRequest(source) {
-			needs[source.Tool.Name] = schema.Required
 			schema = &jsonschema.Schema{Type: "object", Title: source.Tool.Name}
 		}
 		schemas = append(schemas, schema)
@@ -130,11 +127,8 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 				if _, nested := args.Arguments["orgId"]; nested {
 					return nil, fmt.Errorf("orgId belongs on render_grafana_app, outside arguments")
 				}
-				// The model has no schema yet, so any call that lacks a required argument gets the schema.
-				if slices.ContainsFunc(needs[source.Tool.Name], func(name string) bool {
-					_, ok := args.Arguments[name]
-					return !ok
-				}) {
+				// Only a call with no arguments asks for the schema. Any other call gets the short error of the source.
+				if schemaOnRequest(source) && len(args.Arguments) == 0 {
 					return mcpgrafana.NewToolResultError(fmt.Sprintf(
 						"%s\nSchema of arguments: %s\nCall render_grafana_app again with toolName %q and arguments of this schema.",
 						source.Tool.Description, source.Tool.InputSchema, source.Tool.Name)), nil
@@ -165,7 +159,7 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 			}
 			toolName, _ := schema.Properties.Get("toolName")
 			toolName.Enum = names
-			if len(needs) > 0 {
+			if slices.ContainsFunc(sources, schemaOnRequest) {
 				toolName.Description += grafanaBeyondHint
 			}
 			arguments, _ := schema.Properties.Get("arguments")

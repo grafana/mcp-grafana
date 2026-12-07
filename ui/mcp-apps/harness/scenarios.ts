@@ -112,10 +112,11 @@ if (scenario === 'go') {
   await bridge.sendToolInput({ arguments: { toolName: 'get_tempo_trace', arguments: { trace_id: trace.traceId, datasourceUid: trace.datasourceUid } } });
   await bridge.sendToolResult({ content: [], structuredContent: { ...trace, spans: trace.spans.slice(0, 4) } });
 } else {
-  await bridge.sendToolInput({ arguments: { toolName: 'query_datasource', arguments: args } });
+  // schema: a call with no arguments, which the server answers with the schema of the tool as a tool error.
+  await bridge.sendToolInput({ arguments: { toolName: 'query_datasource', arguments: scenario === 'schema' ? {} : args } });
   const payload = structuredClone(result);
   if (scenario === 'empty') payload.data.results.A.frames = [];
-  await bridge.sendToolResult(scenario === 'error'
+  await bridge.sendToolResult(scenario === 'error' || scenario === 'schema'
     ? { content: [{ type: 'text', text: 'Data source unavailable' }], isError: true }
     : withSave(params, { content: [], structuredContent: payload }));
 }
