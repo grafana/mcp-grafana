@@ -301,6 +301,13 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 	if err != nil {
 		return nil, fmt.Errorf("parsing end time: %w", err)
 	}
+	if datasourceJSONData == nil && datasourceUID != "" && panelData.Interval.minInterval == "" && strings.EqualFold(datasourceType, "prometheus") {
+		// The panel declared its datasource type, so the lookup above was skipped, but
+		// the datasource's timeInterval is the scrape interval and the interval's lower limit.
+		if ds, err := datasource.ByUID(ctx, datasourceUID); err == nil && strings.EqualFold(ds.Type, datasourceType) {
+			datasourceJSONData = ds.JSONData
+		}
+	}
 	panelData.Interval = panelData.Interval.withLowerLimit(interp, datasourceType, datasourceJSONData)
 	if err := interp.checkAllSelections(references, datasourceType); err != nil {
 		return nil, err
@@ -994,6 +1001,9 @@ func dsQueryResponsesError(responses backend.Responses) error {
 type intervalOptions struct {
 	maxDataPoints float64
 	minInterval   string
+	// scrapeInterval is the scrape interval $__rate_interval is based on. Only the
+	// Prometheus data source sets it; other panels keep a fixed 1m.
+	scrapeInterval time.Duration
 }
 
 // defaultMaxDataPoints stands in for the panel width in pixels, which Grafana
@@ -1018,6 +1028,13 @@ func (o intervalOptions) withLowerLimit(interp *variableInterpolator, datasource
 		o.minInterval = interp.interpolate(o.minInterval)
 	} else {
 		o.minInterval = datasourceMinInterval(datasourceType, jsonData)
+	}
+	if strings.EqualFold(datasourceType, "prometheus") {
+		// Like the Prometheus data source, the scrape interval is the min interval: the
+		// panel's, else the data source's timeInterval, else 15s.
+		if scrape, err := gtime.ParseInterval(o.minInterval); err == nil && scrape > 0 {
+			o.scrapeInterval = scrape
+		}
 	}
 	return o
 }
@@ -1058,12 +1075,18 @@ func substituteGrafanaMacros(query string, start, end time.Time, options interva
 	duration := end.Sub(start)
 	interval := macroInterval(start, end, options)
 	intervalStr := grafanaSecondsToHms(interval.Seconds())
+	rateInterval := time.Minute
+	if scrape := options.scrapeInterval; scrape > 0 {
+		// The Prometheus data source's calculateRateInterval: at least four scrapes, and
+		// one scrape more than the interval.
+		rateInterval = max(interval+scrape, 4*scrape)
+	}
 	values := map[string]string{
 		"__range_ms":         fmt.Sprintf("%d", duration.Milliseconds()),
 		"__range_s":          fmt.Sprintf("%d", int64(duration.Seconds())),
 		"__range":            formatPrometheusDuration(duration),
-		"__rate_interval_ms": "60000",
-		"__rate_interval":    "1m",
+		"__rate_interval_ms": fmt.Sprintf("%d", rateInterval.Milliseconds()),
+		"__rate_interval":    formatPrometheusDuration(rateInterval),
 		"__interval_ms":      fmt.Sprintf("%d", int64(interval/time.Millisecond)),
 		"__interval":         intervalStr,
 		"__auto":             intervalStr,

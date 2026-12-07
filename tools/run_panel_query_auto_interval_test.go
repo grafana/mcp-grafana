@@ -147,3 +147,40 @@ func TestGrafanaCalculateInterval(t *testing.T) {
 	assert.Equal(t, "1d", grafanaCalculateInterval(7*24*3600e9, 7, "10s"))
 	assert.Equal(t, "1y", grafanaCalculateInterval(10*365*24*3600e9, 2, "10s"))
 }
+
+// A panel that names its datasource's type skips the type lookup, but Grafana
+// still takes the datasource's timeInterval as the scrape interval: with 1m it
+// expands $__interval to 1m and $__rate_interval to 4m over 30 minutes.
+func TestRunSinglePanelQuery_DatasourceTimeInterval(t *testing.T) {
+	var sentExpr string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/datasources/uid/prom-uid":
+			_, _ = io.WriteString(w, `{"uid":"prom-uid","type":"prometheus","jsonData":{"timeInterval":"1m"}}`)
+		case "/api/ds/query":
+			var payload struct {
+				Queries []map[string]interface{} `json:"queries"`
+			}
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+			sentExpr = safeString(payload.Queries[0], "expr")
+			_ = json.NewEncoder(w).Encode(backend.QueryDataResponse{Responses: backend.Responses{"A": {}}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	db := map[string]interface{}{
+		"panels": []interface{}{map[string]interface{}{
+			"id": float64(1), "title": "rate",
+			"datasource": map[string]interface{}{"type": "prometheus", "uid": "prom-uid"},
+			"targets": []interface{}{map[string]interface{}{
+				"refId": "A", "expr": "rate(q[$__rate_interval]) + rate(q[$__interval])",
+			}},
+		}},
+	}
+	_, err := runSinglePanelQuery(enforceTestCtx(server, false), singlePanelQueryParams{DB: db, PanelID: 1, Start: "2024-01-15T10:00:00Z", End: "2024-01-15T10:30:00Z"})
+	require.NoError(t, err)
+	assert.Equal(t, "rate(q[4m]) + rate(q[1m])", sentExpr)
+}
