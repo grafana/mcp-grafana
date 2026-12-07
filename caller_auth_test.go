@@ -72,6 +72,47 @@ func TestRequireBearerToken_EmptyExpectedFailsClosed(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, rec.Code)
 }
 
+func TestRequireCallerTokens_AcceptsAnyConfiguredToken(t *testing.T) {
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Empty(t, r.Header.Get("Authorization"))
+		w.WriteHeader(http.StatusOK)
+	})
+	handler := RequireCallerTokens(DefaultCallerAuthHeader, []string{"old-token", "", "new-token"}, slog.Default())(next)
+
+	for _, tc := range []struct {
+		auth       string
+		wantStatus int
+	}{
+		{"Bearer old-token", http.StatusOK},
+		{"Bearer new-token", http.StatusOK},
+		{"Bearer other-token", http.StatusUnauthorized},
+		{"Bearer old-token,new-token", http.StatusUnauthorized},
+	} {
+		t.Run(tc.auth, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+			req.Header.Set("Authorization", tc.auth)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			assert.Equal(t, tc.wantStatus, rec.Code)
+		})
+	}
+}
+
+func TestRequireCallerTokens_OnlyEmptyTokensFailsClosed(t *testing.T) {
+	for _, expected := range [][]string{nil, {""}, {"", ""}} {
+		next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			t.Fatal("handler should not be reached without a configured token")
+		})
+		handler := RequireCallerTokens(DefaultCallerAuthHeader, expected, slog.Default())(next)
+
+		req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+		req.Header.Set("Authorization", "Bearer anything")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		assert.Equal(t, http.StatusUnauthorized, rec.Code, "%q", expected)
+	}
+}
+
 // Rejections must be logged for audit, but the token value must never appear in
 // the logs.
 func TestRequireBearerToken_LogsRejectionWithoutLeakingToken(t *testing.T) {

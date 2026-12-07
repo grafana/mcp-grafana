@@ -709,8 +709,40 @@ const (
 	filterToolsEnvVar            = "GRAFANA_FILTER_TOOLS_BY_PERMISSIONS"
 )
 
+// tokenList is a repeatable flag. Each use may also hold a comma-separated
+// list; blank entries are dropped. An empty use clears the list, so the env
+// fallback applies again as it did with a single-value flag. String never
+// prints the tokens.
+type tokenList []string
+
+func (l *tokenList) String() string { return "" }
+
+func (l *tokenList) Set(v string) error {
+	if strings.TrimSpace(v) == "" {
+		*l = nil
+		return nil
+	}
+	tokens, err := parseTokenList(v)
+	if err != nil {
+		return err
+	}
+	*l = append(*l, tokens...)
+	return nil
+}
+
+// parseTokenList splits a comma-separated token list. A value that is not
+// blank but holds no token, such as ",", is an error, so a typo cannot turn
+// caller authentication off.
+func parseTokenList(v string) ([]string, error) {
+	tokens := splitAndTrim(v)
+	if len(tokens) == 0 && strings.TrimSpace(v) != "" {
+		return nil, errors.New("server auth token list has separators but no token")
+	}
+	return tokens, nil
+}
+
 type callerAuthConfig struct {
-	token                    string
+	tokens                   tokenList
 	header                   string
 	requireUserCredentials   bool
 	userIdentityHeaders      string
@@ -719,7 +751,7 @@ type callerAuthConfig struct {
 }
 
 func (ca *callerAuthConfig) addFlags() {
-	flag.StringVar(&ca.token, "server-auth-token", "", "Bearer token that callers must present in the Authorization header to use the HTTP/SSE transports. Falls back to the "+serverAuthTokenEnvVar+" environment variable. When set, unauthenticated requests are rejected with 401. Has no effect on the stdio transport.")
+	flag.Var(&ca.tokens, "server-auth-token", "Bearer token that callers must present in the Authorization header to use the HTTP/SSE transports. Repeat the flag or separate tokens with commas to accept more than one, for example while rotating it. Falls back to the "+serverAuthTokenEnvVar+" environment variable, which takes the same comma-separated list. When set, unauthenticated requests are rejected with 401. Has no effect on the stdio transport.")
 	flag.StringVar(&ca.header, "server-auth-header", "", "Header callers send the --server-auth-token in. Falls back to the "+serverAuthHeaderEnvVar+" environment variable, then to "+mcpgrafana.DefaultCallerAuthHeader+". Any header other than Authorization takes the raw token or \"Bearer <token>\", and must not be listed in GRAFANA_FORWARD_HEADERS.")
 	flag.BoolVar(&ca.requireUserCredentials, "require-user-credentials", false, "Per-user mode for streamable-http: every call must carry its own Grafana credential (X-Grafana-Service-Account-Token, basic auth, or a forwarded Authorization, Cookie or --user-identity-headers header) or it is rejected with 401, and the server refuses to start if a shared credential is configured (GRAFANA_SERVICE_ACCOUNT_TOKEN, GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE, GRAFANA_API_KEY, GRAFANA_USERNAME, GRAFANA_PASSWORD, a credential or forwarded header in GRAFANA_EXTRA_HEADERS, userinfo in GRAFANA_URL, or --tls-cert-file/--tls-key-file). Falls back to "+requireUserCredentialsEnvVar+".")
 	flag.StringVar(&ca.userIdentityHeaders, "user-identity-headers", "", "Comma-separated forwarded headers that identify the Grafana user in --require-user-credentials mode, such as the auth proxy header X-WEBAUTH-USER. Each must also be in GRAFANA_FORWARD_HEADERS. Authorization and Cookie always count. Falls back to "+userIdentityHeadersEnvVar+".")
@@ -789,11 +821,15 @@ func addCallerMiddleware(s *mcp.Server, ca callerAuthConfig) {
 	}
 }
 
-func (ca callerAuthConfig) resolveToken() string {
-	if t := strings.TrimSpace(ca.token); t != "" {
-		return t
+func (ca callerAuthConfig) resolveTokens() ([]string, error) {
+	if len(ca.tokens) > 0 {
+		return ca.tokens, nil
 	}
-	return strings.TrimSpace(os.Getenv(serverAuthTokenEnvVar))
+	tokens, err := parseTokenList(os.Getenv(serverAuthTokenEnvVar))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", serverAuthTokenEnvVar, err)
+	}
+	return tokens, nil
 }
 
 func (ca callerAuthConfig) resolveHeader() string {
@@ -809,7 +845,7 @@ func (ca callerAuthConfig) resolveHeader() string {
 // validateCallerAuthHeader refuses a caller header Grafana could also receive
 // or that cannot be a header name. It is a no-op without a caller token.
 func validateCallerAuthHeader(cred callerCredential) error {
-	if cred.token == "" {
+	if len(cred.tokens) == 0 {
 		return nil
 	}
 	if !httpguts.ValidHeaderFieldName(cred.header) {
@@ -821,11 +857,11 @@ func validateCallerAuthHeader(cred callerCredential) error {
 	return nil
 }
 
-func checkCallerAuthPolicy(transport, address, token string, logger *slog.Logger) {
+func checkCallerAuthPolicy(transport, address string, tokens []string, logger *slog.Logger) {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	if token != "" {
+	if len(tokens) > 0 {
 		logger.Info("Caller authentication enabled: requests must present a valid bearer token", "transport", transport)
 		return
 	}
@@ -846,10 +882,10 @@ func validateGrafanaURLOverridePolicy(transport string, cfg mcpgrafana.GrafanaCo
 	return nil
 }
 
-// callerCredential is the token callers must present and the header it is read
-// from. The zero value means no caller authentication.
+// callerCredential is the tokens callers may present and the header they are
+// read from. The zero value means no caller authentication.
 type callerCredential struct {
-	token  string
+	tokens []string
 	header string
 }
 
@@ -857,10 +893,10 @@ type callerCredential struct {
 // and returns it unchanged otherwise. Only the MCP endpoint is wrapped;
 // health/metrics endpoints stay open.
 func withCallerAuth(cred callerCredential, h http.Handler) http.Handler {
-	if cred.token == "" {
+	if len(cred.tokens) == 0 {
 		return h
 	}
-	return mcpgrafana.RequireCallerToken(cred.header, cred.token, slog.Default())(h)
+	return mcpgrafana.RequireCallerTokens(cred.header, cred.tokens, slog.Default())(h)
 }
 
 func (hsc httpSecurityConfig) policy(addresses ...string) mcpgrafana.HostOriginPolicy {
@@ -1334,9 +1370,12 @@ func run(transport, addr, basePath, endpointPath string, logLevel slog.Level, dt
 	// every mux mount read the same value. main() has already rejected values
 	// these mounts could not serve.
 	basePath = normalizeBasePath(basePath)
-	callerToken := ca.resolveToken()
+	callerTokens, err := ca.resolveTokens()
+	if err != nil {
+		return err
+	}
 	callerHeader := ca.resolveHeader()
-	caller := callerCredential{token: callerToken, header: callerHeader}
+	caller := callerCredential{tokens: callerTokens, header: callerHeader}
 	if err := validateGrafanaURLOverridePolicy(transport, gc); err != nil {
 		return err
 	}
@@ -1433,7 +1472,7 @@ func run(transport, addr, basePath, endpointPath string, logLevel slog.Level, dt
 	}()
 
 	if transport == "sse" || transport == "streamable-http" {
-		checkCallerAuthPolicy(transport, addr, callerToken, slog.Default())
+		checkCallerAuthPolicy(transport, addr, callerTokens, slog.Default())
 		mcpgrafana.WarnIfOrgIDUnset(slog.Default())
 		if gc.AllowGrafanaURLOverride && len(gc.AllowedGrafanaURLs) == 0 {
 			slog.Error("SECURITY: unrestricted Grafana URL overrides are enabled. Every MCP caller can make requests to arbitrary HTTP(S) targets reachable by this server, including internal services. Use an authenticating proxy that authorizes targets and supplies matching tokens, and restrict outbound network access. An allowlist alone is not a substitute for these controls.")
