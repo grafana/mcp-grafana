@@ -116,8 +116,8 @@ func RegisterVizRendererTool(s *mcp.Server) {
 	s.AddReceivingMiddleware(hideVizRendererTool)
 }
 
-// hideVizRendererTool takes the tools of the App alone, the Renderer tool and save_chart, out of tools/list for a
-// client that does not list the MCP Apps extension: that client has no App, and would show them to the model. Unknown capabilities,
+// hideVizRendererTool takes the Renderer tool out of tools/list for a client that does not list the MCP Apps
+// extension: that client has no App to read the script, and would show the tool to the model. Unknown capabilities,
 // as in a stateless request of an older protocol, keep the tool.
 func hideVizRendererTool(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
@@ -141,7 +141,7 @@ func hideVizRendererTool(next mcp.MethodHandler) mcp.MethodHandler {
 		filtered := *list
 		filtered.Tools = make([]*mcp.Tool, 0, len(list.Tools))
 		for _, tool := range list.Tools {
-			if !appOnly(tool) {
+			if tool.Name != vizRendererToolName {
 				filtered.Tools = append(filtered.Tools, tool)
 			}
 		}

@@ -917,6 +917,18 @@ func (hsc httpSecurityConfig) policy(addresses ...string) mcpgrafana.HostOriginP
 	}
 }
 
+// keepPrometheusEnforcement turns dsquery off when --prometheus-enforced-matchers is set and the operator did not
+// name the categories: query_datasource sends PromQL unfiltered, and dsquery is in the default set. An operator who
+// names dsquery in --enabled-tools or in the config file keeps it, with the warning of
+// warnPrometheusEnforcementBypasses.
+func (dt *disabledTools) keepPrometheusEnforcement(matchers string, categoriesSet bool) {
+	if matchers == "" || categoriesSet || dt.dsquery {
+		return
+	}
+	dt.dsquery = true
+	slog.Info("dsquery is off: query_datasource does not apply --prometheus-enforced-matchers. Name dsquery in --enabled-tools to turn it on.")
+}
+
 // warnPrometheusEnforcementBypasses logs, at startup, every enabled tool through
 // which an LLM could reach Prometheus metric data WITHOUT going through the
 // enforced Prometheus backend — so --prometheus-enforced-matchers would not apply.
@@ -1704,6 +1716,7 @@ func main() {
 	if !setFlags["config"] {
 		*configPath = os.Getenv(configEnvVar)
 	}
+	categoriesSet := setFlags["enabled-tools"]
 	if *configPath != "" {
 		cfg, err := loadConfigFile(*configPath)
 		if err != nil {
@@ -1711,7 +1724,9 @@ func main() {
 			os.Exit(2)
 		}
 		dt.applyConfig(cfg.Tools, setFlags)
+		categoriesSet = categoriesSet || cfg.Tools.Categories != nil
 	}
+	dt.keepPrometheusEnforcement(gc.prometheusEnforcedMatchers, categoriesSet)
 
 	if err := gc.applyLokiGuardrailEnv(setFlags); err != nil {
 		fmt.Fprintln(os.Stderr, err)
