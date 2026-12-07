@@ -41,7 +41,7 @@ const appOnly = new Set(catalog.tools.filter((tool: any) => {
   const visibility = tool._meta?.ui?.visibility ?? [];
   return visibility.includes('app') && !visibility.includes('model');
 }).map((tool: any) => tool.name));
-// The tools this host offers the model. The ignore-visibility policy models Cursor, which offers
+// The tools this host offers the model. The ignore-visibility policy models a host that offers
 // every tool of the catalog, app-only ones included (#1662).
 const modelTools = new Set((policy === 'ignore-visibility' ? catalog.tools
   : catalog.tools.filter((tool: any) => !appOnly.has(tool.name))).map((tool: any) => tool.name));

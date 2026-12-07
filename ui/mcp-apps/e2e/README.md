@@ -33,7 +33,7 @@ Three more profiles model the host rules of [#1662](https://github.com/grafana/m
   `_meta.ui.visibility: ["app"]` before the request reaches the server, as the
   Code tab of Claude Desktop does with "IPC not available for MCP tool call".
 - `ignore-visibility` offers the model every tool of the catalog, app-only ones
-  included, as Cursor does with `grafana_app_viz_renderer`. Append
+  included, such as `grafana_app_viz_renderer`. Append
   `&tool=grafana_app_viz_renderer` to have the model call that tool: the host
   calls it with no arguments, records `view-skipped` with the URI and MIME type
   of its UI resource, and opens no view. `/mcp/call` accepts no other tool
