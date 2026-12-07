@@ -5,7 +5,7 @@
 # tests expect the defaults. See "Running locally" in DEVELOPING.md.
 services:
   grafana:
-    image: ${GRAFANA_IMAGE:-grafana/grafana:13.3.1@sha256:0615ec4fbd4072004b7d86b46ded63013a74b7d6eb1119273dd89e8fa25c13cf}
+    image: ${GRAFANA_IMAGE:-grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101}
     environment:
       # Grafana builds its links from this URL, so it follows the published port.
       # With no override it is the default of Grafana, http://localhost:3000/.
@@ -131,7 +131,7 @@ services:
       - ./testdata/prometheus-entrypoint.sh:/etc/prometheus/entrypoint.sh
 
   loki:
-    image: grafana/loki:3.7.10@sha256:b43c257ccfc925d4a50b8717cac61a3b51df8c48d01847936057e5c4075a24a7
+    image: grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
     ports:
       - "${LOKI_HOST_PORT:-3100}:3100"
     command: -config.file=/etc/loki/loki-config.yml
@@ -149,7 +149,7 @@ services:
       - loki
 
   pyroscope:
-    image: grafana/pyroscope:2.4.4@sha256:288da0b9b73193b5aee0843b6f1f5d033ee697d4afa280efb95de338d1409870
+    image: grafana/pyroscope:2.5.1@sha256:ffa320ec820b7d0b3c4f043d50c322172a7efad3c66a2eb3e2b3d18b9f58ecbd
     ports:
       - "${PYROSCOPE_HOST_PORT:-4040}:4040"
 
@@ -164,7 +164,7 @@ services:
       - "${TEMPO_OTLP_HTTP_HOST_PORT:-4318}:4318"   # OTLP HTTP receiver
 
   alertmanager:
-    image: prom/alertmanager:v0.35.0@sha256:e638797febd034838eca8b98cdbd46f951e9bf7f178777aa8669167406a9946c
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
     ports:
       - "${ALERTMANAGER_HOST_PORT:-9093}:9093"
     volumes:
@@ -197,7 +197,7 @@ services:
     entrypoint: ["sh", "/seed.sh"]
 
   opensearch:
-    image: opensearchproject/opensearch:3.10.0@sha256:02d6d6e40c820ae08233b60540aa5d3d9364d64e2dc724e38d6c8c794879b2a0
+    image: opensearchproject/opensearch:3.10.1@sha256:02358b2be62b268a404a54581184d027ac0dfa8f875be15fe4c4fa3f8884f464
     environment:
       - discovery.type=single-node
       - DISABLE_SECURITY_PLUGIN=true
