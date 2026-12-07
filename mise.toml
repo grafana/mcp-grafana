@@ -30,7 +30,6 @@ uv = "0.13.8"
 enabled_tools = "search,datasource,incident,prometheus,loki,elasticsearch,influxdb,alerting,dashboard,folder,oncall,asserts,sift,pyroscope,navigation,tempo,annotations,rendering,admin,clickhouse,cloudwatch,athena,dsquery"
 # Note: influxdb is opt-in for end users (like clickhouse/cloudwatch/elasticsearch)
 # but included in the run tasks so local development exercises the code.
-# dsquery is opt-in too. It adds the query_datasource source of render_grafana_app.
 
 # =============================================================================
 # BUILD

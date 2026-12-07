@@ -153,9 +153,9 @@ Refer to [Anonymous usage statistics](../../anonymous-usage-statistics/) for the
 - `--config`: Path to a YAML file that selects tools. Tool flags that you set explicitly override the file, except `--enable-write-tools` and `--enable-query`, which add to the file's `allow` list. Overrides the `GRAFANA_MCP_CONFIG` environment variable. Refer to [Select tools with a configuration file](../enable-and-disable-tools/#select-tools-with-a-configuration-file).
 - `--enabled-tools`: Comma-separated list of enabled tool **categories**. The default is exactly:
 
-  `search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,snapshot,docs`
+  `search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,dsquery,snapshot,plugin,api,config,provisioning,docs,user`
 
-  Categories **not** in that default string are off until you add them, including: `admin`, `agento11y`, `assistant`, `dbo11y`, `elasticsearch`, `errortracking`, `cloudwatch`, `xray`, `cloudlogging`, `azuremonitor`, `examples`, `sql`, `influxdb`, `quickwit`, `runpanelquery`, and `dsquery`. Pass a full comma-separated list to replace the default entirely, or use `--disable-*` flags to turn off pieces of the default set. Back-compat aliases `clickhouse`, `snowflake`, and `athena` map to `sql`; `proxied` maps to `tempo`.
+  Categories **not** in that default string are off until you add them, including: `admin`, `agento11y`, `assistant`, `dbo11y`, `elasticsearch`, `errortracking`, `cloudwatch`, `xray`, `cloudlogging`, `azuremonitor`, `examples`, `sql`, `influxdb`, `quickwit`, and `runpanelquery`. Pass a full comma-separated list to replace the default entirely, or use `--disable-*` flags to turn off pieces of the default set. Back-compat aliases `clickhouse`, `snowflake`, and `athena` map to `sql`; `proxied` maps to `tempo`.
 
 - `--disable-search`: Disable search tools.
 - `--disable-datasource`: Disable datasource tools.
@@ -297,7 +297,7 @@ The flag gates the query tools and the `grafana_api_request` POST-to-`/api/ds/qu
 
 ### Query execution and read-only mode
 
-The raw-SQL query tools — `query_sql` and `query_influxdb` — send the query to the datasource unfiltered, so they write whenever the datasource credentials permit it. So does `query_datasource`, a source of `render_grafana_app` for the `dsquery` category, which is off by default. Read-only mode removes them along with the other write tools.
+The raw-SQL query tools — `query_sql` and `query_influxdb` — send the query to the datasource unfiltered, so they write whenever the datasource credentials permit it. So does `query_datasource`, a source of `render_grafana_app` for the `dsquery` category, which is on by default (`--disable-dsquery` turns it off). Read-only mode removes them along with the other write tools.
 
 `--enable-query` puts them back. For `query_datasource`, `--enable-write-tools=query_datasource` also works. Use it when the datasource credentials are known to be read-only and you want query execution in an otherwise read-only server. It doesn't re-enable any other write tool, and it has no effect alongside `--disable-query`, which always wins.
 
@@ -317,7 +317,7 @@ The raw-SQL query tools — `query_sql` and `query_influxdb` — send the query 
 Enforcement applies only to the Prometheus query tools. Other tools can reach Prometheus metric data through paths that never touch the enforced backend, so you must also disable them for the restriction to hold:
 
 - `--disable-api`: `grafana_api_request` can query the Prometheus datasource proxy directly (full bypass).
-- `--disable-rendering`: `get_panel_image` can render unrestricted metric data. `render_grafana_app` can also use `query_datasource` to submit Prometheus queries without these matchers. `--disable-dsquery` closes the latter path only.
+- `--disable-rendering`: `get_panel_image` can render unrestricted metric data. `render_grafana_app` can also use `query_datasource` to submit Prometheus queries without these matchers. `--disable-dsquery` closes the latter path only. When `--prometheus-enforced-matchers` is set and you do not name the categories (`--enabled-tools`, or `categories` in the configuration file), the server turns `dsquery` off.
 - `--disable-assistant`: `ask_assistant` delegates to Grafana Assistant, which reads Prometheus server-side across all series. It is only registered when write tools are enabled, so `--disable-write` closes it too, unless `--enable-write-tools=ask_assistant` keeps it.
 - `--disable-dbo11y`: the Database Observability tools read Prometheus through the Database Observability API, which runs its own queries server-side without these matchers. The tools are opt-in, so they only apply if you enabled them. `--disable-query` closes them too.
 
