@@ -607,6 +607,10 @@ For a selected URL, the server does not use `GRAFANA_SERVICE_ACCOUNT_TOKEN`, `GR
 - `--grafana-timeout`: Time limit for requests made by the Grafana client. Accepts Go duration strings (e.g., `10s`, `500ms`) - default: `30s`
 - `--allow-cross-origin-redirects`: Allow outbound Grafana clients to follow redirects to a different scheme, host, or port. Defaults to false; `GRAFANA_ALLOW_CROSS_ORIGIN_REDIRECTS` is the environment fallback. Enabling this can send Grafana credentials to the redirect target. Request-selected Grafana URLs remain pinned to their selected target.
 - `--include-args-in-spans`: Include tool call arguments in OpenTelemetry spans. Only enable in non-production environments or when arguments are known not to contain PII - default: `false`
+- `--session-cookie`: Grafana session cookie value (`grafana_session`) to authenticate with, for instances that authenticate the web UI with cookies only and issue no API tokens. Only consulted when no service account token, API key or basic auth is configured. Falls back to the `GRAFANA_SESSION_COOKIE` environment variable.
+- `--session-cookie-file`: Path to a Netscape cookie file (the format browser extensions export) holding a `grafana_session` cookie. Wins over `--session-cookie` for reading, and is rewritten in place whenever the cookie rotates. Falls back to the `GRAFANA_SESSION_COOKIE_FILE` environment variable.
+- `--enable-cookie-rotation`: Keep the session cookie alive by rotating it through `/api/user/auth-tokens/rotate` every `--cookie-rotation-interval`, the way an open browser tab would. Requires a session cookie. Falls back to the `GRAFANA_ENABLE_COOKIE_ROTATION` environment variable. See [Authenticating with a browser session cookie](#authenticating-with-a-browser-session-cookie).
+- `--cookie-rotation-interval`: Interval between session cookie rotations - default: `1h`. Accepts Go duration strings, minimum `1m`. Falls back to the `GRAFANA_COOKIE_ROTATION_INTERVAL` environment variable.
 
 **Observability:**
 - `--metrics`: Enable Prometheus metrics endpoint at `/metrics`
@@ -876,6 +880,36 @@ volumes:
 ```
 
 Surrounding whitespace (including a trailing newline) is trimmed from the file contents. If both `GRAFANA_SERVICE_ACCOUNT_TOKEN` and `GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE` are set, the inline token takes precedence.
+
+#### Authenticating with a browser session cookie
+
+Some Grafana instances issue no API tokens at all: they sit behind an auth proxy or an SSO that only authenticates the web UI. For those, the server can authenticate with the `grafana_session` browser cookie instead. Export your cookies for the instance in Netscape format (the format every browser cookie extension offers) and point the server at the file:
+
+```json
+{
+  "mcpServers": {
+    "grafana": {
+      "command": "mcp-grafana",
+      "args": [
+        "--session-cookie-file", "/path/to/cookies.txt",
+        "--enable-cookie-rotation"
+      ],
+      "env": {
+        "GRAFANA_URL": "https://grafana.example.com"
+      }
+    }
+  }
+}
+```
+
+A literal value works too, via `--session-cookie` or `GRAFANA_SESSION_COOKIE`, when there is no file to keep updated. The cookie is only consulted when no service account token, API key or basic auth is configured, so switching an existing setup to a token needs no cleanup.
+
+`--enable-cookie-rotation` keeps the session alive without a browser: it calls `POST /api/user/auth-tokens/rotate` on startup and then every `--cookie-rotation-interval` (default `1h`), which is the same call an open Grafana tab makes. Rotation issues a new `grafana_session` token and the old one stops working immediately, which has two consequences:
+
+- The MCP server rewrites the cookie file in place after every rotation, so restarts pick up the current token. Give it a copy of the export, not the file your other tools read.
+- One session has one owner. A browser and the MCP server cannot both rotate the same session — whoever rotates last strands the other. Export the cookie from a dedicated browser profile (or log in a second time) so the server owns its session, and expect the session to end when Grafana's `login_maximum_session_lifetime` or your SSO's policy says so; rotation extends activity, it does not override lifetime caps.
+
+A rotation that fails (network error, expired session) is logged and retried on the next tick; the previous token stays in use. When Grafana answers `401`, the session itself is gone — export a fresh cookie and restart.
 
 ### Multi-Organization Support
 
