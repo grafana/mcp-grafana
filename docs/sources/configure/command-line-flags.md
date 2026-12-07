@@ -88,12 +88,13 @@ The MCP port must be reachable only through the proxy that sets and overwrites t
 `--log-tool-calls` (or `GRAFANA_LOG_TOOL_CALLS`) logs one line at the `info` level per tool call, including failed calls:
 
 ```text
-level=INFO msg="Tool call" tool=query_prometheus grafana_user=jane user_id=42 org_id=1 result=ok identity_status=200 duration=84ms datasource_uid=prom-main
+level=INFO msg="Tool call" tool=query_prometheus grafana_user=jane user_id=42 org_id=1 result=ok identity_status=200 identity_cached=false duration=84ms datasource_uid=prom-main
 ```
 
 - `grafana_user` and `user_id` come from Grafana's `/api/user` for the caller's credential. The result is cached for 5 minutes on the cached Grafana client, which is keyed by credential and forwarded headers, so callers that differ only by a forwarded header get their own identity. Failed lookups are not cached.
 - `grafana_uid` is added when the profile includes a `uid`. It distinguishes service accounts whose numeric `user_id` is `0`.
 - `identity_status` is the HTTP status of that lookup: `401` with an empty `grafana_user` when Grafana rejects the caller, `0` when Grafana could not be reached.
+- `identity_cached` is `true` when the identity came from the cache and `false` for a fresh or unsuccessful lookup. Concurrent calls that share a fresh lookup report `false`.
 - `result` is `ok` or `error` for the tool call itself.
 - `override=true` is added when the caller chose the target with `X-Grafana-URL`. `grafana_user` then comes from that target, so do not use it for audit.
 - `datasource_uid` is added when the tool takes a `datasourceUid` argument. No other argument is logged, and neither are credentials or error messages.

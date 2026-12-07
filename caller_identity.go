@@ -147,6 +147,7 @@ type identityCache struct {
 type identityResult struct {
 	identity callerIdentity
 	status   int
+	cached   bool
 }
 
 // cached returns the identity if it has not expired.
@@ -156,16 +157,16 @@ func (c *identityCache) cached() (callerIdentity, bool) {
 	return c.value, time.Now().Before(c.expires)
 }
 
-// lookup returns the identity and the HTTP status of /api/user.
+// lookup returns the identity, the HTTP status of /api/user, and whether the identity came from the cache.
 // Status 0 means Grafana could not be reached.
-func (c *identityCache) lookup(ctx context.Context, cfg *GrafanaConfig) (callerIdentity, int) {
+func (c *identityCache) lookup(ctx context.Context, cfg *GrafanaConfig) identityResult {
 	if id, ok := c.cached(); ok {
-		return id, http.StatusOK
+		return identityResult{identity: id, status: http.StatusOK, cached: true}
 	}
 	v, _, _ := c.flight.Do("", func() (any, error) {
 		// Re-check: a flight that just finished may have filled the cache.
 		if id, ok := c.cached(); ok {
-			return identityResult{identity: id, status: http.StatusOK}, nil
+			return identityResult{identity: id, status: http.StatusOK, cached: true}, nil
 		}
 		id, status := fetchCallerIdentity(ctx, cfg)
 		if status == http.StatusOK {
@@ -175,8 +176,7 @@ func (c *identityCache) lookup(ctx context.Context, cfg *GrafanaConfig) (callerI
 		}
 		return identityResult{identity: id, status: status}, nil
 	})
-	r := v.(identityResult)
-	return r.identity, r.status
+	return v.(identityResult)
 }
 
 func fetchCallerIdentity(ctx context.Context, cfg *GrafanaConfig) (callerIdentity, int) {
@@ -195,12 +195,13 @@ func fetchCallerIdentity(ctx context.Context, cfg *GrafanaConfig) (callerIdentit
 }
 
 // callerIdentityFromContext resolves the caller via the client's cache when present.
-func callerIdentityFromContext(ctx context.Context) (callerIdentity, int) {
+func callerIdentityFromContext(ctx context.Context) identityResult {
 	cfg := GrafanaConfigFromContext(ctx)
 	if gc := GrafanaClientFromContext(ctx); gc != nil && gc.identity != nil {
 		return gc.identity.lookup(ctx, &cfg)
 	}
-	return fetchCallerIdentity(ctx, &cfg)
+	id, status := fetchCallerIdentity(ctx, &cfg)
+	return identityResult{identity: id, status: status}
 }
 
 // ToolCallLogMiddleware logs one line per tools/call with the caller's identity.
@@ -237,8 +238,7 @@ type identityLookup struct{ done chan identityResult }
 func startIdentityLookup(ctx context.Context) identityLookup {
 	done := make(chan identityResult, 1)
 	go func() {
-		id, status := callerIdentityFromContext(ctx)
-		done <- identityResult{identity: id, status: status}
+		done <- callerIdentityFromContext(ctx)
 	}()
 	return identityLookup{done: done}
 }
@@ -264,7 +264,7 @@ func logToolCall(ctx context.Context, logger *slog.Logger, call *mcp.CallToolReq
 		outcome = "error"
 	}
 
-	attrs := make([]slog.Attr, 0, 10)
+	attrs := make([]slog.Attr, 0, 12)
 	attrs = append(attrs,
 		slog.String("tool", call.Params.Name),
 		slog.String("grafana_user", id.Login),
@@ -272,6 +272,7 @@ func logToolCall(ctx context.Context, logger *slog.Logger, call *mcp.CallToolReq
 		slog.Int64("org_id", orgID),
 		slog.String("result", outcome),
 		slog.Int("identity_status", status),
+		slog.Bool("identity_cached", who.cached),
 		slog.Duration("duration", d),
 	)
 	if id.UID != "" {
