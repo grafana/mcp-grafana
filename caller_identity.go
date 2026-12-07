@@ -131,6 +131,7 @@ const callerIdentityTimeout = 5 * time.Second
 type callerIdentity struct {
 	Login string `json:"login"`
 	ID    int64  `json:"id"`
+	UID   string `json:"uid"`
 	OrgID int64  `json:"orgId"`
 }
 
@@ -273,6 +274,9 @@ func logToolCall(ctx context.Context, logger *slog.Logger, call *mcp.CallToolReq
 		slog.Int("identity_status", status),
 		slog.Duration("duration", d),
 	)
+	if id.UID != "" {
+		attrs = append(attrs, slog.String("grafana_uid", id.UID))
+	}
 	if uid := datasourceUIDFromArgs(call.Params.Arguments); uid != "" {
 		attrs = append(attrs, slog.String("datasource_uid", uid))
 	}
