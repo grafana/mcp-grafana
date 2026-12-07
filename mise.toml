@@ -12,11 +12,10 @@
 min_version = "2026.9.5"
 
 [tools]
-# Release binaries build with this Go. Pinned to 1.26 until golang/go#81199 is
-# resolved: Go 1.27's crypto/tls adds ML-DSA signature schemes to the
-# ClientHello that cause F5 BIG-IP and Palo Alto Prisma Access TLS terminators
-# to RST the connection. Renovate is limited to patch bumps here for the same reason.
-go = "1.26.11"
+# Release binaries build with this Go. 1.27.4+ is required: earlier 1.27 releases
+# advertise ML-DSA in signature_algorithms_cert, which F5 BIG-IP and Palo Alto
+# Prisma Access TLS terminators reject (golang/go#81199).
+go = "1.27.4"
 golangci-lint = "2.15.0"
 goreleaser = "2.20.2"
 # Used by goreleaser in release.yml: cosign signs the checksums, syft writes SBOMs.
