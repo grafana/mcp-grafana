@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.6.0] - 2026-12-07
 
+**Grafana Beyond is now enabled by default**
+
+Bring interactive Grafana charts into your AI conversations. In a client that supports MCP Apps, you can explore datasource query results, change chart types and time ranges, ask follow-up questions about individual points, and save useful charts to dashboards or notebooks.
+
+To try it, connect your client to mcp-grafana and ask: **“Using Grafana Beyond, chart [your metric] from [your data source] for the last hour.”**
+
+Tell us what works and what needs improvement by [opening an issue](https://github.com/grafana/mcp-grafana/issues). Include your client, datasource type, and reproduction steps.
+
+Beyond requires datasource querying to be enabled. Operators can opt out with `--disable-dsquery`. See **Changed** below for permission prompts, write restrictions, and Prometheus enforced-matcher behavior. Saving requires write-enabled tools and permission to access the destination; notebook saves also require notebook tools to be enabled.
+
 ### Added
 
 - Save charts to new or existing dashboards from the chart toolbar or with `save_chart`. ([#1756](https://github.com/grafana/mcp-grafana/pull/1756), [#1762](https://github.com/grafana/mcp-grafana/pull/1762))
