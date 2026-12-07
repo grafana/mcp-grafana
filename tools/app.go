@@ -79,7 +79,7 @@ const appToolName = "render_grafana_app"
 // grafanaBeyondHint stands in the tool list for the schema of query_datasource, so a user who does not ask for
 // Grafana Beyond does not pay for that schema in each conversation.
 // It is in the description of toolName: some hosts drop the anyOf of arguments from the schema that the model gets.
-const grafanaBeyondHint = " Grafana Beyond is query_datasource: it charts a query of any data source. Call it once with empty arguments to get its schema."
+const grafanaBeyondHint = ". Grafana Beyond is query_datasource: it charts a query of any data source. Call it once with empty arguments to get its schema."
 
 // schemaOnRequest reports whether render_grafana_app lists source by name only, and gives its schema as the answer
 // to a call with no arguments.
