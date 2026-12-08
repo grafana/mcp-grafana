@@ -2,12 +2,15 @@ package mcpgrafana
 
 import (
 	"context"
+	"maps"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/grafana/grafana-openapi-client-go/client/search"
 	"github.com/grafana/incident-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -370,5 +373,92 @@ func TestClientCache_MetricsPerClientType(t *testing.T) {
 				"mcp.client_cache.size":    2,
 			}, got)
 		})
+	}
+}
+
+func TestCachedClientsUseRequestDelegation(t *testing.T) {
+	clearSharedCredentialEnv(t)
+	t.Setenv(grafanaForwardHeadersEnvVar, "")
+	t.Cleanup(clearFrontendSettingsCaches)
+
+	const incidentPath = "/api/plugins/grafana-irm-app/resources/api/v1/"
+	type delegation struct{ access, identity string }
+
+	var mu sync.Mutex
+	received := map[string]delegation{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		received[r.URL.Path] = delegation{r.Header.Get("X-Access-Token"), r.Header.Get("X-Grafana-Id")}
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/search":
+			_, _ = w.Write([]byte("[]"))
+		case "/apis":
+			_, _ = w.Write([]byte(`{"groups":[]}`))
+		case "/api/frontend/settings":
+			_, _ = w.Write([]byte(`{"buildInfo":{"version":"12.1.0"}}`))
+		default:
+			_, _ = w.Write([]byte("{}"))
+		}
+	}))
+	t.Cleanup(server.Close)
+	t.Setenv(grafanaURLEnvVar, server.URL)
+
+	cache := NewClientCache(nil)
+	t.Cleanup(cache.Close)
+	inbound := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+
+	// Three requests share one set of cached clients. Each must reach Grafana
+	// with its own on-behalf-of tokens, and the one without tokens with none.
+	var shared *GrafanaClient
+	for _, want := range []delegation{
+		{"access-a", "identity-a"},
+		{},
+		{"access-b", "identity-b"},
+	} {
+		clearFrontendSettingsCaches()
+		mu.Lock()
+		clear(received)
+		mu.Unlock()
+
+		ctx := WithGrafanaConfig(context.Background(), GrafanaConfig{URL: server.URL})
+		if want.access != "" {
+			ctx = MustWithOnBehalfOfAuth(ctx, want.access, want.identity)
+		}
+		ctx = extractGrafanaClientCached(cache)(ctx, inbound)
+		ctx = extractIncidentClientCached(cache)(ctx, inbound)
+		ctx = extractKubernetesClientCached(cache)(ctx, inbound)
+
+		grafana := GrafanaClientFromContext(ctx)
+		require.NotNil(t, grafana)
+		if shared == nil {
+			shared = grafana
+		}
+		require.Same(t, shared, grafana)
+		_, err := grafana.Search.Search(search.NewSearchParamsWithContext(ctx), nil)
+		require.NoError(t, err)
+		assert.Equal(t, "12.1.0", GrafanaVersion(ctx))
+
+		k8s := KubernetesClientFromContext(ctx)
+		require.NotNil(t, k8s)
+		_, err = k8s.Discover(ctx)
+		require.NoError(t, err)
+
+		incidents := IncidentClientFromContext(ctx)
+		require.NotNil(t, incidents)
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+incidentPath, nil)
+		require.NoError(t, err)
+		resp, err := incidents.HTTPClient.Do(req)
+		require.NoError(t, err)
+		assert.NoError(t, resp.Body.Close())
+
+		mu.Lock()
+		got := maps.Clone(received)
+		mu.Unlock()
+		for _, path := range []string{"/api/search", "/api/frontend/settings", "/apis", incidentPath} {
+			require.Contains(t, got, path)
+			assert.Equal(t, want, got[path], "tokens sent to %s", path)
+		}
 	}
 }

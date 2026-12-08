@@ -161,6 +161,7 @@ func TestListNotebooks_Empty(t *testing.T) {
 // Grafana rather than an argument, so a Cloud stack routes to its own namespace.
 func TestListNotebooks_NamespaceFromSettings(t *testing.T) {
 	var capturedPath string
+	isolateFrontendSettings(t)
 	ts := httptest.NewServer(withFrontendSettings("stacks-12345", func(w http.ResponseWriter, r *http.Request) {
 		capturedPath = r.URL.Path
 		w.Header().Set("Content-Type", "application/json")
@@ -182,6 +183,7 @@ func TestListNotebooks_NamespaceFromSettings(t *testing.T) {
 // somewhere a browser cannot resolve.
 func TestNotebookLinksUsePublicURL(t *testing.T) {
 	const publicURL = "https://grafana.example.com/grafana"
+	isolateFrontendSettings(t)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/api/frontend/settings":

@@ -27,6 +27,7 @@ func TestErrorTrackingSourcemapsRead(t *testing.T) {
 		],"nextCursor":"page-2"}`)
 		assert.NoError(t, err)
 	})
+	isolateFrontendSettings(t)
 	ts := httptest.NewServer(withFrontendSettings("stacks-11", mux.ServeHTTP))
 	t.Cleanup(ts.Close)
 	ctx := mcpgrafana.WithGrafanaConfig(t.Context(), mcpgrafana.GrafanaConfig{URL: ts.URL})

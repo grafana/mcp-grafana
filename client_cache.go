@@ -279,6 +279,13 @@ func hashAPIKey(key string) string {
 	return fmt.Sprintf("%x", h[:4])
 }
 
+// withoutOnBehalfOfTokens copies the connection configuration for a shared client.
+func (cfg GrafanaConfig) withoutOnBehalfOfTokens() GrafanaConfig {
+	cfg.AccessToken = ""
+	cfg.IDToken = ""
+	return cfg
+}
+
 // extractGrafanaClientCached creates an httpContextFunc that uses the cache.
 func extractGrafanaClientCached(cache *ClientCache) httpContextFunc {
 	return func(ctx context.Context, req *http.Request) context.Context {
@@ -291,7 +298,7 @@ func extractGrafanaClientCached(cache *ClientCache) httpContextFunc {
 
 		grafanaClient := cache.GetOrCreateGrafanaClient(key, func() *GrafanaClient {
 			logger.Debug("Creating new Grafana client (cache miss)", "url", u, "api_key_hash", hashAPIKey(apiKey))
-			return NewGrafanaClient(ctx, u, apiKey, basicAuth)
+			return NewGrafanaClient(WithGrafanaConfig(ctx, config.withoutOnBehalfOfTokens()), u, apiKey, basicAuth)
 		})
 
 		return WithGrafanaClient(ctx, grafanaClient)
@@ -312,8 +319,9 @@ func extractIncidentClientCached(cache *ClientCache) httpContextFunc {
 			logger.Debug("Creating new incident client (cache miss)", "url", incidentURL)
 			client, opts := newIncidentClient(incidentURL, apiKey)
 
-			config.OrgID = orgID
-			transport, err := BuildTransport(&config, nil, opts...)
+			clientConfig := config.withoutOnBehalfOfTokens()
+			clientConfig.OrgID = orgID
+			transport, err := BuildTransport(&clientConfig, nil, opts...)
 			switch {
 			case err == nil:
 				client.HTTPClient.Transport = transport
@@ -344,7 +352,7 @@ func extractKubernetesClientCached(cache *ClientCache) httpContextFunc {
 
 		k8sClient := cache.GetOrCreateK8sClient(key, func() *KubernetesClient {
 			logger.Debug("Creating new Kubernetes client (cache miss)", "url", u, "api_key_hash", hashAPIKey(apiKey))
-			client, err := NewKubernetesClient(ctx)
+			client, err := NewKubernetesClient(WithGrafanaConfig(ctx, config.withoutOnBehalfOfTokens()))
 			if err != nil {
 				logger.Warn("Failed to create Kubernetes client; k8s APIs will be unavailable for this request", "error", err)
 				return nil

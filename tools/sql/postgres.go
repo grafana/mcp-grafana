@@ -32,8 +32,11 @@ func (d *postgresDialect) ExtraQueryPayloadFields(_ QuerySQLParams) map[string]i
 }
 
 func (d *postgresDialect) SubstituteMacros(query string, from, to time.Time) string {
-	fromStr := from.UTC().Format("2006-01-02 15:04:05")
-	toStr := to.UTC().Format("2006-01-02 15:04:05")
+	// Grafana's Postgres macros write UTC instants with a Z. A literal without
+	// a zone is read in the session TimeZone, which shifts the range for
+	// timestamptz columns on servers that don't run in UTC.
+	fromStr := from.UTC().Format(time.RFC3339Nano)
+	toStr := to.UTC().Format(time.RFC3339Nano)
 	fromMillis := from.UnixMilli()
 	toMillis := to.UnixMilli()
 
@@ -53,8 +56,8 @@ func (d *postgresDialect) SubstituteMacros(query string, from, to time.Time) str
 		return match
 	})
 
-	query = strings.ReplaceAll(query, "$__timeFrom()", fmt.Sprintf("'%s'::timestamp", fromStr))
-	query = strings.ReplaceAll(query, "$__timeTo()", fmt.Sprintf("'%s'::timestamp", toStr))
+	query = strings.ReplaceAll(query, "$__timeFrom()", fmt.Sprintf("'%s'", fromStr))
+	query = strings.ReplaceAll(query, "$__timeTo()", fmt.Sprintf("'%s'", toStr))
 	// Whole-token replacement: $__to must not touch $__toTime or a $__to_date variable.
 	query = replaceWholeMacros(query, map[string]string{
 		"from":        strconv.FormatInt(fromMillis, 10),

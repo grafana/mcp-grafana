@@ -17,13 +17,13 @@ min_version = "2026.9.5"
 # Prisma Access TLS terminators reject (golang/go#81199).
 go = "1.27.4"
 golangci-lint = "2.15.0"
-goreleaser = "2.20.2"
+goreleaser = "2.20.4"
 # Used by goreleaser in release.yml: cosign signs the checksums, syft writes SBOMs.
-cosign = "3.1.4"
-syft = "1.57.1"
-node = "26.13.1"
-pnpm = "12.15.0"
-uv = "0.13.8"
+cosign = "3.1.6"
+syft = "1.57.2"
+node = "26.14.0"
+pnpm = "12.26.0"
+uv = "0.13.13"
 "github:sd2k/mcp-tokens" = "0.2.5"
 
 [vars]

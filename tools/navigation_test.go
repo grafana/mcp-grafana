@@ -856,10 +856,11 @@ func TestSupportsExplorePanes(t *testing.T) {
 }
 
 // newVersionedGrafanaContext returns a context pointing at a Grafana whose
-// frontend settings report the given version. Each call gets its own server
-// URL, which is also the version cache key, so subtests stay isolated.
+// frontend settings report the given version. The version is cached per URL,
+// and a new server can reuse the port of a closed one, so the cache is reset.
 func newVersionedGrafanaContext(t *testing.T, version string) context.Context {
 	t.Helper()
+	isolateFrontendSettings(t)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/frontend/settings" {
 			w.WriteHeader(http.StatusNotFound)
