@@ -1,6 +1,8 @@
 import { css } from '@emotion/css';
 import { type CSSVariablesByColorMode, getDesignTokens } from './design';
 
+export const FEEDBACK_TONES = ['success', 'warning', 'error', 'info'] as const;
+
 export const mcpAppShellCSSVariables: CSSVariablesByColorMode = (() => {
   const {
     primitives: { colors },
@@ -11,16 +13,20 @@ export const mcpAppShellCSSVariables: CSSVariablesByColorMode = (() => {
       'mcp-app-shell-summary-label': colors.brandOrange[700],
       // Quiet app-content surface; candidate for a semantic design token.
       'mcp-app-shell-content-surface': colors.neutral[50],
+      'mcp-alert-action-background': '#121111',
+      'mcp-alert-action-text': '#ffffff',
     },
     dark: {
       'mcp-app-shell-summary-label': colors.brandOrange[400],
       // Quiet app-content surface; candidate for a semantic design token.
       'mcp-app-shell-content-surface': colors.smoke[900],
+      'mcp-alert-action-background': '#dadee3',
+      'mcp-alert-action-text': '#090b0f',
     },
   };
 })();
 
-export const getMcpAppShellStyles = () => {
+const buildMcpAppShellStyles = () => {
   const {
     primitives: { borderRadius, borderWidth, spacing, typography },
     semantic: { colors },
@@ -156,41 +162,76 @@ export const getMcpAppShellStyles = () => {
       gap: spacing[3],
       minWidth: 0,
     }),
+    // An alert: icon, message, action and Close in one row, on the subtle colors of its severity.
+    // The icon and the message start at the top, so a message of two lines keeps the icon on its first line; the
+    // action and Close center on the row. Below 480px the action goes under the message and Close stays top right.
     feedback: css({
-      display: 'flex',
-      alignItems: 'flex-start',
-      gap: spacing[2],
+      display: 'grid',
+      gridTemplateColumns: 'auto minmax(0, 1fr) auto auto',
+      gridTemplateAreas: '"icon message action close"',
+      alignItems: 'center',
+      columnGap: spacing[2],
+      rowGap: spacing[2],
       minWidth: 0,
-      padding: `${spacing[2]} ${spacing[3]}`,
+      padding: spacing[2],
+      border: `${borderWidth.thin} solid color-mix(in oklab, var(--alert-tone) 25%, ${colors.surface.background})`,
       borderRadius: borderRadius.md,
+      backgroundColor: `color-mix(in oklab, var(--alert-tone) 10%, ${colors.surface.background})`,
+      color: colors.surface.foreground,
+      '@container (max-width: 480px)': {
+        gridTemplateColumns: 'auto minmax(0, 1fr) auto',
+        gridTemplateAreas: '"icon message close" ". action ."',
+        alignItems: 'start',
+      },
     }),
-    feedbackSuccess: css({
-      backgroundColor: `color-mix(in oklab, ${colors.status.success} 15%, transparent)`,
-      color: colors.status.successSubtleForeground,
+    // Without an action, no empty track keeps a gap beside Close or a row under the message.
+    feedbackNoAction: css({
+      gridTemplateColumns: 'auto minmax(0, 1fr) auto',
+      gridTemplateAreas: '"icon message close"',
+      '@container (max-width: 480px)': {
+        gridTemplateAreas: '"icon message close"',
+      },
     }),
-    feedbackError: css({
-      backgroundColor: `color-mix(in oklab, ${colors.status.destructive} 15%, transparent)`,
-      color: colors.status.destructiveSubtleForeground,
-    }),
-    feedbackInfo: css({
-      backgroundColor: `color-mix(in oklab, ${colors.status.info} 15%, transparent)`,
-      color: colors.status.infoSubtleForeground,
-    }),
+    // Each severity sets the tone that feedback mixes its background and border from, and the icon color.
+    feedbackTone: {
+      success: css({ '--alert-tone': colors.status.success, '--alert-text': colors.status.successSubtleForeground }),
+      warning: css({ '--alert-tone': colors.status.warning, '--alert-text': colors.status.warningSubtleForeground }),
+      error: css({ '--alert-tone': colors.status.destructive, '--alert-text': colors.status.destructiveSubtleForeground }),
+      info: css({ '--alert-tone': colors.status.info, '--alert-text': colors.status.infoSubtleForeground }),
+    } satisfies Record<(typeof FEEDBACK_TONES)[number], string>,
+    // The icon and the first 18px line of the message sit 3px down, centered in the 24px row of the action: level
+    // with it on one line, and on the first line of a longer message.
     feedbackIcon: css({
+      gridArea: 'icon',
+      alignSelf: 'start',
       display: 'inline-flex',
       alignItems: 'center',
-      height: '18px', // Aligns a 16px icon to the MCP Apps 18px body line box.
-      flex: '0 0 auto',
+      height: '18px',
+      marginTop: '3px',
+      color: 'var(--alert-text)',
     }),
     feedbackMessage: css({
+      gridArea: 'message',
+      alignSelf: 'start',
       minWidth: 0,
-      flex: '1 1 auto',
+      paddingBlock: '3px',
       overflowWrap: 'anywhere',
     }),
-    feedbackAction: css({
-      flex: '0 0 auto',
-      marginBlock: `calc(${spacing[1.5]} * -1)`,
+    tipMessage: css({ minWidth: 0, flex: '1 1 auto', overflowWrap: 'anywhere' }),
+    feedbackAction: css({ gridArea: 'action', display: 'flex', justifySelf: 'start' }),
+    feedbackPrimary: css({
+      minHeight: 24,
+      fontSize: typography.fontSize.ui.sm,
+      background: 'var(--mcp-alert-action-background)',
+      color: 'var(--mcp-alert-action-text)',
+      '&:hover:not(:disabled):not([aria-disabled="true"])': {
+        background: 'color-mix(in oklab, var(--mcp-alert-action-background) 85%, transparent)',
+      },
     }),
+    feedbackClose: css({ gridArea: 'close', padding: 4, color: colors.surface.foreground }),
+    // The action of a tip, which keeps the row of a flex layout.
+    tipAction: css({ flex: '0 0 auto', display: 'flex', alignItems: 'center', height: '18px' }),
+    tipIcon: css({ display: 'inline-flex', alignItems: 'center', height: '18px', flex: '0 0 auto' }),
     tip: css({
       display: 'flex',
       alignItems: 'flex-start',
@@ -231,7 +272,7 @@ export const getMcpAppShellStyles = () => {
     narrowFeedbackAction: css({
       '@container (max-width: 360px)': {
         width: '100%',
-        marginBlock: 0,
+        height: 'auto',
       },
     }),
     narrowActions: css({
@@ -243,3 +284,7 @@ export const getMcpAppShellStyles = () => {
     }),
   };
 };
+
+// The tokens are static, so the classes are the same for every render: build them once.
+let shellStyles: ReturnType<typeof buildMcpAppShellStyles> | undefined;
+export const getMcpAppShellStyles = () => (shellStyles ??= buildMcpAppShellStyles());

@@ -297,7 +297,7 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 	if err != nil {
 		return nil, fmt.Errorf("parsing start time: %w", err)
 	}
-	endTime, err := parseTime(params.End)
+	endTime, err := parseEndTime(params.End)
 	if err != nil {
 		return nil, fmt.Errorf("parsing end time: %w", err)
 	}
@@ -463,7 +463,7 @@ func resolveAutoIntervalVariables(db map[string]interface{}, values templateVari
 	if err != nil {
 		return
 	}
-	to, err := parseTime(end)
+	to, err := parseEndTime(end)
 	if err != nil {
 		return
 	}
@@ -558,7 +558,7 @@ func executePrometheusQuery(ctx context.Context, datasourceUID, query, start, en
 	if err != nil {
 		return nil, fmt.Errorf("parsing start time: %w", err)
 	}
-	endTime, err := parseTime(end)
+	endTime, err := parseEndTime(end)
 	if err != nil {
 		return nil, fmt.Errorf("parsing end time: %w", err)
 	}
@@ -594,7 +594,7 @@ func executeLokiQuery(ctx context.Context, datasourceUID, query, start, end stri
 	if err != nil {
 		return nil, fmt.Errorf("parsing start time: %w", err)
 	}
-	endTime, err := parseTime(end)
+	endTime, err := parseEndTime(end)
 	if err != nil {
 		return nil, fmt.Errorf("parsing end time: %w", err)
 	}
@@ -602,8 +602,8 @@ func executeLokiQuery(ctx context.Context, datasourceUID, query, start, end stri
 	result, err := queryLokiLogs(ctx, QueryLokiLogsParams{
 		DatasourceUID: datasourceUID,
 		LogQL:         query,
-		StartRFC3339:  startTime.Format("2006-01-02T15:04:05Z07:00"),
-		EndRFC3339:    endTime.Format("2006-01-02T15:04:05Z07:00"),
+		StartRFC3339:  startTime.Format(time.RFC3339Nano),
+		EndRFC3339:    endTime.Format(time.RFC3339Nano),
 		Limit:         100,
 		Direction:     "backward",
 		QueryType:     "range",
@@ -654,7 +654,7 @@ func executeStructuredPanelQuery(ctx context.Context, datasourceUID, datasourceT
 	if err != nil {
 		return nil, nil, fmt.Errorf("parsing start time: %w", err)
 	}
-	endTime, err := parseTime(end)
+	endTime, err := parseEndTime(end)
 	if err != nil {
 		return nil, nil, fmt.Errorf("parsing end time: %w", err)
 	}
@@ -814,7 +814,7 @@ func executeElasticsearchPanelQuery(ctx context.Context, datasourceUID string, p
 	if err != nil {
 		return nil, nil, fmt.Errorf("parsing start time: %w", err)
 	}
-	endTime, err := parseTime(end)
+	endTime, err := parseEndTime(end)
 	if err != nil {
 		return nil, nil, fmt.Errorf("parsing end time: %w", err)
 	}
@@ -906,7 +906,7 @@ func executeSQLPanelQuery(ctx context.Context, datasourceUID string, panelData *
 	if err != nil {
 		return nil, fmt.Errorf("parsing start time: %w", err)
 	}
-	endTime, err := parseTime(end)
+	endTime, err := parseEndTime(end)
 	if err != nil {
 		return nil, fmt.Errorf("parsing end time: %w", err)
 	}

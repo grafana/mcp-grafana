@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/grafana/grafana-plugin-sdk-go/backend"
+	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -247,9 +249,9 @@ func TestQueryPrometheusEmptyResultReason(t *testing.T) {
 	}`, string(out))
 }
 
-// An omitted endTime defaults to now instead of failing the call.
-func TestQueryPrometheusDefaultsEndTimeToNow(t *testing.T) {
-	for _, endTime := range []string{"", "  "} {
+// The Explore link should reopen the instant sent to the datasource.
+func TestQueryPrometheusInstantExploreTime(t *testing.T) {
+	for _, endTime := range []string{"", "  ", "now-5m", "2026-01-02T03:00:00.750Z"} {
 		var to int64
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
@@ -262,18 +264,37 @@ func TestQueryPrometheusDefaultsEndTimeToNow(t *testing.T) {
 				}
 				require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
 				to, _ = strconv.ParseInt(body.To, 10, 64)
+				// Ensure re-evaluating a relative end after the response gives a different millisecond.
+				time.Sleep(2 * time.Millisecond)
 				_ = json.NewEncoder(w).Encode(backend.QueryDataResponse{Responses: backend.Responses{"A": backend.DataResponse{}}})
 			default:
 				w.WriteHeader(http.StatusInternalServerError)
 			}
 		}))
 		before := time.Now()
-		_, err := queryPrometheusWithHints(mockDatasourcesCtx(srv), QueryPrometheusParams{
+		ctx := mockDatasourcesCtx(srv)
+		client := mcpgrafana.GrafanaClientFromContext(ctx)
+		client.PublicURL, client.Version = srv.URL, "12.1.0"
+		result, err := queryPrometheusTool(ctx, QueryPrometheusParams{
 			DatasourceUID: "prom", Expr: "up", QueryType: "instant", EndTime: endTime,
 		})
 		srv.Close()
 		require.NoError(t, err)
-		assert.WithinDuration(t, before, time.UnixMilli(to), time.Minute)
+		switch endTime {
+		case "", "  ":
+			assert.WithinDuration(t, before, time.UnixMilli(to), time.Minute)
+		case "now-5m":
+			assert.WithinDuration(t, before.Add(-5*time.Minute), time.UnixMilli(to), time.Minute)
+		default:
+			expected, err := time.Parse(time.RFC3339, endTime)
+			require.NoError(t, err)
+			assert.Equal(t, expected.UnixMilli(), to)
+		}
+		link, err := url.Parse(result.StructuredContent.(*QueryPrometheusResult).ExploreURL)
+		require.NoError(t, err)
+		var panes map[string]struct{ Range TimeRange }
+		require.NoError(t, json.Unmarshal([]byte(link.Query().Get("panes")), &panes))
+		assert.Equal(t, strconv.FormatInt(to, 10), panes[explorePaneID].Range.To, endTime)
 	}
 }
 

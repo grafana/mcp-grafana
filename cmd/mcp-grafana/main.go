@@ -99,6 +99,8 @@ func (dt *disabledTools) disabledByFlag() map[string]bool {
 		"provisioning":  dt.provisioning,
 		"agento11y":     dt.agento11y,
 		"assistant":     dt.assistant,
+		"dbo11y":        dt.dbo11y,
+		"errortracking": dt.errorTracking,
 		"docs":          dt.docs,
 		"user":          dt.user,
 	}
@@ -131,7 +133,7 @@ func (dt *disabledTools) flagAllow() []string {
 	return allow
 }
 
-const defaultEnabledTools = "search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,snapshot,plugin,api,config,provisioning,docs,user"
+const defaultEnabledTools = "search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,dsquery,snapshot,plugin,api,config,provisioning,docs,user"
 
 type disabledTools struct {
 	enabledTools string
@@ -147,7 +149,7 @@ type disabledTools struct {
 	pyroscope, navigation, tempo, annotations, rendering, cloudwatch, xray, cloudlogging, azuremonitor, write, query, enableQuery,
 	snapshot, examples, sql, graphite, dsquery,
 	runpanelquery, plugin, api, config, provisioning,
-	agento11y, assistant, docs, user bool
+	agento11y, assistant, dbo11y, errorTracking, docs, user bool
 }
 
 type grafanaConfig struct {
@@ -238,6 +240,8 @@ func (dt *disabledTools) addFlags() {
 	flag.BoolVar(&dt.provisioning, "disable-provisioning", false, "Disable provisioning tools")
 	flag.BoolVar(&dt.agento11y, "disable-agento11y", false, "Disable Agent Observability tools")
 	flag.BoolVar(&dt.assistant, "disable-assistant", false, "Disable Grafana Assistant tools")
+	flag.BoolVar(&dt.dbo11y, "disable-dbo11y", false, "Disable Database Observability tools")
+	flag.BoolVar(&dt.errorTracking, "disable-errortracking", false, "Disable Error Tracking tools")
 	flag.BoolVar(&dt.docs, "disable-docs", false, "Disable documentation tools")
 	flag.BoolVar(&dt.user, "disable-user", false, "Disable user info tools")
 }
@@ -272,7 +276,7 @@ func (gc *grafanaConfig) addFlags() {
 	flag.StringVar(&gc.lokiEnforcedMatchers, "loki-enforced-matchers", "", "LogQL label matchers AND-ed into every native-Loki query to restrict readable streams (e.g. `namespace!~\"vault|payments\"`). Queries that cannot be parsed are rejected. Requires --disable-api to be effective, otherwise it can be bypassed via the raw datasource proxy.")
 	flag.StringVar(&gc.lokiLabelEnumerationFallback, "loki-label-enumeration-fallback", tools.LabelEnumFallbackReject, "Behaviour of list_loki_label_names/list_loki_label_values when --loki-enforced-matchers cannot scope them (purely-negative matchers only): 'reject' (fail closed) or 'unfiltered' (allow unscoped enumeration of label metadata; never exposes log lines).")
 
-	flag.StringVar(&gc.dashboardSchema, "dashboard-schema", "", "Set to 'v2' to make update_dashboard reject a classic v1 (panels[]) body that would create a new dashboard, when the connected Grafana serves dashboard schema v2. The error carries a minimal v2 body to retry with. Existing v1 dashboards stay editable, and a Grafana without v2 is unaffected. Empty (default) changes nothing. Falls back to the GRAFANA_DASHBOARD_SCHEMA environment variable when the flag is not set.")
+	flag.StringVar(&gc.dashboardSchema, "dashboard-schema", "", "Set to 'v2' to make update_dashboard reject a classic v1 (panels[]) body that would create a new dashboard, when the connected Grafana serves dashboard schema v2. The error carries a minimal v2 body to retry with. save_chart creates its new dashboards as v2. Existing v1 dashboards stay editable, and a Grafana without v2 is unaffected. Empty (default) changes nothing. Falls back to the GRAFANA_DASHBOARD_SCHEMA environment variable when the flag is not set.")
 
 	flag.BoolVar(&gc.includeArgsInSpans, "include-args-in-spans", false, "Include tool call arguments in OpenTelemetry spans. Only enable in non-production environments or when arguments are known not to contain PII.")
 	flag.DurationVar(&gc.timeout, "grafana-timeout", 0, "Time limit for requests made by the Grafana client. Accepts Go duration strings, e.g. 10s, 500ms. Unset, it is 30s.")
@@ -702,22 +706,57 @@ const (
 	requireUserCredentialsEnvVar = "GRAFANA_REQUIRE_USER_CREDENTIALS"
 	logToolCallsEnvVar           = "GRAFANA_LOG_TOOL_CALLS"
 	userIdentityHeadersEnvVar    = "GRAFANA_USER_IDENTITY_HEADERS"
+	filterToolsEnvVar            = "GRAFANA_FILTER_TOOLS_BY_PERMISSIONS"
 )
 
+// tokenList is a repeatable flag. Each use may also hold a comma-separated
+// list; blank entries are dropped. An empty use clears the list, so the env
+// fallback applies again as it did with a single-value flag. String never
+// prints the tokens.
+type tokenList []string
+
+func (l *tokenList) String() string { return "" }
+
+func (l *tokenList) Set(v string) error {
+	if strings.TrimSpace(v) == "" {
+		*l = nil
+		return nil
+	}
+	tokens, err := parseTokenList(v)
+	if err != nil {
+		return err
+	}
+	*l = append(*l, tokens...)
+	return nil
+}
+
+// parseTokenList splits a comma-separated token list. A value that is not
+// blank but holds no token, such as ",", is an error, so a typo cannot turn
+// caller authentication off.
+func parseTokenList(v string) ([]string, error) {
+	tokens := splitAndTrim(v)
+	if len(tokens) == 0 && strings.TrimSpace(v) != "" {
+		return nil, errors.New("server auth token list has separators but no token")
+	}
+	return tokens, nil
+}
+
 type callerAuthConfig struct {
-	token                  string
-	header                 string
-	requireUserCredentials bool
-	userIdentityHeaders    string
-	logToolCalls           bool
+	tokens                   tokenList
+	header                   string
+	requireUserCredentials   bool
+	userIdentityHeaders      string
+	logToolCalls             bool
+	filterToolsByPermissions bool
 }
 
 func (ca *callerAuthConfig) addFlags() {
-	flag.StringVar(&ca.token, "server-auth-token", "", "Bearer token that callers must present in the Authorization header to use the HTTP/SSE transports. Falls back to the "+serverAuthTokenEnvVar+" environment variable. When set, unauthenticated requests are rejected with 401. Has no effect on the stdio transport.")
+	flag.Var(&ca.tokens, "server-auth-token", "Bearer token that callers must present in the Authorization header to use the HTTP/SSE transports. Repeat the flag or separate tokens with commas to accept more than one, for example while rotating it. Falls back to the "+serverAuthTokenEnvVar+" environment variable, which takes the same comma-separated list. When set, unauthenticated requests are rejected with 401. Has no effect on the stdio transport.")
 	flag.StringVar(&ca.header, "server-auth-header", "", "Header callers send the --server-auth-token in. Falls back to the "+serverAuthHeaderEnvVar+" environment variable, then to "+mcpgrafana.DefaultCallerAuthHeader+". Any header other than Authorization takes the raw token or \"Bearer <token>\", and must not be listed in GRAFANA_FORWARD_HEADERS.")
 	flag.BoolVar(&ca.requireUserCredentials, "require-user-credentials", false, "Per-user mode for streamable-http: every call must carry its own Grafana credential (X-Grafana-Service-Account-Token, basic auth, or a forwarded Authorization, Cookie or --user-identity-headers header) or it is rejected with 401, and the server refuses to start if a shared credential is configured (GRAFANA_SERVICE_ACCOUNT_TOKEN, GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE, GRAFANA_API_KEY, GRAFANA_USERNAME, GRAFANA_PASSWORD, a credential or forwarded header in GRAFANA_EXTRA_HEADERS, userinfo in GRAFANA_URL, or --tls-cert-file/--tls-key-file). Falls back to "+requireUserCredentialsEnvVar+".")
 	flag.StringVar(&ca.userIdentityHeaders, "user-identity-headers", "", "Comma-separated forwarded headers that identify the Grafana user in --require-user-credentials mode, such as the auth proxy header X-WEBAUTH-USER. Each must also be in GRAFANA_FORWARD_HEADERS. Authorization and Cookie always count. Falls back to "+userIdentityHeadersEnvVar+".")
-	flag.BoolVar(&ca.logToolCalls, "log-tool-calls", false, "Log one info line per tool call with the caller's Grafana user (from /api/user, cached per credential for 5m), tool name, datasource UID, result, identity_status and duration. Tool arguments are never logged. Falls back to "+logToolCallsEnvVar+".")
+	flag.BoolVar(&ca.logToolCalls, "log-tool-calls", false, "Log one info line per tool call with the caller's Grafana user (from /api/user, cached per credential for 5m except on-behalf-of calls, which fetch it on each call), tool name, datasource UID, result, identity_status, identity_cached and duration. Includes grafana_uid when the profile has a UID. Tool arguments are never logged. Falls back to "+logToolCallsEnvVar+".")
+	flag.BoolVar(&ca.filterToolsByPermissions, "filter-tools-by-permissions", false, "Leave a tool out of tools/list when it declares required Grafana actions and the caller holds none of them in the connection's org, as /api/access-control/user/permissions reports (cached per credential for 1m). One held action keeps a tool, so a write tool that also declares a read action stays visible. When the lookup fails, the full list is returned; with --dynamic-multi-org nothing is filtered. Falls back to "+filterToolsEnvVar+".")
 }
 
 // applyEnv fills the boolean options from their environment variables when
@@ -729,6 +768,7 @@ func (ca *callerAuthConfig) applyEnv(setFlags map[string]bool) error {
 	}{
 		{"require-user-credentials", requireUserCredentialsEnvVar, &ca.requireUserCredentials},
 		{"log-tool-calls", logToolCallsEnvVar, &ca.logToolCalls},
+		{"filter-tools-by-permissions", filterToolsEnvVar, &ca.filterToolsByPermissions},
 	} {
 		raw, ok := os.LookupEnv(o.env)
 		if setFlags[o.flag] || !ok {
@@ -767,19 +807,29 @@ func (ca callerAuthConfig) validateUserMode(transport string, tlsCfg *mcpgrafana
 	return nil
 }
 
-// addToolCallLog registers the tool call log as the innermost middleware, so
-// it sees the per-call config and client. Call it before any other middleware.
-func addToolCallLog(s *mcp.Server, ca callerAuthConfig) {
+// addCallerMiddleware registers the tool call log and the tool permission
+// filter inside the transport's org and Grafana context middleware, so they
+// see the per-call config and client. Call it before the transport's other
+// middleware. They run outside newServer's middleware, so the observability
+// middleware's tools/list duration leaves out the filter's permission lookup.
+func addCallerMiddleware(s *mcp.Server, ca callerAuthConfig) {
 	if ca.logToolCalls {
 		s.AddReceivingMiddleware(mcpgrafana.ToolCallLogMiddleware(slog.Default()))
 	}
+	if ca.filterToolsByPermissions {
+		s.AddReceivingMiddleware(mcpgrafana.ToolPermissionFilterMiddleware(slog.Default()))
+	}
 }
 
-func (ca callerAuthConfig) resolveToken() string {
-	if t := strings.TrimSpace(ca.token); t != "" {
-		return t
+func (ca callerAuthConfig) resolveTokens() ([]string, error) {
+	if len(ca.tokens) > 0 {
+		return ca.tokens, nil
 	}
-	return strings.TrimSpace(os.Getenv(serverAuthTokenEnvVar))
+	tokens, err := parseTokenList(os.Getenv(serverAuthTokenEnvVar))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", serverAuthTokenEnvVar, err)
+	}
+	return tokens, nil
 }
 
 func (ca callerAuthConfig) resolveHeader() string {
@@ -795,7 +845,7 @@ func (ca callerAuthConfig) resolveHeader() string {
 // validateCallerAuthHeader refuses a caller header Grafana could also receive
 // or that cannot be a header name. It is a no-op without a caller token.
 func validateCallerAuthHeader(cred callerCredential) error {
-	if cred.token == "" {
+	if len(cred.tokens) == 0 {
 		return nil
 	}
 	if !httpguts.ValidHeaderFieldName(cred.header) {
@@ -807,11 +857,11 @@ func validateCallerAuthHeader(cred callerCredential) error {
 	return nil
 }
 
-func checkCallerAuthPolicy(transport, address, token string, logger *slog.Logger) {
+func checkCallerAuthPolicy(transport, address string, tokens []string, logger *slog.Logger) {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	if token != "" {
+	if len(tokens) > 0 {
 		logger.Info("Caller authentication enabled: requests must present a valid bearer token", "transport", transport)
 		return
 	}
@@ -832,10 +882,10 @@ func validateGrafanaURLOverridePolicy(transport string, cfg mcpgrafana.GrafanaCo
 	return nil
 }
 
-// callerCredential is the token callers must present and the header it is read
-// from. The zero value means no caller authentication.
+// callerCredential is the tokens callers may present and the header they are
+// read from. The zero value means no caller authentication.
 type callerCredential struct {
-	token  string
+	tokens []string
 	header string
 }
 
@@ -843,10 +893,10 @@ type callerCredential struct {
 // and returns it unchanged otherwise. Only the MCP endpoint is wrapped;
 // health/metrics endpoints stay open.
 func withCallerAuth(cred callerCredential, h http.Handler) http.Handler {
-	if cred.token == "" {
+	if len(cred.tokens) == 0 {
 		return h
 	}
-	return mcpgrafana.RequireCallerToken(cred.header, cred.token, slog.Default())(h)
+	return mcpgrafana.RequireCallerTokens(cred.header, cred.tokens, slog.Default())(h)
 }
 
 func (hsc httpSecurityConfig) policy(addresses ...string) mcpgrafana.HostOriginPolicy {
@@ -867,6 +917,18 @@ func (hsc httpSecurityConfig) policy(addresses ...string) mcpgrafana.HostOriginP
 	}
 }
 
+// keepPrometheusEnforcement turns dsquery off when --prometheus-enforced-matchers is set and the operator did not
+// name the categories: query_datasource sends PromQL unfiltered, and dsquery is in the default set. An operator who
+// names dsquery in --enabled-tools or in the config file keeps it, with the warning of
+// warnPrometheusEnforcementBypasses.
+func (dt *disabledTools) keepPrometheusEnforcement(matchers string, categoriesSet bool) {
+	if matchers == "" || categoriesSet || dt.dsquery {
+		return
+	}
+	dt.dsquery = true
+	slog.Info("dsquery is off: query_datasource does not apply --prometheus-enforced-matchers. Name dsquery in --enabled-tools to turn it on.")
+}
+
 // warnPrometheusEnforcementBypasses logs, at startup, every enabled tool through
 // which an LLM could reach Prometheus metric data WITHOUT going through the
 // enforced Prometheus backend — so --prometheus-enforced-matchers would not apply.
@@ -877,6 +939,7 @@ func warnPrometheusEnforcementBypasses(dt disabledTools) {
 		{"rendering", "--disable-rendering", "get_panel_image renders Prometheus panels server-side via the Grafana renderer, producing images that contain unrestricted metrics"},
 		{"dsquery", "--disable-dsquery", "render_grafana_app can use query_datasource to send unfiltered Prometheus queries"},
 		{"assistant", "--disable-assistant", "ask_assistant delegates to Grafana Assistant, which reads Prometheus server-side across all series; enforced matchers are not applied to what it reports back"},
+		{"dbo11y", "--disable-dbo11y", "the Database Observability tools read Prometheus through the Database Observability API, which runs its own queries server-side without these matchers"},
 	} {
 		if active[b.category] {
 			slog.Warn("Prometheus label-matcher enforcement can be bypassed by an enabled tool",
@@ -898,6 +961,7 @@ func warnLokiEnforcementBypasses(dt disabledTools) {
 		{"api", "--disable-api", "grafana_api_request can query the Loki datasource proxy directly, fully bypassing enforcement"},
 		{"rendering", "--disable-rendering", "get_panel_image renders Loki panels server-side via the Grafana renderer, producing images that contain unrestricted log lines"},
 		{"assistant", "--disable-assistant", "ask_assistant delegates to Grafana Assistant, which reads Loki server-side across all streams; enforced matchers are not applied to what it reports back"},
+		{"dbo11y", "--disable-dbo11y", "the Database Observability tools read Loki through the Database Observability API (query text, samples, explain plans, schema and wait events), which runs its own queries server-side without these matchers"},
 	} {
 		if active[b.category] {
 			slog.Warn("Loki label-matcher enforcement can be bypassed by an enabled tool",
@@ -1318,9 +1382,12 @@ func run(transport, addr, basePath, endpointPath string, logLevel slog.Level, dt
 	// every mux mount read the same value. main() has already rejected values
 	// these mounts could not serve.
 	basePath = normalizeBasePath(basePath)
-	callerToken := ca.resolveToken()
+	callerTokens, err := ca.resolveTokens()
+	if err != nil {
+		return err
+	}
 	callerHeader := ca.resolveHeader()
-	caller := callerCredential{token: callerToken, header: callerHeader}
+	caller := callerCredential{tokens: callerTokens, header: callerHeader}
 	if err := validateGrafanaURLOverridePolicy(transport, gc); err != nil {
 		return err
 	}
@@ -1417,7 +1484,7 @@ func run(transport, addr, basePath, endpointPath string, logLevel slog.Level, dt
 	}()
 
 	if transport == "sse" || transport == "streamable-http" {
-		checkCallerAuthPolicy(transport, addr, callerToken, slog.Default())
+		checkCallerAuthPolicy(transport, addr, callerTokens, slog.Default())
 		mcpgrafana.WarnIfOrgIDUnset(slog.Default())
 		if gc.AllowGrafanaURLOverride && len(gc.AllowedGrafanaURLs) == 0 {
 			slog.Error("SECURITY: unrestricted Grafana URL overrides are enabled. Every MCP caller can make requests to arbitrary HTTP(S) targets reachable by this server, including internal services. Use an authenticating proxy that authorizes targets and supplies matching tokens, and restrict outbound network access. An allowlist alone is not a substitute for these controls.")
@@ -1444,10 +1511,14 @@ func run(transport, addr, basePath, endpointPath string, logLevel slog.Level, dt
 	case "stdio":
 		cf := mcpgrafana.ComposedStdioContextFunc(gc)
 		ctx = cf(ctx)
-		addToolCallLog(s, ca)
+		addCallerMiddleware(s, ca)
 		if mcpgrafana.DynamicMultiOrgEnabled {
 			s.AddReceivingMiddleware(mcpgrafana.OrgIDOverrideMiddleware())
 		}
+		// stdio composes its context once at startup, so the token file is
+		// re-read per call here; the HTTP transports already resolve it per
+		// request.
+		s.AddReceivingMiddleware(mcpgrafana.TokenFileRefreshMiddleware())
 		s.AddReceivingMiddleware(recoveryMiddleware())
 
 		slog.Info("Starting Grafana MCP server using stdio transport", "version", mcpgrafana.Version())
@@ -1476,7 +1547,7 @@ func run(transport, addr, basePath, endpointPath string, logLevel slog.Level, dt
 		// wraps the previous handler, so the last-registered middleware is outermost
 		// (runs first). OrgID needs to run after GrafanaContext has populated the
 		// config, so it must be innermost (registered first).
-		addToolCallLog(s, ca)
+		addCallerMiddleware(s, ca)
 		if mcpgrafana.DynamicMultiOrgEnabled {
 			s.AddReceivingMiddleware(mcpgrafana.OrgIDOverrideMiddleware())
 		}
@@ -1511,7 +1582,7 @@ func run(transport, addr, basePath, endpointPath string, logLevel slog.Level, dt
 
 	case "streamable-http":
 		httpFn := mcpgrafana.ComposedHTTPContextFunc(gc, clientCache)
-		addToolCallLog(s, ca)
+		addCallerMiddleware(s, ca)
 		if mcpgrafana.DynamicMultiOrgEnabled {
 			s.AddReceivingMiddleware(mcpgrafana.OrgIDOverrideMiddleware())
 		}
@@ -1645,6 +1716,7 @@ func main() {
 	if !setFlags["config"] {
 		*configPath = os.Getenv(configEnvVar)
 	}
+	categoriesSet := setFlags["enabled-tools"]
 	if *configPath != "" {
 		cfg, err := loadConfigFile(*configPath)
 		if err != nil {
@@ -1652,7 +1724,9 @@ func main() {
 			os.Exit(2)
 		}
 		dt.applyConfig(cfg.Tools, setFlags)
+		categoriesSet = categoriesSet || cfg.Tools.Categories != nil
 	}
+	dt.keepPrometheusEnforcement(gc.prometheusEnforcedMatchers, categoriesSet)
 
 	if err := gc.applyLokiGuardrailEnv(setFlags); err != nil {
 		fmt.Fprintln(os.Stderr, err)

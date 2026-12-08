@@ -151,7 +151,7 @@ export const getTraceViewerStyles = () => {
       },
       '&[aria-selected="true"]': {
         backgroundColor: colors.interactive.accent,
-        boxShadow: `inset ${borderWidth.thick} 0 ${colors.interactive.primary}`,
+        boxShadow: `inset ${borderWidth.thick} 0 ${colors.status.info}`,
       },
     }),
     spanName: css({
@@ -196,7 +196,7 @@ export const getTraceViewerStyles = () => {
         backgroundColor: colors.status.destructive,
       },
       '[aria-selected="true"] &': {
-        backgroundColor: colors.interactive.primary,
+        backgroundColor: colors.status.info,
       },
     }),
     duration: css({

@@ -62,21 +62,21 @@ jobs:
             echo "dist_tag=latest" >> "$GITHUB_OUTPUT"
           fi
 
-      # Node and npm as pinned in mise.toml and mise.lock. npm trusted publishing needs npm 11.5.1 or later.
+      # Node and pnpm as pinned in mise.toml and mise.lock. pnpm installs and builds. The npm of Node publishes:
+      # npm trusted publishing needs npm 11.5.1 or later.
       - name: Set up mise
         uses: ./.github/actions/setup-mise
         with:
           # Do not use any caches when creating a release.
           cache: false
-          tools: node
+          tools: node pnpm
 
       - name: Install dependencies
-        working-directory: ui/mcp-apps
-        run: npm ci --ignore-scripts --no-audit --no-fund
+        run: pnpm install --frozen-lockfile
 
       - name: Check and build
         working-directory: ui/mcp-apps
-        run: npm run typecheck && npm test && npm run build
+        run: pnpm run typecheck && pnpm test && pnpm run build
 
       - name: Fail if the embedded bundles differ from the build
         run: |

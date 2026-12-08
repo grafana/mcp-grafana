@@ -42,14 +42,14 @@ jobs:
             echo "Release ${GITHUB_REF_NAME}" > /tmp/release-notes.md
           fi
 
-      # Go, goreleaser, cosign, syft and Node, as pinned in mise.toml and
-      # mise.lock. Go stays on 1.26 there until golang/go#81199 is resolved.
+      # Go, goreleaser, cosign, syft, Node and pnpm, as pinned in mise.toml and
+      # mise.lock.
       - name: Set up mise
         uses: ./.github/actions/setup-mise
         with:
           # Do not use any caches when creating a release.
           cache: false
-          tools: go goreleaser cosign syft node
+          tools: go goreleaser cosign syft node pnpm
 
       - name: Run GoReleaser
         run: goreleaser release --clean --release-notes=/tmp/release-notes.md
@@ -58,7 +58,7 @@ jobs:
 
       # The MCP Bundle (.mcpb) Claude Desktop installs. Built after GoReleaser so
       # it can pack the binaries from dist/, including the universal macOS build.
-      # Node comes from mise, set up above without caches.
+      # Node and pnpm come from mise, set up above without caches.
       - name: Build MCP Bundle
         run: node scripts/build-mcpb.mjs
 

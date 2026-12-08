@@ -103,13 +103,15 @@ func TestValidateUserMode_IdentityHeaderMustBeForwarded(t *testing.T) {
 }
 
 func TestCallerAuthConfigApplyEnv(t *testing.T) {
-	t.Run("env enables both", func(t *testing.T) {
+	t.Run("env enables each", func(t *testing.T) {
 		t.Setenv(requireUserCredentialsEnvVar, "true")
 		t.Setenv(logToolCallsEnvVar, "1")
+		t.Setenv(filterToolsEnvVar, "true")
 		var ca callerAuthConfig
 		require.NoError(t, ca.applyEnv(map[string]bool{}))
 		assert.True(t, ca.requireUserCredentials)
 		assert.True(t, ca.logToolCalls)
+		assert.True(t, ca.filterToolsByPermissions)
 	})
 	t.Run("identity headers from env", func(t *testing.T) {
 		t.Setenv(userIdentityHeadersEnvVar, "X-Webauth-User")

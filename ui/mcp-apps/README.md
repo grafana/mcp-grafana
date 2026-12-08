@@ -7,23 +7,23 @@ The shell and the visualization library are on npm as `@grafana/mcp-shell`. The 
 ## Build and check
 
 ```sh
-npm ci --ignore-scripts
-npm run typecheck
-npm test
-npm run build
+pnpm install --frozen-lockfile
+pnpm run typecheck
+pnpm test
+pnpm run build
 ```
 
-`npm run build` creates the reusable library (`dist/index.js` and declarations) and the two resources embedded by Go: the shared `dist/app.html` and the viz Renderer script `dist/viz-renderer.js`, with `dist/viz-renderer.hash` for its URI. The App build reads the hash, so `build:apps` builds the Renderer first. Regenerate and commit all three after app source changes. `npm run build:apps` builds only the resources; `mise run build-ui` builds all UI packages.
+`pnpm run build` creates the reusable library (`dist/index.js` and declarations) and the two resources embedded by Go: the shared `dist/app.html` and the viz Renderer script `dist/viz-renderer.js`, with `dist/viz-renderer.hash` for its URI. The App build reads the hash, so `build:apps` builds the Renderer first. Regenerate and commit all three after app source changes. `pnpm run build:apps` builds only the resources; `mise run build-ui` builds all UI packages.
 
-Run `npm run dev` for the shared sandboxed host at http://127.0.0.1:5194.
+Run `pnpm run dev` for the shared sandboxed host at http://127.0.0.1:5194.
 The host builds the Go server automatically, embedding the current UI bundles.
-After UI source edits, run `npm run build:apps` and restart the host. The host offers chart, trace, panel, and error scenarios,
+After UI source edits, run `pnpm run build:apps` and restart the host. The host offers chart, trace, panel, and error scenarios,
 plus every visualization smoke fixture. Its fixtures do not query Grafana.
 
 Preview and Playwright use the same `harness/` entry, bridge handlers, fixtures,
-and pinned upstream basic-host sandbox/CSP server. `npm run dev:components`
+and pinned upstream basic-host sandbox/CSP server. `pnpm run dev:components`
 retains the standalone React component gallery on port 5186. Legacy `host.html`
-and `localhost.html` links redirect to the shared host (start `npm run dev` first).
+and `localhost.html` links redirect to the shared host (start `pnpm run dev` first).
 The old localhost preview's automatic `drive` actions are replaced by Playwright
 journeys; Prometheus fixture selection remains available through `?scenario=metrics&fixture=...`.
 
@@ -103,7 +103,7 @@ The `Publish MCP shell` workflow publishes `@grafana/mcp-shell` to npm with prov
 workflow that built the package). It runs for a tag `mcp-shell/v<version>`. The version of the package is not the
 version of the server, and a server release does not publish the package.
 
-1. Change `version` in `package.json`, run `npm install --package-lock-only --ignore-scripts`, and merge the change
+1. Change `version` in `package.json`, run `pnpm install --lockfile-only` in the repository root, and merge the change
    to `main`. A change that breaks an export of the package root needs a new major version, or a new minor version
    before `1.0.0`.
 2. Create the tag `mcp-shell/v<version>` on the merge commit and push the tag to `origin`.

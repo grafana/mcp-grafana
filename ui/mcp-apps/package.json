@@ -26,16 +26,17 @@
   },
   "scripts": {
     "renderer": "node scripts/renderer.mjs",
-    "build": "npm run renderer && npm run build:lib && npm run build:apps",
+    "theme": "node scripts/theme.mjs",
+    "build": "pnpm run renderer && pnpm run theme --check && pnpm run build:lib && pnpm run build:apps",
     "build:lib": "vite build && tsc -p tsconfig.build.json",
-    "build:apps": "npm run renderer && vite build --config viz-renderer.vite.config.ts && vite build --config grafana.vite.config.ts",
-    "build:preview": "npm run renderer && vite build --config preview/vite.config.ts",
+    "build:apps": "pnpm run renderer && vite build --config viz-renderer.vite.config.ts && vite build --config grafana.vite.config.ts",
+    "build:preview": "pnpm run renderer && vite build --config preview/vite.config.ts",
     "dev": "node harness/dev.mjs",
-    "typecheck": "npm run renderer && tsc --noEmit",
+    "typecheck": "pnpm run renderer && tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "tsc --noEmit -p e2e/tsconfig.json && playwright test",
-    "test:e2e:visual": "npm run test:e2e -- --grep \"visual smoke\"",
-    "dev:components": "npm run renderer && vite --config preview/vite.config.ts"
+    "test:e2e:visual": "pnpm run test:e2e --grep \"visual smoke\"",
+    "dev:components": "pnpm run renderer && vite --config preview/vite.config.ts"
   },
   "dependencies": {
     "@emotion/css": "11.13.5",
@@ -53,22 +54,24 @@
     }
   },
   "devDependencies": {
-    "@grafana/data": "13.3.1",
-    "@grafana/ui": "13.3.1",
-    "@grafana/viz-contract": "1.11.0",
+    "@emotion/react": "11.14.0",
+    "@grafana/data": "13.3.2",
+    "@grafana/ui": "13.3.2",
+    "@grafana/viz-contract": "1.25.0",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/core": "2.4.0",
     "@modelcontextprotocol/ext-apps": "2.0.4",
-    "@playwright/test": "1.65.1",
+    "@playwright/test": "1.65.2",
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "^14.6.1",
     "@types/node": "^26.0.0",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@types/semver": "7.8.0",
-    "cors": "2.8.5",
+    "@vitest/coverage-v8": "5.1.2",
+    "cors": "2.8.6",
     "echarts": "^6.1.0",
-    "express": "5.1.0",
+    "express": "5.3.0",
     "jsdom": "^31.0.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
@@ -78,7 +81,7 @@
     "typescript": "~7.0.0",
     "vite": "^8.3.4",
     "vite-plugin-singlefile": "^2.3.0",
-    "vitest": "^5.0.0",
+    "vitest": "5.1.2",
     "zod": "^4.2.0"
   },
   "files": [
@@ -87,6 +90,7 @@
     "!dist/viz-renderer.js",
     "!dist/viz-renderer.hash",
     "styles.css",
+    "theme.generated.css",
     "README.md"
   ]
 }

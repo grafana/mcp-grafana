@@ -50,13 +50,14 @@ const (
 )
 
 const (
-	skipNoSQL          = "mcptests has no SQL datasource"
-	skipNoCloudWatch   = "mcptests has no CloudWatch datasource"
-	skipNoCloudLogging = "mcptests has no Google Cloud Logging datasource"
-	skipNoAzureMonitor = "mcptests has no Azure Monitor datasource"
-	skipNoXRay         = "mcptests has no X-Ray datasource"
-	skipIncident       = "needs a live incident; list_incidents covers the same declared permissions"
-	skipNotebooks      = "notebooks are behind the dashboard.notebooks toggle, which mcptests does not have on"
+	skipNoSQL           = "mcptests has no SQL datasource"
+	skipNoCloudWatch    = "mcptests has no CloudWatch datasource"
+	skipNoCloudLogging  = "mcptests has no Google Cloud Logging datasource"
+	skipNoAzureMonitor  = "mcptests has no Azure Monitor datasource"
+	skipNoXRay          = "mcptests has no X-Ray datasource"
+	skipNoErrorTracking = "mcptests has no Error Tracking project"
+	skipIncident        = "needs a live incident; list_incidents covers the same declared permissions"
+	skipNotebooks       = "notebooks are behind the dashboard.notebooks toggle, which mcptests does not have on"
 )
 
 var rbacSeq atomic.Int64
@@ -150,6 +151,62 @@ func rbacFirstRoleUID(t *testing.T, api rbacAPI) map[string]any {
 		t.Skip("mcptests has no roles")
 	}
 	return map[string]any{"roleUID": roles[0].UID}
+}
+
+// rbacDbo11yPath is the Database Observability API as Grafana serves it.
+const rbacDbo11yPath = "/api/plugins/grafana-dbo11y-app/resources/api/v1"
+
+// rbacDbo11yInstance returns the server_id of an instance Database
+// Observability monitors on the stack, skipping the test when there is none:
+// the instance tools need one to read.
+func rbacDbo11yInstance(t *testing.T, api rbacAPI) string {
+	var listed struct {
+		Data []struct {
+			ServerID string `json:"server_id"`
+		} `json:"data"`
+	}
+	if err := api("GET", rbacDbo11yPath+"/instances", nil, &listed); err != nil {
+		t.Skipf("can't list Database Observability instances: %v", err)
+	}
+	if len(listed.Data) == 0 {
+		t.Skip("mcptests has no monitored Database Observability instance")
+	}
+	return listed.Data[0].ServerID
+}
+
+// rbacDbo11yInstanceArgs points an instance tool at a monitored instance.
+func rbacDbo11yInstanceArgs(t *testing.T, api rbacAPI) map[string]any {
+	return map[string]any{"server_id": rbacDbo11yInstance(t, api)}
+}
+
+// rbacDbo11yQueryArgs points the query tool at a statement that ran on a
+// monitored instance in the last five minutes, skipping the test when none did.
+func rbacDbo11yQueryArgs(t *testing.T, api rbacAPI) map[string]any {
+	serverID := rbacDbo11yInstance(t, api)
+	var listed struct {
+		Data struct {
+			Queries []struct {
+				Digest   string `json:"digest"`
+				QueryID  string `json:"query_id"`
+				Database string `json:"database"`
+			} `json:"queries"`
+		} `json:"data"`
+	}
+	if err := api("GET", rbacDbo11yPath+"/instances/"+url.PathEscape(serverID)+"/queries?limit=1", nil, &listed); err != nil {
+		t.Skipf("can't list the queries of %s: %v", serverID, err)
+	}
+	if len(listed.Data.Queries) == 0 {
+		t.Skipf("%s ran no query in the last five minutes", serverID)
+	}
+	q := listed.Data.Queries[0]
+	args := map[string]any{"server_id": serverID, "query_id": q.Digest}
+	if q.QueryID != "" {
+		args["query_id"] = q.QueryID
+	}
+	if q.Database != "" {
+		args["database"] = q.Database
+	}
+	return args
 }
 
 var rbacFixtures = map[string]rbacFixture{
@@ -265,6 +322,17 @@ var rbacFixtures = map[string]rbacFixture{
 			return map[string]any{"dashboard": map[string]any{"uid": uid, "title": uid, "panels": []any{}}, "message": "mcp rbac test"}
 		},
 	},
+	"save_chart": {
+		setup: func(t *testing.T, api rbacAPI) map[string]any {
+			uid := rbacUnique("mcp-rbac")
+			require.NoError(t, api("POST", "/api/dashboards/db", map[string]any{"dashboard": map[string]any{"uid": uid, "title": uid, "panels": []any{}}}, nil))
+			t.Cleanup(func() { rbacDeleteQuietly(t, api, "/api/dashboards/uid/"+uid) })
+			return map[string]any{"dashboardUid": uid, "chart": map[string]any{
+				"datasourceUid": rbacPrometheusUID, "type": "timeseries",
+				"queries": []any{map[string]any{"refId": "A", "expr": "vector(1)"}},
+			}}
+		},
+	},
 	"generate_deeplink": {args: map[string]any{"resourceType": "dashboard", "dashboardUid": rbacDashboardUID}},
 
 	"search_folders": {args: map[string]any{}, filtered: true},
@@ -349,6 +417,7 @@ var rbacFixtures = map[string]rbacFixture{
 	"query_tempo_metrics":         {args: map[string]any{"datasourceUid": rbacTempoUID, "query": "{} | rate()"}},
 	"get_tempo_trace":             {args: map[string]any{"datasourceUid": rbacTempoUID, "trace_id": rbacFakeTraceID}},
 	"diff_tempo_traces":           {args: map[string]any{"datasourceUid": rbacTempoUID, "base_trace_id": rbacFakeTraceID, "compare_trace_id": rbacFakeTraceID}},
+	"query_tempo_exceptions":      {args: map[string]any{"datasourceUid": rbacTempoUID}},
 	"list_tempo_attribute_names":  {args: map[string]any{"datasourceUid": rbacTempoUID}},
 	"list_tempo_attribute_values": {args: map[string]any{"datasourceUid": rbacTempoUID, "name": "resource.service.name"}},
 	"get_tempo_traceql_docs":      {args: map[string]any{"topic": "basic"}},
@@ -385,8 +454,18 @@ var rbacFixtures = map[string]rbacFixture{
 	"list_cloud_logging_buckets":  {skip: skipNoCloudLogging},
 	"list_cloud_logging_views":    {skip: skipNoCloudLogging},
 
-	"query_azure_log_analytics":  {skip: skipNoAzureMonitor},
-	"query_azure_resource_graph": {skip: skipNoAzureMonitor},
+	"query_azure_log_analytics":   {skip: skipNoAzureMonitor},
+	"query_azure_resource_graph":  {skip: skipNoAzureMonitor},
+	"query_azure_monitor_metrics": {skip: skipNoAzureMonitor},
+
+	"error_tracking_projects_read":    {skip: skipNoErrorTracking},
+	"error_tracking_projects_write":   {skip: skipNoErrorTracking},
+	"error_tracking_errors_read":      {skip: skipNoErrorTracking},
+	"error_tracking_errors_write":     {skip: skipNoErrorTracking},
+	"error_tracking_sourcemaps_read":  {skip: skipNoErrorTracking},
+	"error_tracking_sourcemaps_write": {skip: skipNoErrorTracking},
+	"error_tracking_heatmaps_read":    {skip: skipNoErrorTracking},
+	"error_tracking_heatmaps_write":   {skip: skipNoErrorTracking},
 
 	"query_elasticsearch": {skip: "mcptests has no Elasticsearch datasource"},
 	"query_quickwit":      {skip: "mcptests has no Quickwit datasource"},
@@ -401,7 +480,18 @@ var rbacFixtures = map[string]rbacFixture{
 
 	"grafana_api_request": {args: map[string]any{"endpoint": "/api/health"}},
 	"ask_assistant":       {args: map[string]any{"prompt": "Reply with the single word OK."}},
-	"search_docs":         {args: map[string]any{"query": "dashboards", "limit": 1}},
-	"get_doc":             {args: map[string]any{"url": "https://grafana.com/docs/grafana/latest/dashboards/", "outline_only": true}},
-	"user_info":           {args: map[string]any{}},
+
+	// The Database Observability tools read through Grafana, so a stack that
+	// can't serve them fails the admin baseline and is skipped, like
+	// ask_assistant. The instance and query tools also need one to read.
+	"list_dbo11y_instances":       {args: map[string]any{"limit": 1}},
+	"list_dbo11y_recommendations": {args: map[string]any{"limit": 1}},
+	"get_dbo11y_instance":         {setup: rbacDbo11yInstanceArgs},
+	"get_dbo11y_instance_detail":  {args: map[string]any{"operation": "sessions"}, setup: rbacDbo11yInstanceArgs},
+	"list_dbo11y_top_queries":     {args: map[string]any{"limit": 1}, setup: rbacDbo11yInstanceArgs},
+	"get_dbo11y_query_detail":     {args: map[string]any{"operation": "timeline"}, setup: rbacDbo11yQueryArgs},
+
+	"search_docs": {args: map[string]any{"query": "dashboards", "limit": 1}},
+	"get_doc":     {args: map[string]any{"url": "https://grafana.com/docs/grafana/latest/dashboards/", "outline_only": true}},
+	"user_info":   {args: map[string]any{}},
 }

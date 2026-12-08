@@ -10,9 +10,18 @@ import { applyHostContext } from './hostContext';
 import { loadRenderer, type Renderer } from './loadRenderer';
 import { extractToolPayload, parsePrometheusResult } from './parsePrometheusResult';
 import { parseTraceResult } from './parseTraceResult';
-import { vizMessageText } from './vizMessage';
+import { vizMessageText, vizQueryMessageText } from './vizMessage';
 import { vizFailureContext, vizModelContext } from './vizModelContext';
-import { runVizRefresh, withType } from './vizRefresh';
+import { runVizRefresh, toolError, withType } from './vizRefresh';
+import {
+  parseSearchHits,
+  runVizSave,
+  saveChartArgs,
+  type SaveSearchHit,
+  type SaveSearchKind,
+  type SaveState,
+  type SaveTarget,
+} from './vizSave';
 import {
   parseVizArgs,
   parseVizResult,
@@ -63,6 +72,8 @@ export type AppHostSnapshot = {
   messages: boolean;
   /** The last Ask in chat: not answered yet, or failed, with the text to copy if any (state.25 to state.27). */
   vizMessage?: { sending: true } | { error: string; text?: string };
+  /** The saves of the chart on screen (save.49 to save.56). */
+  vizSave?: SaveState;
   /**
    * Bumped on each tool input, result and cancellation from the host, never on
    * refresh. Keys the view, so state the user set up for one response does not
@@ -90,8 +101,25 @@ export type AppHostState = {
   reportVizFailure: (message: string, generation: number) => void;
   /** Sends a point of the chart to the conversation (state.21 to state.27). */
   askVizPoint: (spec: VizSpec, request: MessageRequest) => void;
+  /** Sends the queries of the chart to the chat with Ask in chat (state.39). */
+  askVizQuery: (spec: VizSpec) => void;
   /** Closes the error and the text box of a failed Ask in chat (state.27). */
   closeVizMessage: () => void;
+  /**
+   * Saves the chart on screen to a dashboard with save_chart (save.48), and once more with no options after
+   * invalid-options (save.51). The outcome goes to vizSave. Gives true when the chart is saved. A save while one waits
+   * for the Host, a wait that ends with no answer, or a save after a new tool call gives false.
+   */
+  saveViz: (target: SaveTarget) => Promise<boolean>;
+  /** Searches the dashboards or the folders for the form of a save (save.47). Rejects with the text to show. */
+  searchVizSave: (kind: SaveSearchKind, query: string) => Promise<SaveSearchHit[]>;
+  /** Closes the outcome of the last save, unless it still waits for the Host. */
+  closeVizSave: () => void;
+  /**
+   * Sends a save that the Host refused to the chat, for the model to save (save.53, save.54). It closes the outcome of
+   * the save; the message then shows as Ask in chat does (state.26, state.27).
+   */
+  sendVizSave: () => void;
   /** Shows another chart of the result and tells the model (state.14). */
   pickVizChart: (chart: string) => void;
   /** Hand a brushed window back to the agent as a question. */
@@ -104,9 +132,15 @@ export type AppHostState = {
 };
 
 const WAITING = 'Waiting for query results…';
+/** A part of the text of the schema answer of render_grafana_app (schemaAnswerMarker in tools/app.go). */
+const SCHEMA_ANSWER = 'Schema of arguments:';
+const PREPARING ='Preparing the data source query. The chart draws after the next call.';
 const MESSAGE_FAILED = 'The chat did not take the message. Copy the text into the chat.';
 const MESSAGE_TOO_LONG = 'This point has too much text to send to the chat.';
 const UNAVAILABLE = 'Interactive view unavailable; data remains available in the tool output.';
+/** The most dashboards that a search of the form gives. */
+const SEARCH_LIMIT = 20;
+const SEARCH_UNAVAILABLE = 'Search is not available on this server.';
 
 /** The fields that hold a view. A new call or a failure clears all of them, so no old view stays under the new one. */
 const NO_VIEW = {
@@ -116,6 +150,7 @@ const NO_VIEW = {
   vizNotices: undefined,
   vizChart: undefined,
   vizMessage: undefined,
+  vizSave: undefined,
 } as const;
 
 const error = (message: string): McpAppFeedback => ({ tone: 'error', message });
@@ -199,6 +234,9 @@ export function createAppHostState(app: App): AppHostState {
   let contextSent = false;
   // The id of the last message to the chat. Only its answer counts (state.26, state.27).
   let lastMessage = 0;
+  // The newest save started, and the save whose panel vizSave shows.
+  let lastSave = 0;
+  let shownSave = 0;
 
   const sendModelContext = (build: () => string) => {
     if (!app.getHostCapabilities()?.updateModelContext) return;
@@ -278,6 +316,15 @@ export function createAppHostState(app: App): AppHostState {
   };
 
   app.ontoolresult = (response) => {
+    // A query_datasource call with no arguments asks the server for the schema of the tool. The answer is a tool
+    // error for the model, and no query ran, so the view does not say that a query failed (#1826). The text of the
+    // answer tells it from other errors of such a call: the App does not get the arguments when the model leaves
+    // them out, and a call with no arguments can fail in other ways.
+    const schemaAnswer = response.content?.some((item) => item.type === 'text' && item.text.includes(SCHEMA_ANSWER));
+    if (response.isError && schemaAnswer) {
+      set({ ...nextCall(), ...NO_VIEW, isError: false, status: PREPARING });
+      return;
+    }
     if (response.isError) {
       set({
         ...nextCall(),
@@ -350,6 +397,12 @@ export function createAppHostState(app: App): AppHostState {
     }
   };
 
+  // The org of the chart, for each call that the App makes (orgId of render_grafana_app).
+  const withOrg = <T extends Record<string, unknown>>(args: T) => {
+    const orgId = snapshot.args?.orgId;
+    return orgId === undefined ? args : { ...args, orgId };
+  };
+
   // The id of the last RefreshRequest. Only its result is drawn (refresh.14).
   let lastRefresh: string | undefined;
 
@@ -360,11 +413,10 @@ export function createAppHostState(app: App): AppHostState {
     const asked = vizChart ? withType(vizArgs, vizChart) : vizArgs;
     lastRefresh = request.id;
     const stale = () => lastRefresh !== request.id || snapshot.generation !== generation;
-    const orgId = snapshot.args?.orgId;
     const call = (args: VizArgs) =>
       app.callServerTool({
         name: 'render_grafana_app',
-        arguments: { toolName: 'query_datasource', arguments: args, ...(orgId === undefined ? {} : { orgId }) },
+        arguments: withOrg({ toolName: 'query_datasource', arguments: args }),
       });
     try {
       const outcome = await runVizRefresh(call, asked, shownChart(viz, vizChart), request, stale);
@@ -392,13 +444,10 @@ export function createAppHostState(app: App): AppHostState {
     }
   };
 
-  const askVizPoint = (spec: VizSpec, request: MessageRequest) => {
-    if (snapshot.vizMessage && 'sending' in snapshot.vizMessage) return;
-    const text = vizMessageText(spec, request);
-    if (text === undefined) {
-      set({ vizMessage: { error: MESSAGE_TOO_LONG } });
-      return;
-    }
+  const messageSending = () => !!snapshot.vizMessage && 'sending' in snapshot.vizMessage;
+
+  /** Sends a text to the conversation, one at a time, and shows its answer (state.26, state.27). */
+  const sendVizMessage = (text: string) => {
     const id = ++lastMessage;
     const answer = (failed: boolean) => {
       clearTimeout(timeout);
@@ -416,8 +465,89 @@ export function createAppHostState(app: App): AppHostState {
     );
   };
 
+  const askVizPoint = (spec: VizSpec, request: MessageRequest) => {
+    if (messageSending()) return;
+    const text = vizMessageText(spec, request);
+    if (text === undefined) set({ vizMessage: { error: MESSAGE_TOO_LONG } });
+    else sendVizMessage(text);
+  };
+
+  // state.39 to state.41: the App shows the control only when the text fits (state.40).
+  const askVizQuery = (spec: VizSpec) => {
+    if (messageSending()) return;
+    const text = vizQueryMessageText(spec);
+    if (text !== undefined) sendVizMessage(text);
+  };
+
+  const sendVizSave = () => {
+    const text = snapshot.vizSave?.chat;
+    if (!text || snapshot.vizSave?.saving || messageSending()) return;
+    set({ vizSave: undefined });
+    sendVizMessage(text);
+  };
+
   const closeVizMessage = () => {
     if (snapshot.vizMessage && 'error' in snapshot.vizMessage) set({ vizMessage: undefined });
+  };
+
+  const saveViz = async (target: SaveTarget) => {
+    const { vizArgs, viz, vizChart, vizSave, generation } = snapshot;
+    if (!vizArgs || !viz || vizSave?.saving) return false;
+    // An answer after a new tool call is about a chart that is gone.
+    const stale = () => snapshot.generation !== generation;
+    const id = ++lastSave;
+    // A new save keeps the saved panel on screen until it has one of its own.
+    set({ vizSave: { saving: true, saved: vizSave?.saved, defaults: vizSave?.defaults } });
+    const outcome = await runVizSave(
+      (args) => app.callServerTool({ name: 'save_chart', arguments: withOrg(args) }),
+      saveChartArgs(vizArgs, shownChart(viz, vizChart), target),
+      {
+        timeoutMs: constants.saveTimeoutMs.value,
+        stale,
+        // save.56: a late result is a saved panel, also while a newer save waits.
+        // A late panel does not replace the panel of a newer save.
+        late: (saved, defaults) => {
+          if (stale() || id < shownSave) return;
+          shownSave = id;
+          set({ vizSave: { saving: !!snapshot.vizSave?.saving, saved, defaults } });
+          closeVizMessage();
+        },
+      },
+    );
+    if (stale()) return false;
+    // A failed save keeps the saved panel on screen.
+    if (outcome.saved) shownSave = id;
+    const { saved, defaults } = outcome.saved ? outcome : (snapshot.vizSave ?? {});
+    set({ vizSave: { saving: false, ...outcome, saved, defaults } });
+    // An older Ask in chat error would hide the saved panel.
+    if (outcome.saved) closeVizMessage();
+    return !!outcome.saved;
+  };
+
+  const searchVizSave = async (kind: SaveSearchKind, query: string) => {
+    const result = await app
+      .callServerTool(
+        kind === 'dashboard'
+          ? { name: 'search_dashboards', arguments: withOrg({ ...(query ? { query } : {}), limit: SEARCH_LIMIT }) }
+          : kind === 'folder'
+            ? { name: 'search_folders', arguments: withOrg({ query }) }
+            : // search_notebooks needs a query; with none, the newest notebooks.
+              query
+              ? { name: 'search_notebooks', arguments: withOrg({ query, limit: SEARCH_LIMIT }) }
+              : { name: 'list_notebooks', arguments: withOrg({ limit: SEARCH_LIMIT }) },
+      )
+      .catch(() => {
+        // A JSON-RPC error: the server has no search tools, or the Host refused the call.
+        throw new Error(SEARCH_UNAVAILABLE);
+      });
+    if (result.isError) throw new Error(toolError(result).message || 'The search failed.');
+    const hits = parseSearchHits(extractToolPayload(result).payload, kind);
+    if (!hits) throw new Error('The App cannot read the search result.');
+    return hits;
+  };
+
+  const closeVizSave = () => {
+    if (snapshot.vizSave && !snapshot.vizSave.saving) set({ vizSave: undefined });
   };
 
   const askAboutRange = (fromMs: number, toMs: number) => {
@@ -460,7 +590,12 @@ export function createAppHostState(app: App): AppHostState {
     reportVizState,
     reportVizFailure,
     askVizPoint,
+    askVizQuery,
     closeVizMessage,
+    saveViz,
+    searchVizSave,
+    closeVizSave,
+    sendVizSave,
     pickVizChart,
     askAboutRange,
     openInGrafana,

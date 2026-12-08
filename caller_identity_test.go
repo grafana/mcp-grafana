@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -179,10 +180,28 @@ func (f *fakeGrafana) hitsFor(login string) int {
 	return f.hits[login]
 }
 
+// logBuffer is safe to read while the call log goroutine writes to it.
+type logBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *logBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 type callLogHarness struct {
 	grafana *fakeGrafana
 	url     string
-	logs    *bytes.Buffer
+	logs    *logBuffer
 	handler mcp.MethodHandler
 }
 
@@ -197,7 +216,7 @@ func newCallLogHarness(t *testing.T, toolResult *mcp.CallToolResult) *callLogHar
 
 	cache := NewClientCache(nil)
 	t.Cleanup(cache.Close)
-	logs := &bytes.Buffer{}
+	logs := &logBuffer{}
 	tool := func(context.Context, string, mcp.Request) (mcp.Result, error) { return toolResult, nil }
 	h := ToolCallLogMiddleware(slog.New(slog.NewJSONHandler(logs, nil)))(tool)
 	h = GrafanaContextMiddleware(ComposedHTTPContextFunc(GrafanaConfig{}, cache))(h)
@@ -215,8 +234,13 @@ func (h *callLogHarness) callCtx(t *testing.T, ctx context.Context, header http.
 		Params: &mcp.CallToolParamsRaw{Name: "query_prometheus", Arguments: json.RawMessage(args)},
 		Extra:  &mcp.RequestExtra{Header: header},
 	}
+	before := strings.Count(h.logs.String(), "\n")
 	_, err := h.handler(ctx, "tools/call", req)
 	assert.NoError(t, err) // assert, not require: also called from goroutines
+	// The line is written after the call returns, once the lookup finishes.
+	assert.Eventually(t, func() bool {
+		return strings.Count(h.logs.String(), "\n") > before
+	}, 5*time.Second, 10*time.Millisecond)
 }
 
 func (h *callLogHarness) lines(t *testing.T) []map[string]any {
@@ -242,13 +266,15 @@ func TestToolCallLog_KeyedPerForwardedIdentity(t *testing.T) {
 	lines := h.lines(t)
 	require.Len(t, lines, 3)
 	for i, want := range []struct {
-		user string
-		id   float64
-	}{{"alice", 1}, {"bob", 2}, {"alice", 1}} {
+		user   string
+		id     float64
+		cached bool
+	}{{"alice", 1, false}, {"bob", 2, false}, {"alice", 1, true}} {
 		assert.Equal(t, want.user, lines[i]["grafana_user"])
 		assert.Equal(t, want.id, lines[i]["user_id"])
 		assert.Equal(t, float64(3), lines[i]["org_id"])
 		assert.Equal(t, float64(http.StatusOK), lines[i]["identity_status"])
+		assert.Equal(t, want.cached, lines[i]["identity_cached"])
 		assert.Equal(t, "ok", lines[i]["result"])
 		assert.Equal(t, "query_prometheus", lines[i]["tool"])
 	}
@@ -280,8 +306,129 @@ func TestToolCallLog_UnauthorizedCallIsLogged(t *testing.T) {
 	assert.Equal(t, "", lines[0]["grafana_user"])
 	assert.Equal(t, float64(0), lines[0]["user_id"])
 	assert.Equal(t, float64(http.StatusUnauthorized), lines[0]["identity_status"])
+	assert.Equal(t, false, lines[0]["identity_cached"])
 	assert.Equal(t, "error", lines[0]["result"])
 	assert.NotContains(t, h.logs.String(), "bad", "credential must not be logged")
+}
+
+func TestToolCallLog_SharedFreshIdentityIsNotCached(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cache := &identityCache{}
+		release := make(chan struct{})
+		// Hold a fresh lookup open until the middleware has joined it.
+		flight := cache.flight.DoChan("", func() (any, error) {
+			<-release
+			return identityResult{identity: callerIdentity{Login: "alice"}, status: http.StatusOK}, nil
+		})
+		ctx := WithGrafanaClient(context.Background(), &GrafanaClient{identity: cache})
+		logs := &logBuffer{}
+		next := func(context.Context, string, mcp.Request) (mcp.Result, error) {
+			return &mcp.CallToolResult{}, nil
+		}
+		h := ToolCallLogMiddleware(slog.New(slog.NewJSONHandler(logs, nil)))(next)
+		req := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: "query_prometheus"}}
+		_, err := h(ctx, "tools/call", req)
+		require.NoError(t, err)
+		synctest.Wait()
+		close(release)
+		assert.True(t, (<-flight).Shared)
+		synctest.Wait()
+
+		var record map[string]any
+		require.NoError(t, json.Unmarshal([]byte(logs.String()), &record))
+		assert.Equal(t, "alice", record["grafana_user"])
+		assert.Equal(t, false, record["identity_cached"])
+	})
+}
+
+func TestToolCallLog_WithoutIdentityCache(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		body   string
+		login  string
+		status int
+	}{
+		{"fresh", `{"login":"alice","id":1,"orgId":1}`, "alice", http.StatusOK},
+		{"failed lookup", "invalid JSON", "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			t.Cleanup(ts.Close)
+			logs := &logBuffer{}
+			next := func(context.Context, string, mcp.Request) (mcp.Result, error) {
+				return &mcp.CallToolResult{}, nil
+			}
+			h := &callLogHarness{logs: logs, handler: ToolCallLogMiddleware(slog.New(slog.NewJSONHandler(logs, nil)))(next)}
+			ctx := WithGrafanaConfig(context.Background(), GrafanaConfig{URL: ts.URL})
+			h.callCtx(t, ctx, nil, `{}`)
+			lines := h.lines(t)
+			require.Len(t, lines, 1)
+			assert.Equal(t, tc.login, lines[0]["grafana_user"])
+			assert.Equal(t, float64(tc.status), lines[0]["identity_status"])
+			assert.Equal(t, false, lines[0]["identity_cached"])
+		})
+	}
+}
+
+func TestToolCallLog_GrafanaUID(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		profile string
+		uid     string
+		login   string
+		id      float64
+	}{
+		{
+			name:    "service account",
+			profile: `{"id":0,"uid":"service-account:2","login":"sa-alpha","orgId":1}`,
+			uid:     "service-account:2",
+			login:   "sa-alpha",
+		},
+		{
+			name:    "human user",
+			profile: `{"id":1,"uid":"user-uid","login":"alice","orgId":1}`,
+			uid:     "user-uid",
+			login:   "alice",
+			id:      1,
+		},
+		{
+			name:    "profile without uid",
+			profile: `{"id":7,"login":"legacy","orgId":1}`,
+			login:   "legacy",
+			id:      7,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, http.MethodGet, r.Method)
+				assert.Equal(t, "/api/user", r.URL.Path)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(tc.profile))
+			}))
+			defer ts.Close()
+
+			ctx := context.Background()
+			identity, status := fetchCallerIdentity(ctx, &GrafanaConfig{URL: ts.URL})
+			require.Equal(t, http.StatusOK, status)
+			var buf bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&buf, nil))
+			call := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: "query_prometheus"}}
+			logToolCall(ctx, logger, call, &mcp.CallToolResult{}, nil, 0, identityResult{identity: identity, status: status})
+
+			var record map[string]any
+			require.NoError(t, json.Unmarshal(buf.Bytes(), &record))
+			assert.Equal(t, tc.login, record["grafana_user"])
+			assert.Equal(t, tc.id, record["user_id"])
+			assert.Equal(t, float64(1), record["org_id"])
+			if tc.uid == "" {
+				assert.NotContains(t, record, "grafana_uid")
+			} else {
+				assert.Equal(t, tc.uid, record["grafana_uid"])
+			}
+		})
+	}
 }
 
 func TestToolCallLog_DatasourceUIDWithoutArguments(t *testing.T) {
@@ -340,7 +487,7 @@ func TestToolCallLog_LookupStartsBeforeTool(t *testing.T) {
 		}
 		return &mcp.CallToolResult{}, nil
 	}
-	logs := &bytes.Buffer{}
+	logs := &logBuffer{}
 	h := ToolCallLogMiddleware(slog.New(slog.NewJSONHandler(logs, nil)))(tool)
 	h = GrafanaContextMiddleware(ComposedHTTPContextFunc(GrafanaConfig{}, cache))(h)
 	req := &mcp.CallToolRequest{
@@ -350,7 +497,41 @@ func TestToolCallLog_LookupStartsBeforeTool(t *testing.T) {
 	_, err := h(context.Background(), "tools/call", req)
 	require.NoError(t, err)
 	assert.True(t, toolSawLookup)
-	assert.Contains(t, logs.String(), `"grafana_user":"alice"`)
+	assert.Eventually(t, func() bool {
+		return strings.Contains(logs.String(), `"grafana_user":"alice"`)
+	}, 5*time.Second, 10*time.Millisecond)
+}
+
+func TestToolCallLog_SlowLookupDoesNotDelayResult(t *testing.T) {
+	release := make(chan struct{})
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		<-release
+		_, _ = w.Write([]byte(`{"login":"alice","id":1,"orgId":1}`))
+	}))
+	t.Cleanup(ts.Close)
+	clearSharedCredentialEnv(t)
+	t.Setenv(grafanaURLEnvVar, ts.URL)
+	cache := NewClientCache(nil)
+	t.Cleanup(cache.Close)
+
+	tool := func(context.Context, string, mcp.Request) (mcp.Result, error) { return &mcp.CallToolResult{}, nil }
+	logs := &logBuffer{}
+	h := ToolCallLogMiddleware(slog.New(slog.NewJSONHandler(logs, nil)))(tool)
+	h = GrafanaContextMiddleware(ComposedHTTPContextFunc(GrafanaConfig{}, cache))(h)
+	req := &mcp.CallToolRequest{
+		Params: &mcp.CallToolParamsRaw{Name: "t", Arguments: json.RawMessage(`{}`)},
+		Extra:  &mcp.RequestExtra{Header: http.Header{}},
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	_, err := h(ctx, "tools/call", req)
+	require.NoError(t, err)
+	cancel() // the SDK cancels the request context once the result is sent
+	assert.Empty(t, logs.String(), "the call is logged once the lookup finishes")
+
+	close(release)
+	assert.Eventually(t, func() bool {
+		return strings.Contains(logs.String(), `"grafana_user":"alice"`)
+	}, 5*time.Second, 10*time.Millisecond)
 }
 
 func TestIdentityLookupWaitRespectsCancellation(t *testing.T) {

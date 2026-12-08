@@ -24,15 +24,34 @@ import (
 // TestDashboardV2DescriptionSkeleton saves it against a real Grafana.
 const dashboardV2Skeleton = `{"title":"T","timeSettings":{"from":"now-6h","to":"now"},"variables":[],"links":[],"elements":{"p1":{"kind":"Panel","spec":{"id":1,"title":"Up","vizConfig":{"kind":"VizConfig","group":"timeseries","spec":{}},"data":{"kind":"QueryGroup","spec":{"queries":[{"kind":"PanelQuery","spec":{"refId":"A","query":{"kind":"DataQuery","group":"prometheus","datasource":{"name":"<ds uid>"},"spec":{"expr":"up"}}}}],"transformations":[]}}}}},"layout":{"kind":"GridLayout","spec":{"items":[{"kind":"GridLayoutItem","spec":{"x":0,"y":0,"width":24,"height":8,"element":{"kind":"ElementReference","name":"p1"}}}]}}}`
 
+// newDashboardV2Version gives the v2 version of the dashboard API that new
+// dashboards must use: the server requires schema v2 for new dashboards
+// (GrafanaConfig.DashboardSchema) and this Grafana serves a v2 version. It
+// gives "" when either is false, and an error when discovery is inconclusive,
+// so callers fail closed.
+func newDashboardV2Version(ctx context.Context) (string, error) {
+	if mcpgrafana.GrafanaConfigFromContext(ctx).DashboardSchema != mcpgrafana.DashboardSchemaV2 {
+		return "", nil
+	}
+	k8s := mcpgrafana.KubernetesClientFromContext(ctx)
+	if k8s == nil {
+		return "", nil // no dashboard API, so no v2 to require
+	}
+	versions, err := k8s.GroupVersions(ctx, dashboardAPIGroup)
+	if err != nil {
+		return "", fmt.Errorf("cannot check whether this Grafana serves dashboard schema v2, which this server requires for new dashboards, so the save was refused: %w", err)
+	}
+	return preferredV2Version(versions), nil
+}
+
 // rejectNewV1Dashboard refuses a classic v1 (panels[]) body that would create a
-// new dashboard when the server requires schema v2 for new dashboards
-// (GrafanaConfig.DashboardSchema) and this Grafana serves a v2 dashboard API.
+// new dashboard when new dashboards must use schema v2 (newDashboardV2Version).
 // A body whose uid names an existing dashboard is an update and passes, as does
 // a body with an id and no uid, and everything when the setting is off or v2 is
 // not served. Like rejectV1BodyOverV2Stored, it fails closed when discovery is
 // inconclusive.
 func rejectNewV1Dashboard(ctx context.Context, dashboard map[string]interface{}) error {
-	if mcpgrafana.GrafanaConfigFromContext(ctx).DashboardSchema != mcpgrafana.DashboardSchemaV2 || isV2DashboardJSON(dashboard) {
+	if isV2DashboardJSON(dashboard) {
 		return nil
 	}
 	uid, _ := dashboard["uid"].(string)
@@ -42,24 +61,16 @@ func rejectNewV1Dashboard(ctx context.Context, dashboard map[string]interface{})
 	if id, _ := dashboard["id"].(float64); id != 0 && uid == "" {
 		return nil
 	}
-	k8s := mcpgrafana.KubernetesClientFromContext(ctx)
-	if k8s == nil {
-		return nil // no dashboard API, so no v2 to require
-	}
-	versions, err := k8s.GroupVersions(ctx, dashboardAPIGroup)
-	if err != nil {
-		return fmt.Errorf("cannot check whether this Grafana serves dashboard schema v2, which this server requires for new dashboards, so the save was refused: %w", err)
-	}
-	version := preferredV2Version(versions)
-	if version == "" {
-		return nil
+	version, err := newDashboardV2Version(ctx)
+	if err != nil || version == "" {
+		return err
 	}
 	if uid != "" {
 		ns, err := mcpgrafana.GrafanaNamespace(ctx)
 		if err != nil {
 			return err
 		}
-		_, err = k8s.Get(ctx, dashboardDescriptor(version), ns, uid)
+		_, err = mcpgrafana.KubernetesClientFromContext(ctx).Get(ctx, dashboardDescriptor(version), ns, uid)
 		if err == nil {
 			return nil
 		}
@@ -216,15 +227,12 @@ func extractPanelQueriesV2(panel map[string]interface{}) []panelQuery {
 			dsInfo.UID = safeString(dsRef, "name")
 		}
 
-		rawQuery := ""
-		if body := safeObject(query, "spec"); body != nil {
-			rawQuery = extractQueryExpression(body)
-		}
-
+		body := safeObject(query, "spec")
+		rawQuery := extractQueryExpression(body)
 		result := panelQuery{
 			Title:      title,
 			Query:      rawQuery,
-			rawTarget:  queryTargetFields(safeObject(query, "spec")),
+			rawTarget:  queryTargetFields(body),
 			Datasource: dsInfo,
 			RefID:      safeString(pqSpec, "refId"),
 			interval:   panelIntervalOptionsV2(panel),
@@ -233,11 +241,12 @@ func extractPanelQueriesV2(panel map[string]interface{}) []panelQuery {
 		// As in v1, a target built in a visual editor has no string expression;
 		// hand back the query body rather than dropping the panel.
 		if rawQuery == "" {
-			body := safeObject(query, "spec")
 			if body == nil || !targetDescribesQuery(body) {
 				continue
 			}
 			result.Target = queryTargetFields(body)
+		} else {
+			result.LegendFormat = safeString(body, "legendFormat")
 		}
 
 		queries = append(queries, result)

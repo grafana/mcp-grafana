@@ -22,7 +22,7 @@ file. It also shows the trusted repository and signer workflow, but `scripts/ren
 `RENDERER`. They are constants in the script, and a pin that names another repository or signer fails. A pin cannot
 name `RENDERER` or `README.md`, so a download cannot overwrite the files of this directory that are in Git.
 
-`npm run build`, `npm run typecheck`, `npm run dev` and `npm test` download the files that are missing or that differ
+`pnpm run build`, `pnpm run typecheck`, `pnpm run dev` and `pnpm test` download the files that are missing or that differ
 from the pin. They fail if a downloaded file is not its pin. They need no `gh` CLI and no token. A fresh clone needs
 network for the first of these commands. After that, if the files on disk match the pin, they need no network.
 
@@ -54,7 +54,7 @@ Run these commands in `ui/mcp-apps`:
 
 ```sh
 node scripts/renderer.mjs --bump grafana-echarts-renderer/v<version>
-npm test
+pnpm test
 ```
 
 `--bump` writes `RENDERER`. Set `GITHUB_TOKEN` if the anonymous GitHub API rate limit (60 requests per hour) stops it.
@@ -69,7 +69,7 @@ The scripts replace a file that does not match the pin. To use a local build ins
 the dataViz `dist-renderer/` directory:
 
 ```sh
-RENDERER_LOCAL_DIR=../../../dataViz/plugins/packages/@plugins/grafana-echarts/dist-renderer npm run dev
+RENDERER_LOCAL_DIR=../../../dataViz/plugins/packages/@plugins/grafana-echarts/dist-renderer pnpm run dev
 ```
 
 The scripts then copy that build into this directory and check no hashes. The renderer-pin tests fail while a local
@@ -79,4 +79,4 @@ build is in place. The next command without `RENDERER_LOCAL_DIR` replaces it wit
 ## Proxy
 
 The download reads `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`. If your network allows traffic only through a proxy,
-set them before the first `npm test` or `npm run build`. npm uses its own proxy configuration for `npm ci`.
+set them before the first `pnpm test` or `pnpm run build`. pnpm uses its own proxy configuration for `pnpm install --frozen-lockfile`.

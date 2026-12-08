@@ -32,15 +32,16 @@ type TraceViewResult struct {
 
 // TraceSpan is a display-oriented, JSON-safe representation of an OTLP span.
 type TraceSpan struct {
-	ID          string         `json:"id"`
-	ParentID    *string        `json:"parentId,omitempty"`
-	Name        string         `json:"name"`
-	ServiceName string         `json:"serviceName"`
-	StartTimeMS float64        `json:"startTimeMs"`
-	DurationMS  float64        `json:"durationMs"`
-	Status      string         `json:"status"`
-	Attributes  map[string]any `json:"attributes"`
-	Events      []TraceEvent   `json:"events"`
+	ID          string           `json:"id"`
+	ParentID    *string          `json:"parentId,omitempty"`
+	Name        string           `json:"name"`
+	ServiceName string           `json:"serviceName"`
+	StartTimeMS float64          `json:"startTimeMs"`
+	DurationMS  float64          `json:"durationMs"`
+	Status      string           `json:"status"`
+	Attributes  map[string]any   `json:"attributes"`
+	Events      []TraceEvent     `json:"events"`
+	Links       []tempoTraceLink `json:"links,omitempty"`
 }
 
 // TraceEvent preserves every event attribute, including exception type,
