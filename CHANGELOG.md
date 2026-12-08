@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [2.6.0] - 2026-12-07
+## [2.6.0] - 2026-12-08
 
 **Interactive Grafana charts across data sources, enabled by default**
 
@@ -15,6 +15,7 @@ Explore your data in a client that supports MCP Apps, then save useful charts to
 
 ### Added
 
+- Tool-call logs include `identity_cached` to distinguish cached caller identities from fresh or failed lookups. ([#1819](https://github.com/grafana/mcp-grafana/pull/1819))
 - Save charts to new or existing dashboards from the chart toolbar or with `save_chart`. ([#1756](https://github.com/grafana/mcp-grafana/pull/1756), [#1762](https://github.com/grafana/mcp-grafana/pull/1762))
 - Save charts to notebooks when notebook tools are enabled. ([#1785](https://github.com/grafana/mcp-grafana/pull/1785))
 - Retry chart saves with invalid options, stop waiting after the save timeout, and send refused saves to chat for help. ([#1757](https://github.com/grafana/mcp-grafana/pull/1757), [#1758](https://github.com/grafana/mcp-grafana/pull/1758))
@@ -27,6 +28,9 @@ Explore your data in a client that supports MCP Apps, then save useful charts to
 
 ### Fixed
 
+- Round query end times up like Grafana so Yesterday and date-only ranges cover the whole day; preserve subsecond Loki time bounds in `run_panel_query`. ([#1824](https://github.com/grafana/mcp-grafana/pull/1824))
+- Expand PostgreSQL time macros as UTC instants so session time zones do not shift query filters. ([#1820](https://github.com/grafana/mcp-grafana/pull/1820))
+- Look up the caller separately for each on-behalf-of tool call so logs do not reuse another caller’s identity. ([#1823](https://github.com/grafana/mcp-grafana/pull/1823))
 - Reload `GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE` on each stdio request so rotated credentials take effect without restarting the server. ([#1769](https://github.com/grafana/mcp-grafana/pull/1769))
 - Escape Loki label names in `list_loki_label_values` requests and reject dot path segments. ([#1816](https://github.com/grafana/mcp-grafana/pull/1816))
 - Open Prometheus instant queries in Grafana at their original evaluation time. ([#1814](https://github.com/grafana/mcp-grafana/pull/1814))
@@ -40,6 +44,11 @@ Explore your data in a client that supports MCP Apps, then save useful charts to
 - Enable `dsquery` by default and expose `save_chart` to the model. `render_grafana_app` provides the `query_datasource` schema on an empty-arguments call. The default chart tool now advertises write-capable, potentially destructive behavior, which can cause additional host permission prompts. Use `--disable-dsquery` to opt out. With `--prometheus-enforced-matchers`, implicit default categories keep `dsquery` disabled; explicitly enabling it still permits unfiltered PromQL. ([#1821](https://github.com/grafana/mcp-grafana/pull/1821))
 - Align chart colors, controls and overlays with Grafana visual refresh and update the Grafana Renderer to 0.22.1. ([#1779](https://github.com/grafana/mcp-grafana/pull/1779), [#1792](https://github.com/grafana/mcp-grafana/pull/1792), [#1799](https://github.com/grafana/mcp-grafana/pull/1799))
 - Share client-cache creation logic across Grafana, Incident and Kubernetes clients, consistently avoiding cached nil clients. ([#1787](https://github.com/grafana/mcp-grafana/pull/1787))
+
+### Security
+
+- Keep on-behalf-of tokens scoped to the request that carries them, preventing cached clients and frontend-settings requests from reusing a previous caller’s tokens. ([#1830](https://github.com/grafana/mcp-grafana/pull/1830))
+- Scope the namespace cache by caller credentials when no organization is specified, preventing requests from using another organization’s cached namespace. ([#1831](https://github.com/grafana/mcp-grafana/pull/1831))
 
 ## [2.5.0] - 2026-12-02
 
