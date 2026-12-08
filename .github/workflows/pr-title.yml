@@ -2,6 +2,8 @@ name: PR title
 
 # The PR title becomes the squash commit subject. release-please reads only conventional commits, so a PR with another
 # title is left out of the changelog and does not count toward the next version.
+# This needs the repository setting "Default to pull request title" for squash merges. With "Default commit message",
+# a PR with one commit merges with the subject of that commit, which this workflow does not read.
 on:
   pull_request:
     types: [opened, edited, reopened, synchronize]

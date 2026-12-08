@@ -93,14 +93,16 @@ mise run lint                # Go lint + JSON schema lint
 merge a PR into main
   → release-please.yml opens or updates the release PR: next version + CHANGELOG.md entry
     → merge the release PR
-      → release-please creates the v2.7.0 tag and the GitHub Release
-        → release.yml: goreleaser builds binaries + sets the release notes from CHANGELOG.md
+      → release-please creates the v2.7.0 tag and a draft GitHub Release
+        → release.yml: goreleaser builds binaries + sets the release notes from CHANGELOG.md, then publishes the draft
         → docker.yml: builds and pushes Docker images + publishes to MCP Registry
 ```
 
 ### Step by step
 
-1. **Open the release PR.** Its title is `chore(main): release <version>`. It exists when `main` has a `feat` or `fix` commit since the last release. The commit types set the version: `fix` gives a patch, `feat` a minor, and `!` or a `BREAKING CHANGE` footer a major. To force a version, add a `Release-As: 3.0.0` footer to a commit on `main`.
+1. **Open the release PR.** Its title is `chore(main): release <version>`. It exists when `main` has a `feat` or `fix` commit since the last release. The commit types set the version: `fix` gives a patch, `feat` a minor, and `!` or a `BREAKING CHANGE` footer a major. To force a version, add a `Release-As: 2.8.0` footer to a commit on `main`.
+
+   Read the version in the title before you merge. A `BREAKING CHANGE` footer makes release-please propose 3.0.0, and Go ignores a `v3` tag while the module path ends in `/v2`. If a major release is not intended, use `Release-As`.
 
 2. **Review the changelog.** Each line is the title of a merged PR.
    - To change a line, add a `BEGIN_COMMIT_OVERRIDE` block to the description of the merged PR. See "Changelog entries" in [CONTRIBUTING.md](CONTRIBUTING.md). The release PR updates on the next merge to `main`.
@@ -108,8 +110,8 @@ merge a PR into main
 
 3. **Prepare customer communications.** For a major release, or a release with breaking changes, run `/draft-release` in Claude Code.
 
-4. **Merge the release PR.** release-please creates the tag and the GitHub Release. The tag triggers:
-   - **goreleaser** — builds binaries for Linux/macOS/Windows, attaches them to the GitHub Release and replaces its notes with the section from CHANGELOG.md
+4. **Merge the release PR.** release-please creates the tag and a draft GitHub Release. The release stays a draft until `release.yml` attaches every asset, because a published release in this repo is immutable. The tag triggers:
+   - **goreleaser** — builds binaries for Linux/macOS/Windows, attaches them to the draft and replaces its notes with the section from CHANGELOG.md. The last step of `release.yml` publishes the release
    - **Docker** — builds and pushes `grafana/mcp-grafana:0.11.0` (+ `:latest` for stable releases) and Alpine variants
    - **MCP Registry** — publishes the updated server metadata
 

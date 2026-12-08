@@ -142,9 +142,15 @@ signs:
       - "--yes"
 
 release:
-  # release-please creates the GitHub Release before this runs. Replace its notes
-  # with the CHANGELOG.md section passed via --release-notes, so a hand edit of
-  # CHANGELOG.md on the release PR reaches the release.
+  # release-please creates the GitHub Release as a draft before this runs: a
+  # published release in this repo is immutable and accepts no assets. Find that
+  # draft by its name (the tag) and leave it a draft, so release.yml can attach
+  # the MCP Bundle and then publish.
+  use_existing_draft: true
+  draft: true
+  # Replace the notes of the draft with the CHANGELOG.md section passed via
+  # --release-notes, so a hand edit of CHANGELOG.md on the release PR reaches
+  # the release.
   mode: replace
 
 changelog:
