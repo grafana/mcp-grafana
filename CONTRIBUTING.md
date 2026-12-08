@@ -103,6 +103,8 @@ fix(dashboard): stop waiting after the save timeout
 END_COMMIT_OVERRIDE
 ```
 
+Do not write `BEGIN_COMMIT_OVERRIDE` anywhere else in a PR description, not even in a sentence or an HTML comment. release-please reads the text after that word as the changelog entry, and the real one is lost.
+
 ## Conventions that CI enforces
 
 Run `mise run lint` and `mise run test-unit` before pushing. The specifics:
