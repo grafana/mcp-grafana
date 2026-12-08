@@ -2,12 +2,14 @@ package mcpgrafana
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -16,6 +18,7 @@ import (
 	"os"
 	"reflect"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1495,10 +1498,34 @@ type settingsResult struct {
 	err      error
 }
 
-// frontendSettingsKey builds the (URL, OrgID) cache key shared by the
-// namespace cache and the fetch singleflight.
-func frontendSettingsKey(grafanaURL string, orgID int64) string {
-	return fmt.Sprintf("%s|%d", grafanaURL, orgID)
+// frontendSettingsKey builds the cache key shared by the namespace cache and
+// the fetch singleflight: (URL, OrgID), plus a credential fingerprint when no
+// org is pinned.
+//
+// With an OrgID the request carries X-Grafana-Org-Id, so the namespace is a
+// property of (URL, OrgID) alone. Without one, Grafana answers for the org the
+// credential itself belongs to (a service-account token is bound to one org, a
+// user to their current org), so callers with different credentials must not
+// share a slot.
+//
+// On-behalf-of tokens are deliberately not part of the fingerprint, matching
+// the client cache key (see withoutOnBehalfOfTokens): they rotate, and keying
+// on them would turn every rotation into another settings fetch.
+func frontendSettingsKey(cfg *GrafanaConfig) string {
+	if cfg.OrgID != 0 {
+		return fmt.Sprintf("%s|%d", cfg.URL, cfg.OrgID)
+	}
+	h := sha256.New()
+	h.Write([]byte(cfg.APIKey + "\x00"))
+	if cfg.BasicAuth != nil {
+		password, _ := cfg.BasicAuth.Password()
+		h.Write([]byte(cfg.BasicAuth.Username() + "\x00" + password))
+	}
+	h.Write([]byte{0})
+	for _, name := range slices.Sorted(maps.Keys(cfg.ExtraHeaders)) {
+		h.Write([]byte(name + "\x00" + cfg.ExtraHeaders[name] + "\x00"))
+	}
+	return fmt.Sprintf("%s|0|%x", cfg.URL, h.Sum(nil)[:8])
 }
 
 // loadFrontendSettings fetches /api/frontend/settings and populates every cache
@@ -1507,10 +1534,11 @@ func frontendSettingsKey(grafanaURL string, orgID int64) string {
 // requested, so one round trip serves the public URL, the version, and the
 // namespace instead of one round trip each.
 //
-// Concurrent callers for the same (URL, OrgID) are coalesced via singleflight.
+// Concurrent callers with the same frontendSettingsKey are coalesced via
+// singleflight.
 // Failures are not cached.
 func loadFrontendSettings(cfg *GrafanaConfig) (frontendSettings, error) {
-	key := frontendSettingsKey(cfg.URL, cfg.OrgID)
+	key := frontendSettingsKey(cfg)
 
 	result, _, _ := frontendSettingsFlight.Do(key, func() (any, error) {
 		// Double-check the caches inside the singleflight: another goroutine may
@@ -1664,10 +1692,10 @@ func doFetchFrontendSettings(ctx context.Context, cfg *GrafanaConfig) (frontendS
 	}, nil
 }
 
-// namespaceCache caches the Kubernetes-style namespace per (Grafana URL, OrgID).
-// Unlike the public URL and version, the namespace depends on the org, so the
-// cache key includes the OrgID and this cache stays separate from
-// sharedSettingsCache. Only non-empty results from frontend settings are cached;
+// namespaceCache caches the Kubernetes-style namespace per frontendSettingsKey:
+// (Grafana URL, OrgID), and also the caller's credentials when no OrgID is set.
+// Unlike the public URL and version, the namespace depends on the org, so this
+// cache stays separate from sharedSettingsCache. Only non-empty results from frontend settings are cached;
 // the OrgID-derived fallback is cheap and recomputed on each miss.
 //
 // Entries are written by loadFrontendSettings, so a fetch made for any consumer
@@ -1695,7 +1723,8 @@ func orgNamespace(orgID int64) string {
 //
 // It resolves the namespace reported by /api/frontend/settings, which is correct
 // for both single-tenant ("default" / "org-N") and Grafana Cloud ("stacks-{id}"),
-// caching successful results per (URL, OrgID).
+// caching successful results per frontendSettingsKey (URL and OrgID, plus the
+// caller's credentials when no OrgID is set).
 //
 // If the settings endpoint cannot be reached (transport/network/non-200), it
 // returns an error rather than guessing: the namespace field predates every
@@ -1703,7 +1732,7 @@ func orgNamespace(orgID int64) string {
 // new enough to serve those APIs reports it, and guessing the OrgID-derived
 // namespace would silently misroute on Grafana Cloud (where it is "stacks-{id}",
 // not "org-N"). Because successful lookups are cached for the process lifetime,
-// the cost of requiring success is at most one settings call per (URL, OrgID).
+// the cost of requiring success is at most one settings call per cache key.
 //
 // The one exception is a reachable instance that returns settings WITHOUT a
 // namespace: that means a pre-v10.2.3 Grafana. Such an instance serves no
@@ -1713,7 +1742,7 @@ func orgNamespace(orgID int64) string {
 func GrafanaNamespace(ctx context.Context) (string, error) {
 	cfg := GrafanaConfigFromContext(ctx)
 
-	key := frontendSettingsKey(cfg.URL, cfg.OrgID)
+	key := frontendSettingsKey(&cfg)
 	if cached, ok := namespaceCache.Load(key); ok {
 		return cached.(string), nil
 	}
