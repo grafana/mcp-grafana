@@ -1806,6 +1806,67 @@ func TestGrafanaNamespace(t *testing.T) {
 		assert.Equal(t, "org-2", ns2)
 		assert.Equal(t, int32(1), atomic.LoadInt32(&calls), "frontend settings should be fetched once and cached")
 	})
+
+	// Without an org header Grafana answers for the org the credential belongs
+	// to, so callers with different credentials must not share a cached slot.
+	t.Run("does not share a namespace between credentials when no org is set", func(t *testing.T) {
+		t.Cleanup(clearNamespaceCache)
+		var calls int32
+		ts := newTestHTTPServer(t, func(w http.ResponseWriter, r *http.Request) {
+			atomic.AddInt32(&calls, 1)
+			ns := map[string]string{"Bearer tok-a": "org-5", "Bearer tok-b": "org-7"}[r.Header.Get("Authorization")]
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"namespace": "` + ns + `"}`))
+		})
+
+		for range 2 { // the second round is served from the cache
+			for key, want := range map[string]string{"tok-a": "org-5", "tok-b": "org-7"} {
+				ctx := WithGrafanaConfig(context.Background(), GrafanaConfig{URL: ts.URL, APIKey: key})
+				ns, err := GrafanaNamespace(ctx)
+				require.NoError(t, err)
+				assert.Equal(t, want, ns, "credential %s", key)
+			}
+		}
+		assert.Equal(t, int32(2), atomic.LoadInt32(&calls), "one fetch per credential, then cached")
+	})
+
+	// On-behalf-of tokens rotate; keying on them would refetch on every rotation
+	// (the client cache excludes them for the same reason).
+	t.Run("ignores on-behalf-of tokens in the cache key", func(t *testing.T) {
+		t.Cleanup(clearNamespaceCache)
+		var calls int32
+		ts := newTestHTTPServer(t, func(w http.ResponseWriter, r *http.Request) {
+			atomic.AddInt32(&calls, 1)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"namespace": "stacks-1"}`))
+		})
+
+		for _, n := range []string{"1", "2"} {
+			ctx := WithGrafanaConfig(context.Background(), GrafanaConfig{URL: ts.URL, APIKey: "tok", AccessToken: "access-" + n, IDToken: "id-" + n})
+			ns, err := GrafanaNamespace(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, "stacks-1", ns)
+		}
+		assert.Equal(t, int32(1), atomic.LoadInt32(&calls), "rotating on-behalf-of tokens must not cause refetches")
+	})
+
+	t.Run("shares a namespace between credentials when the org is pinned", func(t *testing.T) {
+		t.Cleanup(clearNamespaceCache)
+		var calls int32
+		ts := newTestHTTPServer(t, func(w http.ResponseWriter, r *http.Request) {
+			atomic.AddInt32(&calls, 1)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"namespace": "org-3"}`))
+		})
+
+		for _, key := range []string{"tok-a", "tok-b"} {
+			ctx := WithGrafanaConfig(context.Background(), GrafanaConfig{URL: ts.URL, APIKey: key, OrgID: 3})
+			ns, err := GrafanaNamespace(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, "org-3", ns)
+		}
+		assert.Equal(t, int32(1), atomic.LoadInt32(&calls), "X-Grafana-Org-Id pins the org, so the credential is irrelevant")
+	})
 }
 
 func TestGrafanaVersion(t *testing.T) {
@@ -2218,7 +2279,9 @@ func TestFrontendSettingsSharedByAllConsumers(t *testing.T) {
 		_, _ = w.Write([]byte(`[]`))
 	})
 
-	ctx := WithGrafanaConfig(context.Background(), GrafanaConfig{URL: ts.URL})
+	// As in production, the config in ctx and the client carry the same
+	// credentials; the namespace is keyed on them when no org is set.
+	ctx := WithGrafanaConfig(context.Background(), GrafanaConfig{URL: ts.URL, APIKey: "test-key"})
 	gc := NewGrafanaClient(ctx, ts.URL, "test-key", nil)
 	ctx = WithGrafanaClient(ctx, gc)
 
