@@ -356,6 +356,7 @@ func saveV2Dashboard() map[string]any {
 
 func callSaveChart(t *testing.T, f *fakeSaveGrafana, args json.RawMessage) *mcp.CallToolResult {
 	t.Helper()
+	isolateFrontendSettings(t)
 	server := f.serve(t)
 	config := mcpgrafana.GrafanaConfig{URL: server.URL}
 	if f.schemaV2 {

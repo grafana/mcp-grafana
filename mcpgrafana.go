@@ -1456,6 +1456,19 @@ func makeBasePath(path string) string {
 // real answer, and re-asking on every call would not produce a better one.
 var sharedSettingsCache sync.Map // map[string]sharedSettings (grafanaURL -> settings)
 
+// ResetFrontendSettingsCacheForTesting forgets every cached
+// /api/frontend/settings answer: the public URL, the version and the namespace.
+// Exported for testing only.
+//
+// The caches are keyed by Grafana URL and live for the process. Tests start
+// many fake Grafana servers on 127.0.0.1 with random ports, and a port can be
+// reused by a later server. Without a reset, that server's test reads the
+// answer of the earlier one.
+func ResetFrontendSettingsCacheForTesting() {
+	sharedSettingsCache.Clear()
+	namespaceCache.Clear()
+}
+
 // frontendSettingsFlight deduplicates concurrent /api/frontend/settings fetches,
 // preventing thundering-herd HTTP requests and races where a failing goroutine
 // could overwrite a successful result. It is keyed by (URL, OrgID) — the widest
