@@ -5,6 +5,8 @@ import result from '@grafana/viz-contract/fixtures/prometheus-line/result.json';
 import savedExisting from '@grafana/viz-contract/fixtures/save-result/save-result.json';
 import savedNew from '@grafana/viz-contract/fixtures/save-result-new/save-result.json';
 import invalidOptions from '@grafana/viz-contract/fixtures/save-invalid-options/save-result.json';
+import staleArgs from '@grafana/viz-contract/fixtures/options-stale/args.json';
+import staleResult from '@grafana/viz-contract/fixtures/options-stale/result.json';
 import type { VizSpec } from '../app/vizSpec';
 import { trace } from '../preview/traceFixture';
 
@@ -19,6 +21,13 @@ export function refreshResult(name: string) {
   if (name === 'query_prometheus') return toolResult(++refreshes);
   return { content: [], structuredContent: { ...result, panel: { ...result.panel, title: 'Refreshed request rate' } } };
 }
+
+/**
+ * With `refresh=invalid-options`, the chart has options that the Source does not have now: the first refresh gets
+ * the invalid-options tool error (refresh.19).
+ */
+export const staleOptions = (params: URLSearchParams) =>
+  params.get('refresh') === 'invalid-options' ? { args: staleArgs, error: staleResult } : undefined;
 
 let invalidAnswered = false;
 
@@ -113,7 +122,7 @@ if (scenario === 'go') {
   await bridge.sendToolResult({ content: [], structuredContent: { ...trace, spans: trace.spans.slice(0, 4) } });
 } else {
   // schema: a call with no arguments, which the server answers with the schema of the tool as a tool error.
-  await bridge.sendToolInput({ arguments: { toolName: 'query_datasource', arguments: scenario === 'schema' ? {} : args } });
+  await bridge.sendToolInput({ arguments: { toolName: 'query_datasource', arguments: scenario === 'schema' ? {} : staleOptions(params)?.args ?? args } });
   const payload = structuredClone(result);
   if (scenario === 'empty') payload.data.results.A.frames = [];
   await bridge.sendToolResult(scenario === 'error' || scenario === 'schema'

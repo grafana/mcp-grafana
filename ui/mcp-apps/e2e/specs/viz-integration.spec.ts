@@ -2,6 +2,8 @@ import { test, expect, type Page, type FrameLocator } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import args from '@grafana/viz-contract/fixtures/prometheus-line/args.json' with { type: 'json' };
 import result from '@grafana/viz-contract/fixtures/prometheus-line/result.json' with { type: 'json' };
+import staleArgs from '@grafana/viz-contract/fixtures/options-stale/args.json' with { type: 'json' };
+import retryArgs from '@grafana/viz-contract/fixtures/options-stale/retry-args.json' with { type: 'json' };
 
 const browserErrors = new WeakMap<Page, string[]>();
 
@@ -245,6 +247,32 @@ test('failed refresh preserves chart and successful retry clears error (refresh.
   await expect(refresh).toBeEnabled();
   await rendered(app);
   await expect.poll(() => events(page, 'tool-call')).toHaveLength(2);
+});
+
+test('a refresh that gets invalid-options calls again with no options and says so (refresh.19)', async ({ page }, info) => {
+  await page.goto('/?refresh=invalid-options');
+  const app = appFrame(page);
+  await rendered(app);
+  const refresh = app.getByRole('button', { name: 'Refresh', exact: true });
+  await refresh.click();
+  await expect(app.getByText('Refreshed request rate')).toBeVisible();
+  await rendered(app);
+  const refreshes = async () => (await events(page, 'tool-call')).map((call) => call.arguments.arguments);
+  await expect.poll(refreshes).toEqual([staleArgs, retryArgs]);
+  const dropped = 'The options of this chart are not valid now. The chart shows with its default options.';
+  // The Renderer gets the notice, and labels its notice icon with the message (state.7). The test does not ask for a
+  // visible icon: Renderer v0.22.1 draws info-circle for this notice, and its icons.json does not have that icon.
+  const notice = app.getByRole('note', { name: dropped });
+  await expect(notice).toBeAttached();
+  await info.attach('options-dropped', { body: await page.screenshot(), contentType: 'image/png' });
+  // The model reads the notice too (state.14).
+  await expect.poll(async () => JSON.stringify(await events(page, 'model-context'))).toContain(dropped);
+
+  // The App does not keep the options, and the notice is of that refresh only.
+  await expect(refresh).toBeEnabled();
+  await refresh.click();
+  await expect.poll(refreshes).toEqual([staleArgs, retryArgs, retryArgs]);
+  await expect(notice).toHaveCount(0);
 });
 
 test('real Go tool result renders and refreshes through MCP', async ({ page }) => {
