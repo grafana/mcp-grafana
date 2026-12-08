@@ -148,6 +148,9 @@ release:
   # the MCP Bundle and then publish.
   use_existing_draft: true
   draft: true
+  # So a re-run of release.yml works after a later step fails: without this, the
+  # upload stops at the first asset that the draft already has.
+  replace_existing_artifacts: true
   # Replace the notes of the draft with the CHANGELOG.md section passed via
   # --release-notes, so a hand edit of CHANGELOG.md on the release PR reaches
   # the release.

@@ -107,7 +107,8 @@ END_COMMIT_OVERRIDE
 - Use one line, or more than one if the PR has more than one change that a user sees.
 - End each line with the PR number in parentheses. The changelog links it.
 - Start each line with the same type as the PR title. The block changes the wording, not the type.
-- Leave the block empty for other types, for a dependency update, and for a breaking change. A breaking change cannot have a block: its title is the entry.
+- Mark a breaking change with `!` after the type, in the title and in each line of the entry: `feat(tools)!: remove the old tool (#1234)`. The block replaces the whole commit message, so a `BREAKING CHANGE` footer is lost, and the block cannot contain one.
+- Leave the block empty for other types and for a dependency update.
 
 CI rejects a missing entry and any other block. The entry also works on a PR that is already merged: if a block there is wrong, the release workflow stops until a maintainer fixes the description.
 

@@ -11,7 +11,8 @@ set -euo pipefail
 
 # override_text <PR description>: prints the text that release-please reads, or nothing.
 override_text() {
-  local body=${1//$'\r'/} text
+  # The parser of release-please reads a CR alone as a line break, so each CR becomes one here.
+  local body=${1//$'\r'/$'\n'} text
   [[ $body == *BEGIN_COMMIT_OVERRIDE* ]] || return 0
   # As release-please reads it: from the first BEGIN marker to the next END marker. It ignores an empty block.
   text=${body#*BEGIN_COMMIT_OVERRIDE}
@@ -20,9 +21,9 @@ override_text() {
 }
 
 # require_entry <PR title> <PR description>: a PR that appears in the changelog must write its own entry.
-# Not for dependency updates, which a bot opens, or for a breaking change, which cannot have a block.
+# Not for dependency updates, which a bot opens.
 require_entry() {
-  local re='^(feat|fix|perf)(\(([^)]+)\))?: ' type
+  local re='^(feat|fix|perf)(\(([^)]+)\))?!?: ' type
   [[ $1 =~ $re && ${BASH_REMATCH[3]} != deps ]] || return 0
   type=${BASH_REMATCH[1]}
   [[ -z $(override_text "$2") ]] || return 0
@@ -32,26 +33,30 @@ require_entry() {
 
 # check_override <commit message> <PR description>: prints the reason and returns 1 for a block that is not allowed.
 check_override() {
-  local message=$1 override subject type line
+  local message=$1 override subject type bang line
   local subject_re='^([a-z]+)(\([^)]+\))?(!?): '
+  # Each of these makes release-please read more than the lines say: a second commit, a major version, a forced version.
+  local forbidden_re='NESTED_COMMIT|BREAKING[ -]CHANGE|[Rr][Ee][Ll][Ee][Aa][Ss][Ee]-[Aa][Ss]'
   override=$(override_text "$2")
   [[ -n $override ]] || return 0
+  if [[ $override =~ $forbidden_re ]]; then
+    echo "an override block cannot contain NESTED_COMMIT, BREAKING CHANGE or Release-As. Mark a breaking change with '!' after the type"
+    return 1
+  fi
 
   subject=${message%%$'\n'*}
   if [[ ! $subject =~ $subject_re ]]; then
     echo "the title is not a conventional commit, so it cannot have an override block"
     return 1
   fi
-  type=${BASH_REMATCH[1]}
-  if [[ -n ${BASH_REMATCH[3]} || $message =~ BREAKING[\ -]CHANGE ]]; then
-    echo "a breaking change cannot have an override block: the block replaces the breaking marker"
-    return 1
-  fi
-  local line_re="^${type}(\\([^)]+\\))?: "
+  type=${BASH_REMATCH[1]} bang=${BASH_REMATCH[3]}
+  # The block replaces the whole commit message, so a breaking commit stays breaking only if each line has the '!'.
+  if [[ $message =~ BREAKING[\ -]CHANGE ]]; then bang='!'; fi
+  local line_re="^${type}(\\([^)]+\\))?${bang}: "
   while IFS= read -r line; do
     [[ $line =~ [^[:space:]] ]] || continue
     if [[ ! $line =~ $line_re ]]; then
-      echo "each line of the override block must start with '${type}: ' or '${type}(scope): ', as the title does. Found: ${line:0:80}"
+      echo "each line of the override block must start with '${type}${bang}: ' or '${type}(scope)${bang}: ', as the commit does. Found: ${line:0:80}"
       return 1
     fi
   done <<<"$override"
@@ -80,6 +85,12 @@ self_test() {
   expect bad "breaking title"           "feat!: a"      "${b}${nl}feat: a${nl}${e}"
   expect bad "breaking footer in commit" "feat: a${nl}${nl}BREAKING CHANGE: b" "${b}${nl}feat: a${nl}${e}"
   expect bad "title not conventional"   "Update things" "${b}${nl}feat: a${nl}${e}"
+  expect ok  "breaking title, lines keep the bang" "feat!: a" "${b}${nl}feat(x)!: b${nl}${e}"
+  expect ok  "breaking footer in commit, lines have the bang" "feat: a${nl}${nl}BREAKING CHANGE: b" "${b}${nl}feat!: b${nl}${e}"
+  expect bad "nested commit marker"     "fix: a"        "${b}${nl}fix: a BEGIN_NESTED_COMMITfeat!: boomEND_NESTED_COMMIT${nl}${e}"
+  expect bad "lone CR, then another type" "fix: a"      "${b}${nl}fix: a"$'\r'"feat: b${nl}${e}"
+  expect bad "lone CR, then breaking footer" "fix: a"   "${b}${nl}fix: a"$'\r'"BREAKING CHANGE: boom${nl}${e}"
+  expect bad "lone CR, then Release-As" "fix: a"        "${b}${nl}fix: a"$'\r'"release-as: 9.0.0${nl}${e}"
 
   expect_entry() { # expect_entry <ok|bad> <name> <title> <body>
     local got=ok
@@ -93,7 +104,8 @@ self_test() {
   expect_entry ok  "chore, empty block"    "chore: a"         "${b}${nl}${nl}${e}"
   expect_entry ok  "docs, no block"        "docs: a"          ""
   expect_entry ok  "dependency update"     "fix(deps): bump"  ""
-  expect_entry ok  "breaking change"       "feat!: a"         ""
+  expect_entry bad "breaking, no block"    "feat!: a"         ""
+  expect_entry ok  "breaking with an entry" "feat(x)!: a"     "${b}${nl}feat(x)!: b${nl}${e}"
   [[ $failed == 0 ]] && echo "self-test passed"
   return $failed
 }
