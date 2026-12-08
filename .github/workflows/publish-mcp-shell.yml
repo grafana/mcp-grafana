@@ -1,13 +1,21 @@
 name: Publish MCP shell
 
-# Publishes ui/mcp-apps to npm as @grafana/mcp-shell (#1649). A maintainer pushes the tag mcp-shell/v<version> on a
-# commit of main, and the version is the one in ui/mcp-apps/package.json. The tag prefix keeps this release apart
-# from the server release: release.yml and docker.yml run only for tags that start with v.
+# Publishes ui/mcp-apps to npm as @grafana/mcp-shell (#1649). A release is a change of the version in
+# ui/mcp-apps/package.json on main: the workflow publishes that version if npm does not have it, then creates the tag
+# mcp-shell/v<version>. The tag prefix keeps this release apart from the server release: release.yml and docker.yml
+# run only for tags that start with v.
+# The workflow runs only from main, so each run uses a workflow file and a commit that a pull request reviewed. A tag
+# starts no publish: a tag can name a commit that is not on main, with a changed copy of this file.
+# The npm-publish environment must allow only the main branch. That rule, not the `if` of the job, stops a run of a
+# changed copy of this file from another branch.
 # npm trusted publishing names this file and the npm-publish environment. Do not rename them.
 on:
   push:
-    tags:
-      - "mcp-shell/v*"
+    branches: [main]
+    paths:
+      - "ui/mcp-apps/package.json"
+  # To publish again after a failed run. Select the main branch.
+  workflow_dispatch:
 
 permissions: {}
 
@@ -18,6 +26,7 @@ concurrency:
 jobs:
   publish:
     name: Publish to npm
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:
@@ -26,41 +35,14 @@ jobs:
     permissions:
       contents: read
       id-token: write # npm trusted publishing; it also adds provenance
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          fetch-depth: 0 # the tag check reads origin/main
           persist-credentials: false
-
-      - name: Check the tag
-        id: tag
-        # The tag must be on main, so a tag on an unreviewed branch publishes nothing. The version of the tag must be
-        # the version of package.json, so the published package says the same version as its source.
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          version="${TAG#mcp-shell/v}"
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
-            echo "::error::$TAG is not mcp-shell/v<major>.<minor>.<patch>"
-            exit 1
-          fi
-          package_version="$(jq -r .version ui/mcp-apps/package.json)"
-          if [ "$version" != "$package_version" ]; then
-            echo "::error::$TAG does not match version $package_version of ui/mcp-apps/package.json"
-            exit 1
-          fi
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::$GITHUB_SHA is not a commit of main"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          # A version with a pre-release part does not become the latest version on npm.
-          if [[ "$version" == *-* ]]; then
-            echo "dist_tag=next" >> "$GITHUB_OUTPUT"
-          else
-            echo "dist_tag=latest" >> "$GITHUB_OUTPUT"
-          fi
 
       # Node and pnpm as pinned in mise.toml and mise.lock. pnpm installs and builds. The npm of Node publishes:
       # npm trusted publishing needs npm 11.5.1 or later.
@@ -71,14 +53,46 @@ jobs:
           cache: false
           tools: node pnpm
 
+      - name: Read the version
+        id: version
+        # No release if npm has the version: most changes of package.json do not change the version, and a re-run
+        # after npm accepted the upload goes green instead of failing.
+        # npm view exits 1 with E404 for a version that is not published. Any other error stops the run.
+        run: |
+          version="$(jq -r .version ui/mcp-apps/package.json)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::$version in ui/mcp-apps/package.json is not <major>.<minor>.<patch>"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # A version with a pre-release part does not become the latest version on npm.
+          if [[ "$version" == *-* ]]; then
+            echo "dist_tag=next" >> "$GITHUB_OUTPUT"
+          else
+            echo "dist_tag=latest" >> "$GITHUB_OUTPUT"
+          fi
+          err="$RUNNER_TEMP/npm-view-error.txt"
+          if npm view "@grafana/mcp-shell@$version" version >/dev/null 2>"$err"; then
+            echo "$version is already published. No release."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif grep -q E404 "$err"; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            cat "$err"
+            exit 1
+          fi
+
       - name: Install dependencies
+        if: steps.version.outputs.publish == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Check and build
+        if: steps.version.outputs.publish == 'true'
         working-directory: ui/mcp-apps
         run: pnpm run typecheck && pnpm test && pnpm run build
 
       - name: Fail if the embedded bundles differ from the build
+        if: steps.version.outputs.publish == 'true'
         run: |
           if ! git diff --exit-code -- ui; then
             echo "::error::ui/*/dist is out of sync with sources. Run 'mise run build-ui' locally and commit."
@@ -86,21 +100,34 @@ jobs:
           fi
 
       - name: Publish
+        if: steps.version.outputs.publish == 'true'
         working-directory: ui/mcp-apps
-        # A re-run after npm accepted the upload goes green instead of failing.
-        # npm view exits 1 with E404 for a version that is not published. Any other error stops the run.
         env:
-          VERSION: ${{ steps.tag.outputs.version }}
-          DIST_TAG: ${{ steps.tag.outputs.dist_tag }}
+          DIST_TAG: ${{ steps.version.outputs.dist_tag }}
         run: |
-          err="$RUNNER_TEMP/npm-view-error.txt"
-          if npm view "@grafana/mcp-shell@$VERSION" version >/dev/null 2>"$err"; then
-            echo "$VERSION is already published"
-            exit 0
-          elif ! grep -q E404 "$err"; then
-            cat "$err"
-            exit 1
-          fi
           # npm adds a LICENSE file of the package directory to the tarball. The license is at the repository root.
           cp ../../LICENSE LICENSE
           npm publish --ignore-scripts --tag "$DIST_TAG"
+
+  tag:
+    name: Tag the release
+    # Its own job, so that the job with the npm identity cannot write to the repository.
+    needs: publish
+    if: needs.publish.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # create the tag
+    steps:
+      - name: Create the tag
+        # The API answers 422 if the tag exists, for example after a re-run.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: mcp-shell/v${{ needs.publish.outputs.version }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent 2>/dev/null; then
+            echo "$TAG already exists"
+            exit 0
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent
+          echo "Created $TAG at $GITHUB_SHA"

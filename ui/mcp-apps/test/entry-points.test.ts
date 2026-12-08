@@ -4,12 +4,20 @@ import { describe, expect, it } from 'vitest';
 import { forbiddenImports, LIBRARY_ENTRIES, SHELL_ENTRY } from '../entryPoints.config';
 import packageJson from '../package.json';
 import * as shell from '../src';
+import * as experimental from '../src/experimental';
 
 const root = join(__dirname, '..');
 
 describe('library entry points', () => {
   it('exports only the shell from the package root', () => {
     expect(Object.keys(shell).sort()).toEqual(['McpAppSection', 'McpAppShell']);
+  });
+
+  it('keeps the exports that load ECharts out of the experimental entry', () => {
+    expect(Object.keys(experimental)).toEqual(expect.arrayContaining(['Stat', 'Table', 'Bullet', 'RenderTraceApp']));
+    for (const name of ['BarChart', 'Heatmap', 'TimeSeriesChart', 'RenderMetricsApp', 'pickViz']) {
+      expect(experimental).not.toHaveProperty(name);
+    }
   });
 
   it('has a package export for each entry point', () => {

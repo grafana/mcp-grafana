@@ -22,6 +22,10 @@
       "types": "./dist/experimental.d.ts",
       "import": "./dist/experimental.js"
     },
+    "./experimental-charts": {
+      "types": "./dist/experimental-charts.d.ts",
+      "import": "./dist/experimental-charts.js"
+    },
     "./styles.css": "./styles.css"
   },
   "scripts": {

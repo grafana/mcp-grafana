@@ -4,12 +4,16 @@ import type { Plugin } from 'vite';
 export const LIBRARY_ENTRIES = {
   index: 'src/index.ts',
   experimental: 'src/experimental.ts',
+  'experimental-charts': 'src/experimental-charts.ts',
 } as const;
 
-/** The entry point that has only the shell. */
+/** The entry point that has only the shell. It is the package root. */
 export const SHELL_ENTRY = 'index';
 
-/** The packages that the shell entry point must not load. `echarts` is an optional peer dependency. */
+/** The entry points that work without `echarts`, the optional peer dependency. */
+export const CHART_FREE_ENTRIES = [SHELL_ENTRY, 'experimental'];
+
+/** The packages that a chart-free entry point must not load. */
 export const SHELL_FORBIDDEN_PACKAGES = ['echarts'];
 
 /** The part of a Rollup output chunk that the guard reads. */
@@ -40,16 +44,18 @@ export function forbiddenImports(chunks: ChunkImports[], entryFile: string, forb
   return [...found].sort();
 }
 
-/** Fails the library build if the shell entry point loads a forbidden package. */
+/** Fails the library build if a chart-free entry point loads a forbidden package. */
 export function shellEntryGuard(): Plugin {
   return {
     name: 'grafana-shell-entry-guard',
     generateBundle(_options, bundle) {
       const chunks = Object.values(bundle).filter((output) => output.type === 'chunk');
-      const entryFile = `${SHELL_ENTRY}.js`;
-      if (!chunks.some((chunk) => chunk.fileName === entryFile)) this.error(`The build has no ${entryFile}`);
-      const found = forbiddenImports(chunks, entryFile, SHELL_FORBIDDEN_PACKAGES);
-      if (found.length) this.error(`${entryFile} loads packages that only the experimental entry can load: ${found.join(', ')}`);
+      for (const entry of CHART_FREE_ENTRIES) {
+        const entryFile = `${entry}.js`;
+        if (!chunks.some((chunk) => chunk.fileName === entryFile)) this.error(`The build has no ${entryFile}`);
+        const found = forbiddenImports(chunks, entryFile, SHELL_FORBIDDEN_PACKAGES);
+        if (found.length) this.error(`${entryFile} loads packages that only experimental-charts.js can load: ${found.join(', ')}`);
+      }
     },
   };
 }
