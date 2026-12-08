@@ -1413,11 +1413,19 @@ type GrafanaClient struct {
 // loadSharedSettings returns the org-independent frontend settings for this
 // client's Grafana instance, fetching them on first use. Successful fetches
 // are cached per Grafana URL, so later calls cost nothing.
-func (gc *GrafanaClient) loadSharedSettings() (sharedSettings, bool) {
+func (gc *GrafanaClient) loadSharedSettings(ctx context.Context) (sharedSettings, bool) {
 	if gc.settingsConfig == nil {
 		return sharedSettings{}, false
 	}
-	return cachedSharedSettings(gc.settingsConfig)
+	config := *gc.settingsConfig
+	requestConfig := GrafanaConfigFromContext(ctx)
+	// Shared clients keep connection settings. The lazy fetch still needs
+	// the credentials of the request that triggered it.
+	if requestConfig.AccessToken != "" || requestConfig.IDToken != "" {
+		config.AccessToken = requestConfig.AccessToken
+		config.IDToken = requestConfig.IDToken
+	}
+	return cachedSharedSettings(&config)
 }
 
 // GrafanaPublicURL returns the public-facing URL of the Grafana instance for
@@ -1434,7 +1442,7 @@ func GrafanaPublicURL(ctx context.Context) string {
 	if gc.PublicURL != "" {
 		return gc.PublicURL
 	}
-	settings, ok := gc.loadSharedSettings()
+	settings, ok := gc.loadSharedSettings(ctx)
 	if !ok {
 		return ""
 	}
@@ -1759,7 +1767,7 @@ func GrafanaVersion(ctx context.Context) string {
 	var settings sharedSettings
 	var ok bool
 	if gc != nil && gc.settingsConfig != nil {
-		settings, ok = gc.loadSharedSettings()
+		settings, ok = gc.loadSharedSettings(ctx)
 	} else {
 		cfg := GrafanaConfigFromContext(ctx)
 		settings, ok = cachedSharedSettings(&cfg)
