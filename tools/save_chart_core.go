@@ -105,7 +105,7 @@ func coreSavePanel(chart QueryDatasourceParams) (corePanel, error) {
 	// Step 1 of save.3: the default of each entry with a place, if the panel of the chart does not have the option.
 	for i := range roots {
 		r := &roots[i]
-		r.values, r.other = findOptions(r.set, r.list)
+		r.values, r.other = readOptions(r.set, r.list)
 		for j := range r.list {
 			entry := &r.list[j]
 			root, path := place(entry, entry.Path, r.field)

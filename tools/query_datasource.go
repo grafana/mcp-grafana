@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -131,14 +132,18 @@ type QueryDatasourceResult struct {
 
 	// notes are for render_grafana_app, not for the App (tool.28, tool.29).
 	notes []string
-	// saveListed is true when the server lists save_chart, so the chart line names it (save.29).
-	saveListed bool
+	// listed has the tools that the server lists, so the chart line names only those.
+	listed saveListing
 }
 
-// AppChartLine tells the model the chart of the result, and the tools that take it (tool.46, save.29).
+// AppChartLine tells the model the chart of the result, and the tools that take it (tool.46, save.29). It names a
+// tool only when the server lists it.
 func (r *QueryDatasourceResult) AppChartLine() string {
-	line := fmt.Sprintf("Chart: %s. get_chart_options lists its options.", r.Chart)
-	if r.saveListed {
+	line := fmt.Sprintf("Chart: %s.", r.Chart)
+	if !r.listed.noChartOptions {
+		line += " get_chart_options lists its options."
+	}
+	if r.listed.dashboard || r.listed.notebook {
 		line += " save_chart saves it to a dashboard."
 	}
 	return line
@@ -172,8 +177,10 @@ type dsSave struct {
 	Notebook  bool `json:"notebook"`
 }
 
-// saveListing says which save_chart targets the server lists.
-type saveListing struct{ dashboard, notebook bool }
+// saveListing says which tools the server lists next to query_datasource: the targets of save_chart, and
+// get_chart_options. The zero value has no save_chart and has get_chart_options. noChartOptions is true when the
+// policy of the server denies get_chart_options: the texts for the model then do not name that tool.
+type saveListing struct{ dashboard, notebook, noChartOptions bool }
 
 type dsPanel struct {
 	Type        string         `json:"type"`
@@ -256,7 +263,7 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 	}
 	// The check of the options runs before the query (tool.39).
 	options, defaults, problems := checkChartOptions(args)
-	if invalid := invalidChartOptions(string(args.Type), problems); invalid != nil {
+	if invalid := invalidChartOptions(string(args.Type), problems, listed); invalid != nil {
 		return invalid, nil
 	}
 	// The check of save.available runs next to the query (tool.51).
@@ -326,9 +333,9 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 			CapturedAt: capturedAt,
 			Results:    rawResults,
 		},
-		Save:       <-canSave,
-		notes:      failedQueryNotes(results),
-		saveListed: listed.dashboard || listed.notebook,
+		Save:   <-canSave,
+		notes:  failedQueryNotes(results),
+		listed: listed,
 	}
 	// The App links to Grafana when the Source knows a URL a browser can open (tool.27).
 	if url, err := grafanaBaseURLFromContext(ctx); err == nil {
@@ -515,11 +522,15 @@ func newQueryDatasource(listed saveListing) mcpgrafana.Tool {
 		mcpgrafana.WithDestructiveHintAnnotation(true),
 		mcpgrafana.WithOpenWorldHintAnnotation(false),
 		mcpgrafana.RequiresPermissions(datasourceQuery...),
-	))
+	), listed)
 }
 
+// chartOptionsHint matches a sentence of a description that names get_chart_options.
+var chartOptionsHint = regexp.MustCompile(` [^."]*get_chart_options[^."]*\.`)
+
 // withOptionsNeedType makes options and fieldConfig need type in the schema (tool.36). A struct tag cannot say it.
-func withOptionsNeedType(tool mcpgrafana.Tool) mcpgrafana.Tool {
+// For a server that does not list get_chart_options, it also removes the sentences that name that tool.
+func withOptionsNeedType(tool mcpgrafana.Tool, listed saveListing) mcpgrafana.Tool {
 	var schema map[string]any
 	if err := json.Unmarshal(tool.Tool.InputSchema.(json.RawMessage), &schema); err != nil {
 		panic(err)
@@ -528,6 +539,9 @@ func withOptionsNeedType(tool mcpgrafana.Tool) mcpgrafana.Tool {
 	body, err := json.Marshal(schema)
 	if err != nil {
 		panic(err)
+	}
+	if listed.noChartOptions {
+		body = chartOptionsHint.ReplaceAll(body, nil)
 	}
 	tool.Tool.InputSchema = json.RawMessage(body)
 	return tool

@@ -103,8 +103,54 @@ func TestAppTextHasTheChartLine(t *testing.T) {
 	text := "Sent the query_datasource result to the Grafana App. The view draws after this result.\n"
 	result := &QueryDatasourceResult{Chart: "barchart", notes: []string{"Query B failed: bad"}}
 	assert.Equal(t, text+"Chart: barchart. get_chart_options lists its options.\nQuery B failed: bad", appText("query_datasource", result))
-	result.saveListed = true
+	result.listed = saveListing{dashboard: true}
 	assert.Equal(t, text+"Chart: barchart. get_chart_options lists its options. save_chart saves it to a dashboard.\nQuery B failed: bad", appText("query_datasource", result))
+	result.listed = saveListing{dashboard: true, noChartOptions: true}
+	assert.Equal(t, text+"Chart: barchart. save_chart saves it to a dashboard.\nQuery B failed: bad", appText("query_datasource", result))
+}
+
+// A policy can deny get_chart_options and keep query_datasource. No text for the model then names the tool: the
+// chart line, the invalid-options error of a query and of a save, and the schema of query_datasource.
+func TestDeniedGetChartOptionsIsNotNamed(t *testing.T) {
+	useFixtureChartOptions(t)
+	sel := Resolve(Policy{Categories: []string{"rendering", "dsquery"}, Deny: []string{"get_chart_options"}})
+	call := func(name string, arguments any) string {
+		t.Helper()
+		i := slices.IndexFunc(sel.Tools, func(tool mcpgrafana.Tool) bool { return tool.Tool.Name == name })
+		require.GreaterOrEqual(t, i, 0, "%s is listed", name)
+		body, err := json.Marshal(arguments)
+		require.NoError(t, err)
+		grafana := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var response struct{ Body json.RawMessage }
+			require.True(t, readFixtureJSON(t, "options", "response.json", &response))
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(response.Body)
+		}))
+		t.Cleanup(grafana.Close)
+		ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: grafana.URL})
+		got, err := sel.Tools[i].Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: name, Arguments: body}})
+		require.NoError(t, err)
+		require.Len(t, got.Content, 1)
+		return got.Content[0].(*mcp.TextContent).Text
+	}
+	query := func(set string) string {
+		var args map[string]any
+		require.True(t, readFixtureJSON(t, set, "args.json", &args))
+		return call("render_grafana_app", map[string]any{"toolName": "query_datasource", "arguments": args})
+	}
+
+	assert.Equal(t, "Sent the query_datasource result to the Grafana App. The view draws after this result.\n"+
+		"Chart: timeseries. save_chart saves it to a dashboard.", query("options"))
+	const invalid = "invalid-options: timeseries does not accept these options: options.legend.position is not an option."
+	assert.Equal(t, invalid, query("options-stale"))
+	var save map[string]any
+	require.True(t, readFixtureJSON(t, "save-invalid-options", "save-args.json", &save))
+	assert.Equal(t, invalid, call("save_chart", save))
+
+	schema := call("render_grafana_app", map[string]any{"toolName": "query_datasource", "arguments": map[string]any{}})
+	assert.Contains(t, schema, `"fieldConfig"`)
+	assert.Contains(t, schema, `Optional panel options of the chart, as in a Grafana panel JSON. Needs type."`)
+	assert.NotContains(t, schema, "get_chart_options")
 }
 
 // The sets of fixtures.17 with no response.json: the Source gives invalid-options, and it does not query (tool.39).

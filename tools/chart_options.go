@@ -197,10 +197,24 @@ func chartOptionByPath(list []chartOption, path string) *chartOption {
 	return nil
 }
 
-// findOptions finds the options of the list in a root object, key by key (tool.38). values has the value of each
-// option that is set one time and validates. problems has the problem of each other path. A path of taken is
-// already set by another argument, so a key that gives it sets it two times.
+// findOptions finds the options of the list in a root object, as readOptions does, and checks each value against
+// the schema of its option (tool.39). values has the value of each option that is set one time and validates.
 func findOptions(root map[string]any, list []chartOption, taken ...string) (values map[string]any, problems map[string]string) {
+	values, problems = readOptions(root, list, taken...)
+	for path, value := range values {
+		if option := chartOptionByPath(list, path); !option.accepts(value) {
+			problems[path] = "must be " + optionTypeText(option.Schema)
+			delete(values, path)
+		}
+	}
+	return values, problems
+}
+
+// readOptions finds the options of the list in a root object, key by key (tool.38). values has the value of each
+// option that is set one time. problems has the problem of each other path. A path of taken is already set by
+// another argument, so a key that gives it sets it two times. It does not check the values: the core panel of a
+// save reads options that checkChartOptions checked before (save.33).
+func readOptions(root map[string]any, list []chartOption, taken ...string) (values map[string]any, problems map[string]string) {
 	values, problems = map[string]any{}, map[string]string{}
 	count := map[string]int{}
 	for _, path := range taken {
@@ -225,17 +239,11 @@ func findOptions(root map[string]any, list []chartOption, taken ...string) (valu
 		}
 	}
 	read("", root)
-	for path, value := range values {
-		option := chartOptionByPath(list, path)
-		switch {
-		case count[path] > 1:
+	for path := range values {
+		if count[path] > 1 {
 			problems[path] = "is set two times"
-		case !option.accepts(value):
-			problems[path] = "must be " + optionTypeText(option.Schema)
-		default:
-			continue
+			delete(values, path)
 		}
-		delete(values, path)
 	}
 	return values, problems
 }
@@ -334,13 +342,17 @@ func checkChartOptions(args QueryDatasourceParams) (options, defaults map[string
 	return options, defaults, problems
 }
 
-// invalidChartOptions is the invalid-options tool error of states.json (tool.39), or nil with no problem.
-func invalidChartOptions(chart string, problems []string) *mcp.CallToolResult {
+// invalidChartOptions is the invalid-options tool error of states.json (tool.39), or nil with no problem. It names
+// get_chart_options only when the server lists that tool.
+func invalidChartOptions(chart string, problems []string, listed saveListing) *mcp.CallToolResult {
 	if len(problems) == 0 {
 		return nil
 	}
-	return dsToolError("invalid-options", fmt.Sprintf("%s does not accept these options: %s. get_chart_options lists the options of %s.",
-		chart, strings.Join(problems, "; "), chart))
+	message := fmt.Sprintf("%s does not accept these options: %s.", chart, strings.Join(problems, "; "))
+	if !listed.noChartOptions {
+		message += fmt.Sprintf(" get_chart_options lists the options of %s.", chart)
+	}
+	return dsToolError("invalid-options", message)
 }
 
 // setPath writes a value at a path of a root object, as nested objects (tool.41).
@@ -411,7 +423,9 @@ func getChartOptions(_ context.Context, args GetChartOptionsParams) (*mcp.CallTo
 // call draws no view (tool.43).
 var GetChartOptions = mcpgrafana.MustTool(
 	"get_chart_options",
-	"List the options of one chart. Call it before you set options or fieldConfig of query_datasource.",
+	// The text of the contract says to call it before each use of options. That asks for a new list when the model
+	// already has the list of the chart, and one list has about 60 entries.
+	"List the options of one chart: the paths that options and fieldConfig of query_datasource take. Look them up when needed.",
 	getChartOptions,
 	mcpgrafana.WithTitleAnnotation("Get chart options"),
 	mcpgrafana.WithIdempotentHintAnnotation(true),
