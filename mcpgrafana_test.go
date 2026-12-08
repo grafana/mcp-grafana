@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1893,6 +1894,52 @@ func TestGrafanaVersion(t *testing.T) {
 		assert.Equal(t, "12.1.0", GrafanaVersion(WithGrafanaConfig(context.Background(), GrafanaConfig{URL: ts.URL, OrgID: 7})))
 		assert.Equal(t, int32(1), atomic.LoadInt32(&calls), "version cache should not be partitioned by org")
 	})
+}
+
+// TestResetFrontendSettingsCacheForTesting covers a fake Grafana that gets the
+// port of an earlier one, so both have the same URL. Without a reset, the second
+// server's settings are never fetched (issue #1827).
+func TestResetFrontendSettingsCacheForTesting(t *testing.T) {
+	t.Cleanup(ResetFrontendSettingsCacheForTesting)
+	ResetFrontendSettingsCacheForTesting()
+
+	serveOn := func(addr, body string) *httptest.Server {
+		ln, err := net.Listen("tcp", addr)
+		require.NoError(t, err)
+		ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(body))
+		}))
+		ts.Listener = ln
+		ts.Start()
+		t.Cleanup(ts.Close)
+		return ts
+	}
+
+	// The first server reports a namespace but no version, as many tool tests do.
+	first := serveOn("127.0.0.1:0", `{"namespace": "default"}`)
+	firstCtx := WithGrafanaConfig(context.Background(), GrafanaConfig{URL: first.URL})
+	require.Equal(t, "", GrafanaVersion(firstCtx))
+	ns, err := GrafanaNamespace(firstCtx)
+	require.NoError(t, err)
+	require.Equal(t, "default", ns)
+	first.Close()
+
+	second := serveOn(first.Listener.Addr().String(), `{"namespace": "stacks-1", "buildInfo": {"version": "12.3.0"}}`)
+	require.Equal(t, first.URL, second.URL)
+	ctx := WithGrafanaConfig(context.Background(), GrafanaConfig{URL: second.URL})
+
+	assert.Equal(t, "", GrafanaVersion(ctx), "the first server's answer is still cached for this URL")
+	ns, err = GrafanaNamespace(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "default", ns, "the first server's answer is still cached for this URL")
+
+	ResetFrontendSettingsCacheForTesting()
+
+	assert.Equal(t, "12.3.0", GrafanaVersion(ctx))
+	ns, err = GrafanaNamespace(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, "stacks-1", ns)
 }
 
 func TestFetchPublicURL(t *testing.T) {

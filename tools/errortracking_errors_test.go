@@ -69,6 +69,7 @@ func TestErrorTrackingErrors(t *testing.T) {
 		}
 		fmt.Fprint(w, `{"project":{"id":7,"name":"web"},"errors":[{"id":6,"status":"open"}],"total":1}`)
 	})
+	isolateFrontendSettings(t)
 	ts := httptest.NewServer(withFrontendSettings("stacks-11", mux.ServeHTTP))
 	t.Cleanup(ts.Close)
 	ctx := mcpgrafana.WithGrafanaConfig(t.Context(), mcpgrafana.GrafanaConfig{URL: ts.URL})

@@ -192,6 +192,7 @@ func TestRenderTraceOmitsLinkWhenPublicURLInvalid(t *testing.T) {
 }
 
 func TestRenderTraceOmitsLinkForDifferentViewerOrg(t *testing.T) {
+	isolateFrontendSettings(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/datasources/uid/tempo-main":
