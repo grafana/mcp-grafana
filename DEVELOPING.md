@@ -104,8 +104,8 @@ merge a PR into main
 
    Read the version in the title before you merge. A `BREAKING CHANGE` footer makes release-please propose 3.0.0, and Go ignores a `v3` tag while the module path ends in `/v2`. If a major release is not intended, use `Release-As`.
 
-2. **Review the changelog.** Each line is the title of a merged PR.
-   - To change a line, add a `BEGIN_COMMIT_OVERRIDE` block to the description of the merged PR. See "Changelog entries" in [CONTRIBUTING.md](CONTRIBUTING.md). The release PR updates on the next merge to `main`. A block must keep the commit type of the PR title. If one does not, `release-please.yml` fails and names the PR: edit its description, then re-run the workflow.
+2. **Review the changelog.** Each line is the entry that the author of a merged PR wrote in the PR description. A PR from before this rule, a dependency update and a breaking change show the PR title.
+   - To change a line, edit the `BEGIN_COMMIT_OVERRIDE` block in the description of the merged PR. See "Changelog entries" in [CONTRIBUTING.md](CONTRIBUTING.md). The release PR updates on the next merge to `main`. A block must keep the commit type of the PR title. If one does not, `release-please.yml` fails and names the PR: edit its description, then re-run the workflow.
    - To add a headline paragraph, or to merge lines, edit `CHANGELOG.md` on the release PR branch just before you merge. release-please rewrites the branch when another commit lands on `main`, and the edit is lost.
 
 3. **Prepare customer communications.** For a major release, or a release with breaking changes, run `/draft-release` in Claude Code.
@@ -121,4 +121,4 @@ The React shell in `ui/mcp-apps` has its own version and its own tags (`mcp-shel
 
 ### CHANGELOG format
 
-release-please writes one line per merged PR, grouped by commit type: **Features** (`feat`), **Bug Fixes** (`fix`) and **Performance Improvements** (`perf`). Other types, such as `chore` and `docs`, are left out. Releases up to 2.6.0 were written by hand in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
+release-please writes the entries of each merged PR, grouped by commit type: **Features** (`feat`), **Bug Fixes** (`fix`) and **Performance Improvements** (`perf`). Other types, such as `chore` and `docs`, are left out. Releases up to 2.6.0 were written by hand in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.

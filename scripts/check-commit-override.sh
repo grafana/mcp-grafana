@@ -4,20 +4,38 @@
 # review, also inside an HTML comment. This check lets a block change the wording of a changelog line, never the commit
 # type, so a block cannot hide a change from the next version or raise that version.
 #
-#   MESSAGE=<commit message or PR title> BODY=<PR description> check-commit-override.sh
+#   MESSAGE=<PR title> BODY=<PR description> check-commit-override.sh   # an open PR; also requires an entry
 #   check-commit-override.sh --since-last-release   # every commit on HEAD since the last v* tag; needs gh and jq
 #   check-commit-override.sh --self-test
 set -euo pipefail
 
-# check_override <commit message> <PR description>: prints the reason and returns 1 for a block that is not allowed.
-check_override() {
-  local message=$1 body=${2//$'\r'/} override subject type line
-  local subject_re='^([a-z]+)(\([^)]+\))?(!?): '
+# override_text <PR description>: prints the text that release-please reads, or nothing.
+override_text() {
+  local body=${1//$'\r'/} text
   [[ $body == *BEGIN_COMMIT_OVERRIDE* ]] || return 0
   # As release-please reads it: from the first BEGIN marker to the next END marker. It ignores an empty block.
-  override=${body#*BEGIN_COMMIT_OVERRIDE}
-  override=${override%%END_COMMIT_OVERRIDE*}
-  [[ $override =~ [^[:space:]] ]] || return 0
+  text=${body#*BEGIN_COMMIT_OVERRIDE}
+  text=${text%%END_COMMIT_OVERRIDE*}
+  if [[ $text =~ [^[:space:]] ]]; then printf '%s\n' "$text"; fi
+}
+
+# require_entry <PR title> <PR description>: a PR that appears in the changelog must write its own entry.
+# Not for dependency updates, which a bot opens, or for a breaking change, which cannot have a block.
+require_entry() {
+  local re='^(feat|fix|perf)(\(([^)]+)\))?: ' type
+  [[ $1 =~ $re && ${BASH_REMATCH[3]} != deps ]] || return 0
+  type=${BASH_REMATCH[1]}
+  [[ -z $(override_text "$2") ]] || return 0
+  echo "a ${type} PR must have its changelog entry between the override markers in the description"
+  return 1
+}
+
+# check_override <commit message> <PR description>: prints the reason and returns 1 for a block that is not allowed.
+check_override() {
+  local message=$1 override subject type line
+  local subject_re='^([a-z]+)(\([^)]+\))?(!?): '
+  override=$(override_text "$2")
+  [[ -n $override ]] || return 0
 
   subject=${message%%$'\n'*}
   if [[ ! $subject =~ $subject_re ]]; then
@@ -62,6 +80,20 @@ self_test() {
   expect bad "breaking title"           "feat!: a"      "${b}${nl}feat: a${nl}${e}"
   expect bad "breaking footer in commit" "feat: a${nl}${nl}BREAKING CHANGE: b" "${b}${nl}feat: a${nl}${e}"
   expect bad "title not conventional"   "Update things" "${b}${nl}feat: a${nl}${e}"
+
+  expect_entry() { # expect_entry <ok|bad> <name> <title> <body>
+    local got=ok
+    require_entry "$3" "$4" >/dev/null || got=bad
+    [[ $got == "$1" ]] || { echo "FAIL: $2 (expected $1, got $got)"; failed=1; }
+  }
+  expect_entry ok  "feat with an entry"    "feat(x): a"       "${b}${nl}feat(x): b${nl}${e}"
+  expect_entry bad "feat, no block"        "feat(x): a"       "plain description"
+  expect_entry bad "fix, empty block"      "fix: a"           "${b}${nl}${nl}${e}"
+  expect_entry bad "perf, no block"        "perf: a"          ""
+  expect_entry ok  "chore, empty block"    "chore: a"         "${b}${nl}${nl}${e}"
+  expect_entry ok  "docs, no block"        "docs: a"          ""
+  expect_entry ok  "dependency update"     "fix(deps): bump"  ""
+  expect_entry ok  "breaking change"       "feat!: a"         ""
   [[ $failed == 0 ]] && echo "self-test passed"
   return $failed
 }
@@ -86,5 +118,8 @@ since_last_release() {
 case ${1:-} in
   --self-test) self_test ;;
   --since-last-release) since_last_release ;;
-  *) check_override "${MESSAGE:?}" "${BODY-}" ;;
+  *)
+    require_entry "${MESSAGE:?}" "${BODY-}"
+    check_override "$MESSAGE" "${BODY-}"
+    ;;
 esac

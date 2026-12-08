@@ -22,8 +22,10 @@ jobs:
         with:
           persist-credentials: false
 
-      # Early feedback only. release-please.yml runs the same check on main, where a PR cannot change the script.
-      - name: Check the override block in the description
+      # A feat, fix or perf PR must write its changelog entry in the override block of the description.
+      # The rule that a block keeps the commit type is early feedback here: release-please.yml runs it again on
+      # main, where a PR cannot change the script.
+      - name: Check the changelog entry in the description
         env:
           MESSAGE: ${{ github.event.pull_request.title }}
           BODY: ${{ github.event.pull_request.body }}

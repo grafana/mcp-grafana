@@ -92,18 +92,24 @@ The changelog is generated automatically when a release is cut. PRs that touch `
 
 ### Changelog entries
 
-Your PR title becomes the changelog line, and its type decides the next version: `fix` gives a patch release, `feat` a minor one. Other types, such as `chore` and `docs`, do not appear in the changelog. A CI check rejects a title that is not a conventional commit.
+The type of your PR title decides the next version: `fix` gives a patch release, `feat` a minor one. Other types, such as `chore` and `docs`, do not appear in the changelog. A CI check rejects a title that is not a conventional commit.
 
-To write a better line, or more than one, add this block to the PR description. It replaces the title in the changelog, and it also works on a PR that is already merged:
+A `feat`, `fix` or `perf` PR must write its own changelog entry. The PR template has an empty block for it in the description. Write the entry between the two marker lines:
 
 ```
 BEGIN_COMMIT_OVERRIDE
-feat(dashboard): save charts to new or existing dashboards
-feat(dashboard): retry a chart save that has invalid options
+feat(dashboard): save charts to new or existing dashboards (#1234)
+feat(dashboard): retry a chart save that has invalid options (#1234)
 END_COMMIT_OVERRIDE
 ```
 
-The block can change the wording, not the type. Each line must start with the same type as the PR title, and a breaking change cannot have a block. CI rejects any other block, and the release workflow stops until a maintainer fixes the description.
+- Say what the user gains, not what the code does.
+- Use one line, or more than one if the PR has more than one change that a user sees.
+- End each line with the PR number in parentheses. The changelog links it.
+- Start each line with the same type as the PR title. The block changes the wording, not the type.
+- Leave the block empty for other types, for a dependency update, and for a breaking change. A breaking change cannot have a block: its title is the entry.
+
+CI rejects a missing entry and any other block. The entry also works on a PR that is already merged: if a block there is wrong, the release workflow stops until a maintainer fixes the description.
 
 Do not write `BEGIN_COMMIT_OVERRIDE` anywhere else in a PR description, not even in a sentence or an HTML comment. release-please reads the text after that word as the changelog entry, so CI rejects it too.
 
