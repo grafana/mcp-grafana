@@ -35,6 +35,9 @@ jobs:
         run: bash scripts/check-commit-override.sh --since-last-release
 
       # The app token, not GITHUB_TOKEN: a tag pushed with GITHUB_TOKEN starts no workflow.
+      # Vault issues this token only for the path of this file, the push event and main. Those are set in the
+      # GitHub App token configuration that Grafana keeps for this repository: change them there before you rename
+      # this file or add a trigger.
       - name: Generate GitHub App token
         id: app-token
         uses: grafana/shared-workflows/actions/create-github-app-token@5bbb526b1728ca57fbe1750c4c27ab6ab06171c2 # create-github-app-token/v1.0
