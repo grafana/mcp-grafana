@@ -91,7 +91,7 @@ The MCP port must be reachable only through the proxy that sets and overwrites t
 level=INFO msg="Tool call" tool=query_prometheus grafana_user=jane user_id=42 org_id=1 result=ok identity_status=200 duration=84ms datasource_uid=prom-main
 ```
 
-- `grafana_user` and `user_id` come from Grafana's `/api/user` for the caller's credential. The result is cached for 5 minutes on the cached Grafana client, which is keyed by credential and forwarded headers, so callers that differ only by a forwarded header get their own identity. Failed lookups are not cached.
+- `grafana_user` and `user_id` come from Grafana's `/api/user` for the caller's credential. For ordinary calls, the result is cached for 5 minutes on the cached Grafana client, which is keyed by credential and forwarded headers, so callers that differ only by a forwarded header get their own identity. On-behalf-of calls fetch the caller identity on each call. Failed lookups are not cached.
 - `grafana_uid` is added when the profile includes a `uid`. It distinguishes service accounts whose numeric `user_id` is `0`.
 - `identity_status` is the HTTP status of that lookup: `401` with an empty `grafana_user` when Grafana rejects the caller, `0` when Grafana could not be reached.
 - `result` is `ok` or `error` for the tool call itself.
