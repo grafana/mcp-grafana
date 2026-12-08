@@ -99,11 +99,13 @@ To write a better line, or more than one, add this block to the PR description. 
 ```
 BEGIN_COMMIT_OVERRIDE
 feat(dashboard): save charts to new or existing dashboards
-fix(dashboard): stop waiting after the save timeout
+feat(dashboard): retry a chart save that has invalid options
 END_COMMIT_OVERRIDE
 ```
 
-Do not write `BEGIN_COMMIT_OVERRIDE` anywhere else in a PR description, not even in a sentence or an HTML comment. release-please reads the text after that word as the changelog entry, and the real one is lost.
+The block can change the wording, not the type. Each line must start with the same type as the PR title, and a breaking change cannot have a block. CI rejects any other block, and the release workflow stops until a maintainer fixes the description.
+
+Do not write `BEGIN_COMMIT_OVERRIDE` anywhere else in a PR description, not even in a sentence or an HTML comment. release-please reads the text after that word as the changelog entry, so CI rejects it too.
 
 ## Conventions that CI enforces
 

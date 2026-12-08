@@ -14,7 +14,26 @@ jobs:
   conventional:
     name: Conventional commit title
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # Early feedback only. release-please.yml runs the same check on main, where a PR cannot change the script.
+      - name: Check the override block in the description
+        env:
+          MESSAGE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          bash scripts/check-commit-override.sh --self-test
+          if ! reason=$(bash scripts/check-commit-override.sh); then
+            echo "::error::$reason. See 'Changelog entries' in CONTRIBUTING.md."
+            exit 1
+          fi
+
       - name: Check the title
         env:
           TITLE: ${{ github.event.pull_request.title }}
