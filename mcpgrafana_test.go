@@ -1728,10 +1728,7 @@ func clearSharedSettingsCache() {
 
 // clearNamespaceCache removes all entries from the namespaceCache for test isolation.
 func clearNamespaceCache() {
-	namespaceCache.Range(func(key, _ any) bool {
-		namespaceCache.Delete(key)
-		return true
-	})
+	namespaceCache.Purge()
 }
 
 // clearFrontendSettingsCaches clears every cache populated by a
@@ -1848,6 +1845,66 @@ func TestGrafanaNamespace(t *testing.T) {
 			assert.Equal(t, "stacks-1", ns)
 		}
 		assert.Equal(t, int32(1), atomic.LoadInt32(&calls), "rotating on-behalf-of tokens must not cause refetches")
+	})
+
+	// GRAFANA_FORWARD_HEADERS may still list traceparent (older docs said to). It
+	// changes on every request and identifies nobody, so it must not split the slot.
+	t.Run("ignores forwarded trace headers in the cache key", func(t *testing.T) {
+		t.Cleanup(clearNamespaceCache)
+		var calls int32
+		ts := newTestHTTPServer(t, func(w http.ResponseWriter, r *http.Request) {
+			atomic.AddInt32(&calls, 1)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"namespace": "org-5"}`))
+		})
+
+		for i, name := range []string{"traceparent", "Traceparent", "tracestate", "baggage"} {
+			ctx := WithGrafanaConfig(context.Background(), GrafanaConfig{
+				URL: ts.URL, APIKey: "tok", ExtraHeaders: map[string]string{name: "value-" + strconv.Itoa(i)},
+			})
+			ns, err := GrafanaNamespace(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, "org-5", ns)
+		}
+		assert.Equal(t, int32(1), atomic.LoadInt32(&calls), "trace headers must not cause refetches")
+	})
+
+	// Any other forwarded header may identify the caller (an auth proxy's user
+	// header, say), so it has to keep callers apart.
+	t.Run("does not share a namespace between callers with different forwarded identity headers", func(t *testing.T) {
+		t.Cleanup(clearNamespaceCache)
+		ts := newTestHTTPServer(t, func(w http.ResponseWriter, r *http.Request) {
+			ns := map[string]string{"alice": "org-5", "bob": "org-7"}[r.Header.Get("X-WEBAUTH-USER")]
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"namespace": "` + ns + `"}`))
+		})
+
+		for user, want := range map[string]string{"alice": "org-5", "bob": "org-7"} {
+			ctx := WithGrafanaConfig(context.Background(), GrafanaConfig{URL: ts.URL, ExtraHeaders: map[string]string{"X-WEBAUTH-USER": user}})
+			ns, err := GrafanaNamespace(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, want, ns, "caller %s", user)
+		}
+	})
+
+	// A forwarded header that changes on every request (a request ID) cannot be
+	// told apart from an identity header, so it misses the cache; the cache must
+	// still not grow with it.
+	t.Run("stays bounded when a forwarded header changes on every request", func(t *testing.T) {
+		t.Cleanup(clearNamespaceCache)
+		ts := newTestHTTPServer(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"namespace": "org-5"}`))
+		})
+
+		for i := range clientCacheMaxSize + 50 {
+			ctx := WithGrafanaConfig(context.Background(), GrafanaConfig{
+				URL: ts.URL, APIKey: "tok", ExtraHeaders: map[string]string{"X-Request-Id": strconv.Itoa(i)},
+			})
+			_, err := GrafanaNamespace(ctx)
+			require.NoError(t, err)
+		}
+		assert.Equal(t, clientCacheMaxSize, namespaceCache.Len())
 	})
 
 	t.Run("shares a namespace between credentials when the org is pinned", func(t *testing.T) {

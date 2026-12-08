@@ -29,6 +29,7 @@ import (
 	"github.com/go-openapi/strfmt"
 	"github.com/grafana/grafana-openapi-client-go/client"
 	"github.com/grafana/incident-go"
+	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/prometheus/prometheus/model/labels"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -1477,7 +1478,7 @@ var sharedSettingsCache sync.Map // map[string]sharedSettings (grafanaURL -> set
 // answer of the earlier one.
 func ResetFrontendSettingsCacheForTesting() {
 	sharedSettingsCache.Clear()
-	namespaceCache.Clear()
+	namespaceCache.Purge()
 }
 
 // frontendSettingsFlight deduplicates concurrent /api/frontend/settings fetches,
@@ -1506,6 +1507,11 @@ type settingsResult struct {
 	err      error
 }
 
+// inertForwardedHeaders are trace-propagation headers that an operator may still
+// list in GRAFANA_FORWARD_HEADERS (older docs recommended it) but that never
+// identify a caller.
+var inertForwardedHeaders = []string{"traceparent", "tracestate", "baggage"}
+
 // frontendSettingsKey builds the cache key shared by the namespace cache and
 // the fetch singleflight: (URL, OrgID), plus a credential fingerprint when no
 // org is pinned.
@@ -1518,7 +1524,11 @@ type settingsResult struct {
 //
 // On-behalf-of tokens are deliberately not part of the fingerprint, matching
 // the client cache key (see withoutOnBehalfOfTokens): they rotate, and keying
-// on them would turn every rotation into another settings fetch.
+// on them would turn every rotation into another settings fetch. Neither are
+// W3C trace headers: they change on every request and say nothing about the
+// caller (see inertForwardedHeaders). Any other forwarded header is part of
+// the caller's identity as far as this key can tell, so one that changes on
+// every request costs a settings fetch per call, as it already costs a client.
 func frontendSettingsKey(cfg *GrafanaConfig) string {
 	if cfg.OrgID != 0 {
 		return fmt.Sprintf("%s|%d", cfg.URL, cfg.OrgID)
@@ -1531,6 +1541,9 @@ func frontendSettingsKey(cfg *GrafanaConfig) string {
 	}
 	h.Write([]byte{0})
 	for _, name := range slices.Sorted(maps.Keys(cfg.ExtraHeaders)) {
+		if slices.ContainsFunc(inertForwardedHeaders, func(inert string) bool { return strings.EqualFold(inert, name) }) {
+			continue
+		}
 		h.Write([]byte(name + "\x00" + cfg.ExtraHeaders[name] + "\x00"))
 	}
 	return fmt.Sprintf("%s|0|%x", cfg.URL, h.Sum(nil)[:8])
@@ -1554,11 +1567,11 @@ func loadFrontendSettings(cfg *GrafanaConfig) (frontendSettings, error) {
 		// starting. The namespace and the shared fields are cached separately, so
 		// the fetch is only skippable when both are present.
 		if cachedShared, sharedOK := sharedSettingsCache.Load(cfg.URL); sharedOK {
-			if cachedNS, nsOK := namespaceCache.Load(key); nsOK {
+			if cachedNS, nsOK := namespaceCache.Get(key); nsOK {
 				s := cachedShared.(sharedSettings)
 				return settingsResult{frontendSettings{
 					AppURL:    s.AppURL,
-					Namespace: cachedNS.(string),
+					Namespace: cachedNS,
 					Version:   s.Version,
 				}, nil}, nil
 			}
@@ -1584,7 +1597,7 @@ func loadFrontendSettings(cfg *GrafanaConfig) (frontendSettings, error) {
 		// An absent namespace is not cached: unlike the version, there is a
 		// cheap org-derived fallback, and caching the miss would pin it.
 		if settings.Namespace != "" {
-			namespaceCache.Store(key, settings.Namespace)
+			namespaceCache.Add(key, settings.Namespace)
 		}
 
 		return settingsResult{settings, nil}, nil
@@ -1708,7 +1721,14 @@ func doFetchFrontendSettings(ctx context.Context, cfg *GrafanaConfig) (frontendS
 //
 // Entries are written by loadFrontendSettings, so a fetch made for any consumer
 // of /api/frontend/settings warms this cache too.
-var namespaceCache sync.Map // map[string]string ("URL|orgID" -> namespace)
+//
+// It is bounded like the client caches: with no OrgID the key varies with the
+// caller's forwarded headers, so a header that changes on every request (a
+// request ID, say) would otherwise add an entry per call.
+var namespaceCache = func() *lru.Cache[string, string] {
+	c, _ := lru.New[string, string](clientCacheMaxSize) // fails only for a non-positive size
+	return c
+}()
 
 // orgNamespace derives a Kubernetes-style namespace from an org ID, matching
 // Grafana authlib's OrgNamespaceFormatter (org 1 / unset maps to "default").
@@ -1751,8 +1771,8 @@ func GrafanaNamespace(ctx context.Context) (string, error) {
 	cfg := GrafanaConfigFromContext(ctx)
 
 	key := frontendSettingsKey(&cfg)
-	if cached, ok := namespaceCache.Load(key); ok {
-		return cached.(string), nil
+	if cached, ok := namespaceCache.Get(key); ok {
+		return cached, nil
 	}
 
 	settings, err := loadFrontendSettings(&cfg)
