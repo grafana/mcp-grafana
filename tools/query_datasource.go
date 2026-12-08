@@ -58,7 +58,7 @@ type QueryDatasourceParams struct {
 	Queries       []map[string]any `json:"queries" jsonschema:"required,description=The queries of /api/ds/query: a unique refId and the fields of the data source\\, for example expr and legendFormat for Prometheus."`
 	From          dsTime           `json:"from,omitempty" jsonschema:"description=Start of the time range\\, in a format that /api/ds/query accepts\\, for example now-6h or epoch milliseconds. Defaults to now-1h."`
 	To            dsTime           `json:"to,omitempty" jsonschema:"description=End of the time range\\, in a format that /api/ds/query accepts\\, for example now or epoch milliseconds. Defaults to now."`
-	Type          dsChartType      `json:"type,omitempty"`
+	Type          dsChartType      `json:"type,omitempty" jsonschema:"description=Optional chart to draw. With no type\\, the chart comes from the data. get_chart_options gives the data that a chart needs."`
 	Unit          string           `json:"unit,omitempty" jsonschema:"minLength=1,description=Optional Grafana unit ID for all values\\, for example bytes\\, percent or reqps."`
 	Title         *dsTitle         `json:"title,omitempty" jsonschema:"description=Optional title of the chart\\, for example HTTP requests by handler. The chart shows it as a panel title."`
 	Options       map[string]any   `json:"options,omitempty" jsonschema:"description=Optional panel options of the chart\\, as in a Grafana panel JSON. Needs type. Do not guess: get_chart_options lists them."`
@@ -131,6 +131,17 @@ type QueryDatasourceResult struct {
 
 	// notes are for render_grafana_app, not for the App (tool.28, tool.29).
 	notes []string
+	// saveListed is true when the server lists save_chart, so the chart line names it (save.29).
+	saveListed bool
+}
+
+// AppChartLine tells the model the chart of the result, and the tools that take it (tool.46, save.29).
+func (r *QueryDatasourceResult) AppChartLine() string {
+	line := fmt.Sprintf("Chart: %s. get_chart_options lists its options.", r.Chart)
+	if r.saveListed {
+		line += " save_chart saves it to a dashboard."
+	}
+	return line
 }
 
 // AppNotes gives one note for each failed query (tool.29).
@@ -315,8 +326,9 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 			CapturedAt: capturedAt,
 			Results:    rawResults,
 		},
-		Save:  <-canSave,
-		notes: failedQueryNotes(results),
+		Save:       <-canSave,
+		notes:      failedQueryNotes(results),
+		saveListed: listed.dashboard || listed.notebook,
 	}
 	// The App links to Grafana when the Source knows a URL a browser can open (tool.27).
 	if url, err := grafanaBaseURLFromContext(ctx); err == nil {
@@ -490,7 +502,7 @@ var QueryDatasource = newQueryDatasource(saveListing{})
 
 // newQueryDatasource makes query_datasource. Its results say if the user can save to the listed targets (tool.51).
 func newQueryDatasource(listed saveListing) mcpgrafana.Tool {
-	return withChartDescription(mcpgrafana.MustTool(
+	return withOptionsNeedType(mcpgrafana.MustTool(
 		"query_datasource",
 		"Query any Grafana data source with /api/ds/query queries and return the frames for the Grafana App.",
 		func(ctx context.Context, args QueryDatasourceParams) (*mcp.CallToolResult, error) {
@@ -506,14 +518,12 @@ func newQueryDatasource(listed saveListing) mcpgrafana.Tool {
 	))
 }
 
-// withChartDescription gives the type argument the data shape of each chart. The registry makes the text, so a struct
-// tag cannot hold it.
-func withChartDescription(tool mcpgrafana.Tool) mcpgrafana.Tool {
+// withOptionsNeedType makes options and fieldConfig need type in the schema (tool.36). A struct tag cannot say it.
+func withOptionsNeedType(tool mcpgrafana.Tool) mcpgrafana.Tool {
 	var schema map[string]any
 	if err := json.Unmarshal(tool.Tool.InputSchema.(json.RawMessage), &schema); err != nil {
 		panic(err)
 	}
-	schema["properties"].(map[string]any)["type"].(map[string]any)["description"] = vizChartDescription()
 	schema["dependentRequired"] = map[string]any{"options": []string{"type"}, "fieldConfig": []string{"type"}}
 	body, err := json.Marshal(schema)
 	if err != nil {

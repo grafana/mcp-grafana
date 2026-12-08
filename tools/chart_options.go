@@ -3,6 +3,7 @@ package tools
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -11,6 +12,7 @@ import (
 
 	valueschema "github.com/google/jsonschema-go/jsonschema"
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
+	vizcontract "github.com/grafana/viz-contract"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -38,17 +40,60 @@ type chartOptionLists struct {
 }
 
 // vizChartOptions has the options of each chart, from the chart-options.json of the Renderer in the binary (tool.37).
-// The conformance tests set it (fixtures.18).
-var vizChartOptions = mustLoadChartOptions([]byte(mcpgrafana.VizChartOptionsJSON))
+// The conformance tests set it (fixtures.18). vizChartOptionsErr is the cause when that file does not pass the checks
+// of the start of the server: the server then lists no query_datasource and no get_chart_options (tool.48).
+var vizChartOptions, vizChartOptionsErr = loadChartOptions([]byte(mcpgrafana.VizChartOptionsJSON), []byte(mcpgrafana.VizRendererManifestJSON))
 
-func mustLoadChartOptions(data []byte) map[string]chartOptionLists {
+// ChartOptionsError is the cause when the chart-options.json in the binary is not correct, for the log of the server
+// (tool.48). Resolve then selects no tool of dsquery.
+func ChartOptionsError() error { return vizChartOptionsErr }
+
+// loadChartOptions reads a chart-options.json, after the checks of tool.48 and tool.49: its hash is the one of the
+// Renderer manifest, it validates against its schema, and it has each chart and the panel of each chart, and no other.
+func loadChartOptions(data, manifest []byte) (map[string]chartOptionLists, error) {
+	var renderer struct {
+		ChartOptionsSha256 string `json:"chartOptionsSha256"`
+	}
+	if err := json.Unmarshal(manifest, &renderer); err != nil {
+		return nil, fmt.Errorf("renderer.manifest.json: %w", err)
+	}
+	if hash := fmt.Sprintf("%x", sha256.Sum256(data)); hash != renderer.ChartOptionsSha256 {
+		return nil, fmt.Errorf("chart-options.json: its sha256 %s is not the chartOptionsSha256 %q of the Renderer manifest", hash, renderer.ChartOptionsSha256)
+	}
+	var schema valueschema.Schema
+	mustReadVizFile(vizcontract.Schemas(), "chart-options.schema.json", &schema)
+	resolved, err := schema.Resolve(nil)
+	if err != nil {
+		return nil, fmt.Errorf("chart-options.schema.json: %w", err)
+	}
+	var instance any
+	if err := json.Unmarshal(data, &instance); err != nil {
+		return nil, fmt.Errorf("chart-options.json: %w", err)
+	}
+	if err := resolved.Validate(instance); err != nil {
+		return nil, fmt.Errorf("chart-options.json: %w", err)
+	}
 	var file struct {
+		Panels map[string]json.RawMessage  `json:"panels"`
 		Charts map[string]chartOptionLists `json:"charts"`
 	}
 	if err := json.Unmarshal(data, &file); err != nil {
-		panic(fmt.Sprintf("chart-options.json: %v", err))
+		return nil, fmt.Errorf("chart-options.json: %w", err)
 	}
-	return file.Charts
+	var charts, panels []string
+	for _, chart := range vizCharts {
+		charts = append(charts, chart.Name)
+		panels = append(panels, chart.Panel)
+	}
+	slices.Sort(charts)
+	slices.Sort(panels)
+	if got := slices.Sorted(maps.Keys(file.Charts)); !slices.Equal(got, charts) {
+		return nil, fmt.Errorf("chart-options.json: charts has %v, and chart-types.json has %v", got, charts)
+	}
+	if got, want := slices.Sorted(maps.Keys(file.Panels)), slices.Compact(panels); !slices.Equal(got, want) {
+		return nil, fmt.Errorf("chart-options.json: panels has %v, and the charts have the panels %v", got, want)
+	}
+	return file.Charts, nil
 }
 
 // overrideForm is the form of an override, as the model reads it (tool.44).

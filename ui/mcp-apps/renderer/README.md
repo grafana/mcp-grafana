@@ -13,7 +13,8 @@ The release has these files:
 - `icons.json`: the SVG of each `@grafana/ui` icon that the Renderer can show. The App puts them in the icon cache
   before it draws (`renderer.15`).
 - `chart-options.json`: the options of each chart. The build copies it to `dist/`, and the Go server embeds it to
-  check the `options` and `fieldConfig` of `query_datasource` (viz-contract `tool.37`).
+  check the `options` and `fieldConfig` of `query_datasource` (viz-contract `tool.37`). The build also copies
+  `renderer.manifest.json`, so the server can check the hash of the file when it starts (`tool.48`).
 - `package.json`: the peers that the App bundles for the Renderer (viz-contract `renderer.9`).
 - `LICENSE`: the dataViz license.
 

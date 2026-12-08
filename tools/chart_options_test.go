@@ -4,9 +4,11 @@ package tools
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io/fs"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -24,15 +26,18 @@ func useFixtureChartOptions(t *testing.T) {
 	t.Helper()
 	data, err := fs.ReadFile(vizFixtures, "options/chart-options.json")
 	require.NoError(t, err)
+	var file struct{ Charts map[string]chartOptionLists }
+	require.NoError(t, json.Unmarshal(data, &file))
 	renderer := vizChartOptions
-	vizChartOptions = mustLoadChartOptions(data)
+	vizChartOptions = file.Charts
 	t.Cleanup(func() { vizChartOptions = renderer })
 }
 
-// The chart-options.json in the binary has the options of each chart and of no other (tool.48), and each default
-// validates against the schema of its option, so the Source can read each schema.
+// The CI check of tool.48 and tool.49: the chart-options.json in the binary passes the checks of the start of the
+// server. Each default also validates against the schema of its option, so the Source can read each schema.
 func TestRendererChartOptions(t *testing.T) {
-	assert.ElementsMatch(t, vizChartNames(), slices.Collect(maps.Keys(vizChartOptions)))
+	require.NoError(t, vizChartOptionsErr)
+	require.NotEmpty(t, vizChartOptions)
 	for chart, lists := range vizChartOptions {
 		for _, option := range slices.Concat(lists.Options, lists.FieldConfig) {
 			if option.Default == nil {
@@ -43,6 +48,63 @@ func TestRendererChartOptions(t *testing.T) {
 			assert.True(t, option.accepts(value), "%s: the default of %s must be %s", chart, option.Path, optionTypeText(option.Schema))
 		}
 	}
+}
+
+// A chart-options.json that is not correct does not load (tool.48, tool.49).
+func TestLoadChartOptionsRefusesAFileThatIsNotCorrect(t *testing.T) {
+	manifestOf := func(data []byte) []byte {
+		return fmt.Appendf(nil, `{"chartOptionsSha256":"%x"}`, sha256.Sum256(data))
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(file map[string]any)
+		want   string
+	}{
+		{"no entry for a chart", func(f map[string]any) { delete(f["charts"].(map[string]any), "stat") }, "charts has"},
+		{"no version for a panel", func(f map[string]any) { delete(f["panels"].(map[string]any), "grafana-echartsstat-panel") }, "panels has"},
+		{"not the schema", func(f map[string]any) { f["extra"] = true }, "chart-options.json: "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var file map[string]any
+			require.NoError(t, json.Unmarshal([]byte(mcpgrafana.VizChartOptionsJSON), &file))
+			tc.change(file)
+			data, err := json.Marshal(file)
+			require.NoError(t, err)
+			_, err = loadChartOptions(data, manifestOf(data))
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+	t.Run("not the hash of the manifest", func(t *testing.T) {
+		_, err := loadChartOptions([]byte(mcpgrafana.VizChartOptionsJSON), manifestOf([]byte("another file")))
+		require.ErrorContains(t, err, "sha256")
+	})
+}
+
+// With a file that is not correct, the server does as with no dsquery (tool.48).
+func TestResolveListsNoDsqueryWithoutChartOptions(t *testing.T) {
+	vizChartOptionsErr = errors.New("not correct")
+	t.Cleanup(func() { vizChartOptionsErr = nil })
+	sel := Resolve(Policy{Categories: []string{"prometheus", "rendering", "dsquery"}})
+	names := make([]string, len(sel.Tools))
+	for i, tool := range sel.Tools {
+		names[i] = tool.Tool.Name
+	}
+	assert.Contains(t, names, "render_grafana_app")
+	assert.NotContains(t, names, "get_chart_options")
+	assert.NotContains(t, names, "save_chart")
+	assert.False(t, sel.vizRenderer, "render_grafana_app does not list query_datasource")
+	for _, category := range sel.Categories {
+		assert.NotEqual(t, "dsquery", category.Name)
+	}
+}
+
+// The chart line follows the text line, and names save_chart when the server lists it (tool.46, save.29).
+func TestAppTextHasTheChartLine(t *testing.T) {
+	text := "Sent the query_datasource result to the Grafana App. The view draws after this result.\n"
+	result := &QueryDatasourceResult{Chart: "barchart", notes: []string{"Query B failed: bad"}}
+	assert.Equal(t, text+"Chart: barchart. get_chart_options lists its options.\nQuery B failed: bad", appText("query_datasource", result))
+	result.saveListed = true
+	assert.Equal(t, text+"Chart: barchart. get_chart_options lists its options. save_chart saves it to a dashboard.\nQuery B failed: bad", appText("query_datasource", result))
 }
 
 // The sets of fixtures.17 with no response.json: the Source gives invalid-options, and it does not query (tool.39).

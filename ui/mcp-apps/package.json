@@ -94,6 +94,7 @@
     "!dist/viz-renderer.js",
     "!dist/viz-renderer.hash",
     "!dist/chart-options.json",
+    "!dist/renderer.manifest.json",
     "styles.css",
     "theme.generated.css",
     "README.md"

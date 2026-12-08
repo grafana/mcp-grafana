@@ -108,6 +108,10 @@ func Resolve(p Policy) Selection {
 		if !slices.Contains(p.Categories, catalog[i].name) {
 			continue
 		}
+		// With a chart-options.json that is not correct, the server does as with no dsquery (tool.48, tool.49).
+		if catalog[i].name == "dsquery" && vizChartOptionsErr != nil {
+			continue
+		}
 		r := resolvedCategory{category: &catalog[i]}
 		// A denied tool shortens the description only once no tool behind
 		// a gate is left, as when the gate itself removes them.

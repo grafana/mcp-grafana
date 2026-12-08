@@ -39,9 +39,11 @@ function singleScript(): Plugin {
       }
       const hash = createHash('sha256').update(chunk.code).digest('hex').slice(0, 16);
       this.emitFile({ type: 'asset', fileName: VIZ_RENDERER_HASH_FILE, source: `${hash}\n` });
-      // Go embeds the chart options of the same Renderer release, byte for byte (viz-contract tool.37).
-      const chartOptions = readFileSync(resolve(packageRoot, 'renderer', 'chart-options.json'));
-      this.emitFile({ type: 'asset', fileName: 'chart-options.json', source: chartOptions });
+      // Go embeds the chart options of the same Renderer release, byte for byte (viz-contract tool.37), and the
+      // manifest that has their hash (tool.48).
+      for (const fileName of ['chart-options.json', 'renderer.manifest.json']) {
+        this.emitFile({ type: 'asset', fileName, source: readFileSync(resolve(packageRoot, 'renderer', fileName)) });
+      }
     },
   };
 }

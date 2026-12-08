@@ -339,7 +339,9 @@ func TestQueryDatasourceRejectsUnknownType(t *testing.T) {
 	body, err := json.Marshal(QueryDatasource.Tool.InputSchema)
 	require.NoError(t, err)
 	assert.Contains(t, string(body), `"sankey"`)
-	assert.Contains(t, string(body), `Each chart needs: timeseries (a time field and number fields)`)
+	// tool.50: the description of type does not list the data that each chart needs.
+	assert.Contains(t, string(body), `"description":"Optional chart to draw. With no type, the chart comes from the data. get_chart_options gives the data that a chart needs."`)
+	assert.NotContains(t, string(body), "a time field and number fields")
 }
 
 func TestQueryDatasourceTypeMismatchWhenNoChartFits(t *testing.T) {

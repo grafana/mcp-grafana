@@ -28,10 +28,19 @@ type appNoter interface {
 	AppNotes() []string
 }
 
-// appText is the text line of the tool result, then the notes of the source (tool.28, tool.30). The view draws after
-// the result, so the line does not say that it drew (#1655).
+// appChartLiner is implemented by a source's structured content to tell the model the chart that the source drew
+// (tool.46). The chart line is not a note: it is not cut, and maxAppNotes does not count it.
+type appChartLiner interface {
+	AppChartLine() string
+}
+
+// appText is the text line of the tool result, then the chart line and the notes of the source (tool.28, tool.30,
+// tool.46). The view draws after the result, so the line does not say that it drew (#1655).
 func appText(toolName string, content any) string {
 	text := fmt.Sprintf("Sent the %s result to the Grafana App. The view draws after this result.", toolName)
+	if liner, ok := content.(appChartLiner); ok {
+		text += "\n" + liner.AppChartLine()
+	}
 	noter, ok := content.(appNoter)
 	if !ok {
 		return text

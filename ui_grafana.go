@@ -30,6 +30,12 @@ var vizRendererHash string
 //go:embed ui/mcp-apps/dist/chart-options.json
 var VizChartOptionsJSON string
 
+// VizRendererManifestJSON is the manifest of that Renderer release. Its chartOptionsSha256 is the hash of
+// VizChartOptionsJSON (viz-contract delivery.21).
+//
+//go:embed ui/mcp-apps/dist/renderer.manifest.json
+var VizRendererManifestJSON string
+
 // vizRendererURI identifies the viz Renderer script that the Grafana App reads to draw query_datasource results
 // (#1589). It holds a hash of the script, so a new build gets a new URI and a host never runs a cached old one.
 var vizRendererURI = "ui://grafana/viz-renderer-" + strings.TrimSpace(vizRendererHash) + ".js"
