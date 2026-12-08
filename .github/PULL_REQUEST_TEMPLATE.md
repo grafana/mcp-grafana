@@ -44,6 +44,14 @@ Add a screenshot of the change.
 See "Reviewing MCP App changes" in contribute/testing.md.
 -->
 
+## Changelog entry
+
+<!--
+Optional. The PR title becomes the changelog line, so it must be a conventional commit.
+To write a better line, or more than one, see "Changelog entries" in CONTRIBUTING.md.
+Delete this section if the title is enough.
+-->
+
 ## Checklist
 
 - [ ] `mise run lint` and `mise run test-unit` pass locally

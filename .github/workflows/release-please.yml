@@ -1,0 +1,31 @@
+name: release-please
+
+# Keeps a release PR open with the next version and its CHANGELOG.md entry. Merging that PR creates the v* tag and the
+# GitHub Release. The tag starts release.yml and docker.yml.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # create-github-app-token reads the app key from Vault
+    steps:
+      # The app token, not GITHUB_TOKEN: a tag pushed with GITHUB_TOKEN starts no workflow.
+      - name: Generate GitHub App token
+        id: app-token
+        uses: grafana/shared-workflows/actions/create-github-app-token@5bbb526b1728ca57fbe1750c4c27ab6ab06171c2 # create-github-app-token/v1.0
+        with:
+          github_app: grafana-mcp-delivery-bot
+
+      - name: Run release-please
+        uses: googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848 # v5.0.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}

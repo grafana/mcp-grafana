@@ -90,6 +90,19 @@ A tool's cost is almost entirely its description and its JSON schema. If your de
 
 The changelog is generated automatically when a release is cut. PRs that touch `CHANGELOG.md` cause merge conflicts for everyone else. Leave it alone — your change will be picked up at release time.
 
+### Changelog entries
+
+Your PR title becomes the changelog line, and its type decides the next version: `fix` gives a patch release, `feat` a minor one. Other types, such as `chore` and `docs`, do not appear in the changelog. A CI check rejects a title that is not a conventional commit.
+
+To write a better line, or more than one, add this block to the PR description. It replaces the title in the changelog, and it also works on a PR that is already merged:
+
+```
+BEGIN_COMMIT_OVERRIDE
+feat(dashboard): save charts to new or existing dashboards
+fix(dashboard): stop waiting after the save timeout
+END_COMMIT_OVERRIDE
+```
+
 ## Conventions that CI enforces
 
 Run `mise run lint` and `mise run test-unit` before pushing. The specifics:

@@ -1,0 +1,24 @@
+name: PR title
+
+# The PR title becomes the squash commit subject. release-please reads only conventional commits, so a PR with another
+# title is left out of the changelog and does not count toward the next version.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  conventional:
+    name: Conventional commit title
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          re='^(feat|fix|chore|docs|test|ci|refactor|perf|build|style|revert)(\([^)]+\))?!?: .+'
+          if [[ ! "$TITLE" =~ $re ]]; then
+            echo "::error::The PR title must be a conventional commit, for example 'fix(loki): escape the label name'. See CONTRIBUTING.md."
+            exit 1
+          fi
