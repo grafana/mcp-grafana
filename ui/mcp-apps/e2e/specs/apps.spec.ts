@@ -136,6 +136,13 @@ for (const scenario of ['empty', 'error']) {
   });
 }
 
+test('the schema answer of a query_datasource call with no arguments is not a failed query', async ({ page }) => {
+  await page.goto('/?scenario=schema');
+  const app = page.frameLocator('#app').frameLocator('iframe');
+  await expect(app.getByText(/Preparing the data source query/).first()).toBeVisible();
+  await expect(app.getByText(/The query failed/)).toHaveCount(0);
+});
+
 test('interactive preview switches between metrics and trace using shared host', async ({ page }) => {
   await page.goto('/?scenario=metrics');
   const app = page.frameLocator('#app').frameLocator('iframe');

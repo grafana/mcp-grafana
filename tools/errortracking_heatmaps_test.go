@@ -43,6 +43,7 @@ func TestErrorTrackingHeatmaps(t *testing.T) {
 		method, path, _ := strings.Cut(route, " ")
 		mux.HandleFunc(method+" "+base+path, echo)
 	}
+	isolateFrontendSettings(t)
 	ts := httptest.NewServer(withFrontendSettings("stacks-11", mux.ServeHTTP))
 	t.Cleanup(ts.Close)
 	ctx := mcpgrafana.WithGrafanaConfig(t.Context(), mcpgrafana.GrafanaConfig{URL: ts.URL})

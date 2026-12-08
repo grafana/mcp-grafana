@@ -197,7 +197,8 @@ func fetchCallerIdentity(ctx context.Context, cfg *GrafanaConfig) (callerIdentit
 // callerIdentityFromContext resolves the caller via the client's cache when present.
 func callerIdentityFromContext(ctx context.Context) identityResult {
 	cfg := GrafanaConfigFromContext(ctx)
-	if gc := GrafanaClientFromContext(ctx); gc != nil && gc.identity != nil {
+	onBehalfOf := cfg.AccessToken != "" || cfg.IDToken != ""
+	if gc := GrafanaClientFromContext(ctx); gc != nil && gc.identity != nil && !onBehalfOf {
 		return gc.identity.lookup(ctx, &cfg)
 	}
 	id, status := fetchCallerIdentity(ctx, &cfg)

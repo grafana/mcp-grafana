@@ -133,7 +133,7 @@ func (dt *disabledTools) flagAllow() []string {
 	return allow
 }
 
-const defaultEnabledTools = "search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,snapshot,plugin,api,config,provisioning,docs,user"
+const defaultEnabledTools = "search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,dsquery,snapshot,plugin,api,config,provisioning,docs,user"
 
 type disabledTools struct {
 	enabledTools string
@@ -755,7 +755,7 @@ func (ca *callerAuthConfig) addFlags() {
 	flag.StringVar(&ca.header, "server-auth-header", "", "Header callers send the --server-auth-token in. Falls back to the "+serverAuthHeaderEnvVar+" environment variable, then to "+mcpgrafana.DefaultCallerAuthHeader+". Any header other than Authorization takes the raw token or \"Bearer <token>\", and must not be listed in GRAFANA_FORWARD_HEADERS.")
 	flag.BoolVar(&ca.requireUserCredentials, "require-user-credentials", false, "Per-user mode for streamable-http: every call must carry its own Grafana credential (X-Grafana-Service-Account-Token, basic auth, or a forwarded Authorization, Cookie or --user-identity-headers header) or it is rejected with 401, and the server refuses to start if a shared credential is configured (GRAFANA_SERVICE_ACCOUNT_TOKEN, GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE, GRAFANA_API_KEY, GRAFANA_USERNAME, GRAFANA_PASSWORD, a credential or forwarded header in GRAFANA_EXTRA_HEADERS, userinfo in GRAFANA_URL, or --tls-cert-file/--tls-key-file). Falls back to "+requireUserCredentialsEnvVar+".")
 	flag.StringVar(&ca.userIdentityHeaders, "user-identity-headers", "", "Comma-separated forwarded headers that identify the Grafana user in --require-user-credentials mode, such as the auth proxy header X-WEBAUTH-USER. Each must also be in GRAFANA_FORWARD_HEADERS. Authorization and Cookie always count. Falls back to "+userIdentityHeadersEnvVar+".")
-	flag.BoolVar(&ca.logToolCalls, "log-tool-calls", false, "Log one info line per tool call with the caller's Grafana user (from /api/user, cached per credential for 5m), tool name, datasource UID, result, identity_status, identity_cached and duration. Includes grafana_uid when the profile has a UID. Tool arguments are never logged. Falls back to "+logToolCallsEnvVar+".")
+	flag.BoolVar(&ca.logToolCalls, "log-tool-calls", false, "Log one info line per tool call with the caller's Grafana user (from /api/user, cached per credential for 5m except on-behalf-of calls, which fetch it on each call), tool name, datasource UID, result, identity_status, identity_cached and duration. Includes grafana_uid when the profile has a UID. Tool arguments are never logged. Falls back to "+logToolCallsEnvVar+".")
 	flag.BoolVar(&ca.filterToolsByPermissions, "filter-tools-by-permissions", false, "Leave a tool out of tools/list when it declares required Grafana actions and the caller holds none of them in the connection's org, as /api/access-control/user/permissions reports (cached per credential for 1m). One held action keeps a tool, so a write tool that also declares a read action stays visible. When the lookup fails, the full list is returned; with --dynamic-multi-org nothing is filtered. Falls back to "+filterToolsEnvVar+".")
 }
 
@@ -915,6 +915,18 @@ func (hsc httpSecurityConfig) policy(addresses ...string) mcpgrafana.HostOriginP
 		AllowedHosts:   hosts,
 		AllowedOrigins: splitAndTrim(hsc.allowedOrigins),
 	}
+}
+
+// keepPrometheusEnforcement turns dsquery off when --prometheus-enforced-matchers is set and the operator did not
+// name the categories: query_datasource sends PromQL unfiltered, and dsquery is in the default set. An operator who
+// names dsquery in --enabled-tools or in the config file keeps it, with the warning of
+// warnPrometheusEnforcementBypasses.
+func (dt *disabledTools) keepPrometheusEnforcement(matchers string, categoriesSet bool) {
+	if matchers == "" || categoriesSet || dt.dsquery {
+		return
+	}
+	dt.dsquery = true
+	slog.Info("dsquery is off: query_datasource does not apply --prometheus-enforced-matchers. Name dsquery in --enabled-tools to turn it on.")
 }
 
 // warnPrometheusEnforcementBypasses logs, at startup, every enabled tool through
@@ -1704,6 +1716,7 @@ func main() {
 	if !setFlags["config"] {
 		*configPath = os.Getenv(configEnvVar)
 	}
+	categoriesSet := setFlags["enabled-tools"]
 	if *configPath != "" {
 		cfg, err := loadConfigFile(*configPath)
 		if err != nil {
@@ -1711,7 +1724,9 @@ func main() {
 			os.Exit(2)
 		}
 		dt.applyConfig(cfg.Tools, setFlags)
+		categoriesSet = categoriesSet || cfg.Tools.Categories != nil
 	}
+	dt.keepPrometheusEnforcement(gc.prometheusEnforcedMatchers, categoriesSet)
 
 	if err := gc.applyLokiGuardrailEnv(setFlags); err != nil {
 		fmt.Fprintln(os.Stderr, err)

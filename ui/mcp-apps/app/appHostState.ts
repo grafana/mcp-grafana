@@ -132,6 +132,9 @@ export type AppHostState = {
 };
 
 const WAITING = 'Waiting for query results…';
+/** A part of the text of the schema answer of render_grafana_app (schemaAnswerMarker in tools/app.go). */
+const SCHEMA_ANSWER = 'Schema of arguments:';
+const PREPARING ='Preparing the data source query. The chart draws after the next call.';
 const MESSAGE_FAILED = 'The chat did not take the message. Copy the text into the chat.';
 const MESSAGE_TOO_LONG = 'This point has too much text to send to the chat.';
 const UNAVAILABLE = 'Interactive view unavailable; data remains available in the tool output.';
@@ -313,6 +316,15 @@ export function createAppHostState(app: App): AppHostState {
   };
 
   app.ontoolresult = (response) => {
+    // A query_datasource call with no arguments asks the server for the schema of the tool. The answer is a tool
+    // error for the model, and no query ran, so the view does not say that a query failed (#1826). The text of the
+    // answer tells it from other errors of such a call: the App does not get the arguments when the model leaves
+    // them out, and a call with no arguments can fail in other ways.
+    const schemaAnswer = response.content?.some((item) => item.type === 'text' && item.text.includes(SCHEMA_ANSWER));
+    if (response.isError && schemaAnswer) {
+      set({ ...nextCall(), ...NO_VIEW, isError: false, status: PREPARING });
+      return;
+    }
     if (response.isError) {
       set({
         ...nextCall(),

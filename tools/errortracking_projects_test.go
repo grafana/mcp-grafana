@@ -75,6 +75,7 @@ func TestErrorTrackingProjectsRead(t *testing.T) {
 		}
 		reply(w, page)
 	})
+	isolateFrontendSettings(t)
 	ts := httptest.NewServer(withFrontendSettings("stacks-11", mux.ServeHTTP))
 	t.Cleanup(ts.Close)
 	ctx := mcpgrafana.WithGrafanaConfig(t.Context(), mcpgrafana.GrafanaConfig{URL: ts.URL})

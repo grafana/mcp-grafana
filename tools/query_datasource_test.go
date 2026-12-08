@@ -420,3 +420,41 @@ func TestQueryDatasourcePicksStatForOneRow(t *testing.T) {
 	assert.False(t, result.IsError)
 	assert.NotNil(t, posted)
 }
+
+// query_datasource posts through doDSQueryRaw, so --loki-enforced-matchers applies to it: dsquery in the default set
+// is no way around the enforcement (#1821).
+func TestQueryDatasourceAppliesLokiEnforcedMatchers(t *testing.T) {
+	var posted map[string]any
+	grafana := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/datasources/uid/logs":
+			_, _ = w.Write([]byte(`{"uid":"logs","name":"Loki","type":"loki"}`))
+		case "/api/ds/query":
+			body, _ := io.ReadAll(r.Body)
+			assert.NoError(t, json.Unmarshal(body, &posted))
+			_, _ = w.Write([]byte(dsQueryResponse))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(grafana.Close)
+	call := func(arguments string) (*mcp.CallToolResult, error) {
+		return QueryDatasource.Handler(enforceTestCtx(grafana, true), &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
+			Name: "query_datasource", Arguments: json.RawMessage(arguments),
+		}})
+	}
+
+	_, err := call(`{"datasourceUid":"logs","queries":[{"refId":"A","expr":"{app=\"secret\"}"}]}`)
+	require.NoError(t, err)
+	require.NotNil(t, posted, "the query reached /api/ds/query")
+	expr := posted["queries"].([]any)[0].(map[string]any)["expr"].(string)
+	assert.Contains(t, expr, `agent_safe="true"`, "the enforced matcher is in the LogQL that Grafana gets")
+
+	// A Loki query that the matchers cannot go into is refused, not sent.
+	posted = nil
+	result, err := call(`{"datasourceUid":"logs","queries":[{"refId":"A","rawSql":"select 1"}]}`)
+	refused := err != nil || (result != nil && result.IsError)
+	assert.True(t, refused)
+	assert.Nil(t, posted)
+}

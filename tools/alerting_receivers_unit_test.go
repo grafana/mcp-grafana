@@ -19,6 +19,7 @@ import (
 func receiversServer(t *testing.T, receivers []map[string]any, served bool) (*httptest.Server, *[]string) {
 	t.Helper()
 	var paths []string
+	isolateFrontendSettings(t)
 	server := httptest.NewServer(withFrontendSettings("stacks-1", func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.URL.Path)
 		w.Header().Set("Content-Type", "application/json")
