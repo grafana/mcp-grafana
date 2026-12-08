@@ -1,0 +1,146 @@
+name: Publish MCP shell
+
+# Publishes ui/mcp-apps to npm as @grafana/mcp-shell (#1649). A release is a change of the version in
+# ui/mcp-apps/package.json on main: the workflow publishes that version if npm does not have it, then creates the tag
+# mcp-shell/v<version>. The tag prefix keeps this release apart from the server release: release.yml and docker.yml
+# run only for tags that start with v.
+# The workflow runs only from main, so each run uses a workflow file and a commit that a pull request reviewed. A tag
+# starts no publish: a tag can name a commit that is not on main, with a changed copy of this file.
+# The npm-publish environment must allow only the main branch. That rule, not the `if` of the job, stops a run of a
+# changed copy of this file from another branch.
+# npm trusted publishing names this file and the npm-publish environment. Do not rename them.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ui/mcp-apps/package.json"
+  # To publish again after a failed run. Select the main branch.
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: publish-mcp-shell
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish to npm
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: npm-publish
+      url: https://www.npmjs.com/package/@grafana/mcp-shell
+    permissions:
+      contents: read
+      id-token: write # npm trusted publishing; it also adds provenance
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # Node and pnpm as pinned in mise.toml and mise.lock. pnpm installs and builds. The npm of Node publishes:
+      # npm trusted publishing needs npm 11.5.1 or later.
+      - name: Set up mise
+        uses: ./.github/actions/setup-mise
+        with:
+          # Do not use any caches when creating a release.
+          cache: false
+          tools: node pnpm
+
+      - name: Read the version
+        id: version
+        # No release if npm has the version: most changes of package.json do not change the version, and a re-run
+        # after npm accepted the upload goes green instead of failing.
+        # npm view exits 1 with E404 for a version that is not published. Any other error stops the run.
+        run: |
+          version="$(jq -r .version ui/mcp-apps/package.json)"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::$version in ui/mcp-apps/package.json is not <major>.<minor>.<patch>"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # A version with a pre-release part does not become the latest version on npm.
+          if [[ "$version" == *-* ]]; then
+            echo "dist_tag=next" >> "$GITHUB_OUTPUT"
+          else
+            echo "dist_tag=latest" >> "$GITHUB_OUTPUT"
+          fi
+          err="$RUNNER_TEMP/npm-view-error.txt"
+          if npm view "@grafana/mcp-shell@$version" version >/dev/null 2>"$err"; then
+            echo "$version is already published. No release."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif grep -q E404 "$err"; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            cat "$err"
+            exit 1
+          fi
+
+      - name: Install dependencies
+        if: steps.version.outputs.publish == 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Check and build
+        if: steps.version.outputs.publish == 'true'
+        working-directory: ui/mcp-apps
+        run: pnpm run typecheck && pnpm test && pnpm run build
+
+      - name: Fail if the embedded bundles differ from the build
+        if: steps.version.outputs.publish == 'true'
+        run: |
+          if ! git diff --exit-code -- ui; then
+            echo "::error::ui/*/dist is out of sync with sources. Run 'mise run build-ui' locally and commit."
+            exit 1
+          fi
+
+      - name: Publish
+        if: steps.version.outputs.publish == 'true'
+        working-directory: ui/mcp-apps
+        env:
+          DIST_TAG: ${{ steps.version.outputs.dist_tag }}
+        run: |
+          # npm adds a LICENSE file of the package directory to the tarball. The license is at the repository root.
+          cp ../../LICENSE LICENSE
+          npm publish --ignore-scripts --tag "$DIST_TAG"
+
+  tag:
+    name: Tag the release
+    # Its own job, so that the job with the npm identity cannot write to the repository.
+    # It runs in each run, not only in the run that publishes: if this job fails after the publish, the next run
+    # finds the version on npm, publishes nothing, and still creates the tag.
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # create the tag
+    steps:
+      - name: Create the tag
+        # The tag names the commit of the release. In the run that publishes, that is the commit of the run. In a
+        # later run, main can have newer commits, so the commit comes from gitHead, which npm records at publish.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.publish.outputs.version }}
+          PUBLISHED_NOW: ${{ needs.publish.outputs.publish }}
+        run: |
+          tag="mcp-shell/v$VERSION"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --silent 2>/dev/null; then
+            echo "$tag already exists"
+            exit 0
+          fi
+          if [ "$PUBLISHED_NOW" = true ]; then
+            sha="$GITHUB_SHA"
+          else
+            sha="$(npm view "@grafana/mcp-shell@$VERSION" gitHead)"
+          fi
+          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::npm has no commit for $VERSION. Create $tag by hand on the commit of the release."
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$sha" --silent
+          echo "Created $tag at $sha"
