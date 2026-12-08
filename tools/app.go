@@ -63,6 +63,7 @@ func AddAppTool(s *mcp.Server, sources ...mcpgrafana.Tool) {
 	tool.Register(s)
 	if readsVizRenderer(sources) {
 		mcpgrafana.RegisterVizRendererTool(s)
+		GetChartOptions.Register(s)
 	}
 }
 

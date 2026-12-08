@@ -322,6 +322,7 @@ var rbacFixtures = map[string]rbacFixture{
 			return map[string]any{"dashboard": map[string]any{"uid": uid, "title": uid, "panels": []any{}}, "message": "mcp rbac test"}
 		},
 	},
+	"get_chart_options": {args: map[string]any{"type": "timeseries"}},
 	"save_chart": {
 		setup: func(t *testing.T, api rbacAPI) map[string]any {
 			uid := rbacUnique("mcp-rbac")

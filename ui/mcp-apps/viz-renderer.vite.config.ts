@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
@@ -38,6 +39,9 @@ function singleScript(): Plugin {
       }
       const hash = createHash('sha256').update(chunk.code).digest('hex').slice(0, 16);
       this.emitFile({ type: 'asset', fileName: VIZ_RENDERER_HASH_FILE, source: `${hash}\n` });
+      // Go embeds the chart options of the same Renderer release, byte for byte (viz-contract tool.37).
+      const chartOptions = readFileSync(resolve(packageRoot, 'renderer', 'chart-options.json'));
+      this.emitFile({ type: 'asset', fileName: 'chart-options.json', source: chartOptions });
     },
   };
 }

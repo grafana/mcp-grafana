@@ -299,13 +299,12 @@ func TestQueryDatasourceTypeAndUnit(t *testing.T) {
 	assert.Equal(t, "streamgraph", content.Chart)
 	assert.Equal(t, "grafana-echartsstream-panel", content.Panel.Type)
 	assert.Equal(t, map[string]any{"streamChartType": "river"}, content.Panel.Options)
-	require.NotNil(t, content.Panel.FieldConfig)
-	assert.Equal(t, "reqps", content.Panel.FieldConfig.Defaults.Unit)
+	unit := map[string]any{"defaults": map[string]any{"unit": "reqps"}}
+	assert.Equal(t, unit, content.Panel.FieldConfig)
 	require.NotEmpty(t, content.Alternatives)
 	for _, alternative := range content.Alternatives {
 		assert.NotEqual(t, "streamgraph", alternative.Chart)
-		require.NotNil(t, alternative.Panel.FieldConfig)
-		assert.Equal(t, "reqps", alternative.Panel.FieldConfig.Defaults.Unit)
+		assert.Equal(t, unit, alternative.Panel.FieldConfig)
 	}
 	body, err := json.Marshal(content)
 	require.NoError(t, err)

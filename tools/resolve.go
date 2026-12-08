@@ -102,6 +102,7 @@ func Resolve(p Policy) Selection {
 	var sel Selection
 	var sources []mcpgrafana.Tool
 	saveListed := false
+	var companions []mcpgrafana.Tool
 	var resolved []resolvedCategory
 	for i := range catalog {
 		if !slices.Contains(p.Categories, catalog[i].name) {
@@ -136,7 +137,11 @@ func Resolve(p Policy) Selection {
 				continue
 			}
 			if spec.kind == appCompanion {
-				saveListed = true
+				if tool.Tool.Name == SaveChart.Tool.Name {
+					saveListed = true
+				} else {
+					companions = append(companions, tool)
+				}
 				continue
 			}
 			sel.Tools = append(sel.Tools, tool)
@@ -151,6 +156,9 @@ func Resolve(p Policy) Selection {
 	if viewerBuilt {
 		sel.Tools = append(sel.Tools, newAppTool(sources...))
 		sel.vizRenderer = readsVizRenderer(sources)
+		if sel.vizRenderer {
+			sel.Tools = append(sel.Tools, companions...)
+		}
 	}
 	for _, r := range resolved {
 		exposed := r.listed || viewerBuilt && (r.hostsViewer || r.appSourceOnly)

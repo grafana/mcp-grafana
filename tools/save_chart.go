@@ -109,6 +109,10 @@ func saveChart(ctx context.Context, args SaveChartParams) (*mcp.CallToolResult, 
 	if err != nil {
 		return nil, err
 	}
+	// The options of the chart are checked before any read (save.33).
+	if _, _, problems := checkChartOptions(chart); len(problems) > 0 {
+		return invalidChartOptions(string(chart.Type), problems), nil
+	}
 	core, err := coreSavePanel(chart)
 	if err != nil {
 		return nil, err
@@ -175,8 +179,7 @@ func checkSaveArgs(args SaveChartParams) (chart QueryDatasourceParams, from, to 
 		return
 	}
 
-	// The chart is checked as the arguments of query_datasource (tool.4). The Source takes no chart options yet
-	// (tool.37), so options and fieldConfig are unknown keys.
+	// The chart is checked as the arguments of query_datasource (tool.4).
 	body, err := json.Marshal(args.Chart)
 	if err != nil {
 		return

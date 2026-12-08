@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -9,8 +10,8 @@ import (
 )
 
 // The core panel of a chart (viz-contract save.1 to save.10): the core Grafana panel that is nearest to the chart, from
-// registry/core-panels.json. The Source has no chart-options.json yet (tool.37), so a chart has no chart options, and
-// the core panel gets only the preset of its row, the title and the unit.
+// registry/core-panels.json. The chart-options.json of the Renderer gives the place of each chart option in it
+// (delivery.25).
 
 type coreRow struct {
 	Chart        string         `json:"chart"`
@@ -68,20 +69,118 @@ func coreSavePanel(chart QueryDatasourceParams) (corePanel, error) {
 		return corePanel{}, fmt.Errorf("%s has no core Grafana panel, and save_chart saves a core panel, so a Grafana without the %s plugin can draw it. The chart is not saved. Charts with a core panel: %s", chart.Type, panel, strings.Join(with, ", "))
 	}
 
-	defaults := map[string]any{}
-	dropped := []string{}
+	lists := vizChartOptions[string(chart.Type)]
+	core := map[string]map[string]any{"options": deepCopy(row.Options), "fieldConfig": {}}
+	// place gives the place of an option in the core panel: the core of its entry (delivery.25), or the same path for
+	// a standard field option that the core panel registers (save.10). With no place, the root is "".
+	place := func(entry *chartOption, path string, field bool) (root, corePath string) {
+		switch {
+		case entry != nil && entry.Core != nil:
+			return entry.Core.Root, entry.Core.Path
+		case field && slices.Contains(row.FieldOptions, path):
+			return "fieldConfig", path
+		}
+		return "", ""
+	}
+
+	// The unit of the arguments is the unit of fieldConfig.defaults (tool.22).
+	fieldDefaults := map[string]any{}
+	if set, ok := chart.FieldConfig["defaults"].(map[string]any); ok {
+		maps.Copy(fieldDefaults, set)
+	}
 	if chart.Unit != "" {
-		if slices.Contains(row.FieldOptions, "unit") {
-			defaults["unit"] = chart.Unit
-		} else {
-			dropped = append(dropped, "fieldConfig.defaults.unit")
+		fieldDefaults["unit"] = chart.Unit
+	}
+	roots := []struct {
+		name   string
+		set    map[string]any
+		list   []chartOption
+		field  bool
+		values map[string]any
+		other  map[string]string
+	}{
+		{name: "options.", set: chart.Options, list: lists.Options},
+		{name: "fieldConfig.defaults.", set: fieldDefaults, list: lists.FieldConfig, field: true},
+	}
+	// Step 1 of save.3: the default of each entry with a place, if the panel of the chart does not have the option.
+	for i := range roots {
+		r := &roots[i]
+		r.values, r.other = findOptions(r.set, r.list)
+		for j := range r.list {
+			entry := &r.list[j]
+			root, path := place(entry, entry.Path, r.field)
+			if _, set := r.values[entry.Path]; set || root == "" || entry.Default == nil {
+				continue
+			}
+			var value any
+			if err := json.Unmarshal(entry.Default, &value); err != nil {
+				return corePanel{}, fmt.Errorf("chart-options.json: default of %s: %w", entry.Path, err)
+			}
+			setPath(core[root], path, value)
+		}
+	}
+	// Step 2: the value of each carried option. The other paths are dropped options (save.5), but not a path of the
+	// options of the chart row: the type and the preset of the core panel take its place.
+	var preset map[string]any
+	if c := vizChartByName(vizCharts, string(chart.Type)); c != nil {
+		preset = c.Options
+	}
+	dropped := []string{}
+	for _, r := range roots {
+		var drop []string
+		for j := range r.list {
+			entry := &r.list[j]
+			value, set := r.values[entry.Path]
+			if !set {
+				continue
+			}
+			if root, path := place(entry, entry.Path, r.field); root != "" {
+				setPath(core[root], path, value)
+			} else {
+				drop = append(drop, entry.Path)
+			}
+		}
+		// A path that is not an option of the chart.
+		for path := range r.other {
+			first, _, _ := strings.Cut(path, ".")
+			if root, _ := place(nil, path, r.field); root != "" {
+				core[root][path] = r.set[path]
+			} else if _, ofRow := preset[first]; r.field || !ofRow {
+				// shortcut: a path of the row is found by its first key, because each row option is one key now;
+				// compare whole paths when a row of chart-types.json gets a nested option.
+				drop = append(drop, path)
+			}
+		}
+		slices.Sort(drop)
+		for _, path := range drop {
+			dropped = append(dropped, r.name+path)
+		}
+	}
+	// save.4: an override keeps its carried properties. With none, it is not in the core panel.
+	overrides := []any{}
+	chartOverrides, _ := chart.FieldConfig["overrides"].([]any)
+	for n, o := range chartOverrides {
+		override, _ := o.(map[string]any)
+		properties, _ := override["properties"].([]any)
+		var carried []any
+		for _, p := range properties {
+			property, _ := p.(map[string]any)
+			id, _ := property["id"].(string)
+			if root, path := place(chartOptionByPath(lists.FieldConfig, id), id, true); root == "fieldConfig" {
+				carried = append(carried, map[string]any{"id": path, "value": property["value"]})
+			} else {
+				dropped = append(dropped, fmt.Sprintf("fieldConfig.overrides[%d].%s", n, id))
+			}
+		}
+		if len(carried) > 0 {
+			overrides = append(overrides, map[string]any{"matcher": override["matcher"], "properties": carried})
 		}
 	}
 	panel := map[string]any{
 		"type":          row.Panel,
 		"pluginVersion": coreVersion,
-		"options":       deepCopy(row.Options),
-		"fieldConfig":   map[string]any{"defaults": defaults, "overrides": []any{}},
+		"options":       core["options"],
+		"fieldConfig":   map[string]any{"defaults": core["fieldConfig"], "overrides": overrides},
 	}
 	if title := chart.Title.text(); title != "" {
 		panel["title"] = title

@@ -61,6 +61,8 @@ type QueryDatasourceParams struct {
 	Type          dsChartType      `json:"type,omitempty"`
 	Unit          string           `json:"unit,omitempty" jsonschema:"minLength=1,description=Optional Grafana unit ID for all values\\, for example bytes\\, percent or reqps."`
 	Title         *dsTitle         `json:"title,omitempty" jsonschema:"description=Optional title of the chart\\, for example HTTP requests by handler. The chart shows it as a panel title."`
+	Options       map[string]any   `json:"options,omitempty" jsonschema:"description=Optional panel options of the chart\\, as in a Grafana panel JSON. Needs type. Do not guess: get_chart_options lists them."`
+	FieldConfig   map[string]any   `json:"fieldConfig,omitempty" jsonschema:"description=Optional field options of the chart: defaults and overrides\\, as in a Grafana panel JSON. Needs type. get_chart_options lists them."`
 }
 
 // dsTitle is the title of the chart (tool.31). The schema is that of the contract: some text that is not white space,
@@ -166,22 +168,35 @@ type dsPanel struct {
 	Type        string         `json:"type"`
 	Title       string         `json:"title,omitempty"`
 	Options     map[string]any `json:"options"`
-	FieldConfig *dsFieldConfig `json:"fieldConfig,omitempty"`
-}
-
-type dsFieldConfig struct {
-	Defaults struct {
-		Unit string `json:"unit"`
-	} `json:"defaults"`
+	FieldConfig map[string]any `json:"fieldConfig,omitempty"`
 }
 
 // dsPanelOf makes the panel of a chart: the panel ID and the options of its row, and the unit and the title of the
 // arguments (tool.22, tool.31).
 func dsPanelOf(chart vizChart, unit, title string) dsPanel {
-	panel := dsPanel{Type: chart.Panel, Title: title, Options: maps.Clone(chart.Options)}
+	panel := dsPanel{Type: chart.Panel, Title: title, Options: deepCopy(chart.Options)}
 	if unit != "" {
-		panel.FieldConfig = &dsFieldConfig{}
-		panel.FieldConfig.Defaults.Unit = unit
+		panel.FieldConfig = map[string]any{"defaults": map[string]any{"unit": unit}}
+	}
+	return panel
+}
+
+// withChartOptions adds the checked options and fieldConfig of the arguments to the panel of the chart of type
+// (tool.41). It writes only the options that the arguments have (tool.42).
+func (panel dsPanel) withChartOptions(args QueryDatasourceParams, options, defaults map[string]any) dsPanel {
+	for path, value := range options {
+		setPath(panel.Options, path, value)
+	}
+	if args.FieldConfig == nil {
+		return panel
+	}
+	panel.FieldConfig = maps.Clone(args.FieldConfig)
+	if defaults != nil || args.Unit != "" {
+		defaults = nested(defaults)
+		if args.Unit != "" {
+			defaults["unit"] = args.Unit
+		}
+		panel.FieldConfig["defaults"] = defaults
 	}
 	return panel
 }
@@ -216,6 +231,10 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 	if err := args.Title.validate(); err != nil {
 		return nil, err
 	}
+	// The options belong to the chart of type, so the Source never applies them to a chart that it picks (tool.36).
+	if args.Type == "" && (args.Options != nil || args.FieldConfig != nil) {
+		return nil, fmt.Errorf("options and fieldConfig need type")
+	}
 	from, to, err := resolveDSRange(args.From, args.To, dsNow())
 	if err != nil {
 		return nil, err
@@ -223,6 +242,11 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 	queries, err := prepareDSQueries(args.DatasourceUID, args.Queries, from, to)
 	if err != nil {
 		return nil, err
+	}
+	// The check of the options runs before the query (tool.39).
+	options, defaults, problems := checkChartOptions(args)
+	if invalid := invalidChartOptions(string(args.Type), problems); invalid != nil {
+		return invalid, nil
 	}
 	// The check of save.available runs next to the query (tool.51).
 	canSave := make(chan dsSave, 1)
@@ -284,7 +308,7 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 	}
 	result := &QueryDatasourceResult{
 		Chart:        chart.Name,
-		Panel:        dsPanelOf(*chart, args.Unit, args.Title.text()),
+		Panel:        dsPanelOf(*chart, args.Unit, args.Title.text()).withChartOptions(args, options, defaults),
 		Alternatives: alternatives,
 		Data: dsData{
 			Range:      dsRange{From: from.UnixMilli(), To: to.UnixMilli()},
@@ -490,6 +514,7 @@ func withChartDescription(tool mcpgrafana.Tool) mcpgrafana.Tool {
 		panic(err)
 	}
 	schema["properties"].(map[string]any)["type"].(map[string]any)["description"] = vizChartDescription()
+	schema["dependentRequired"] = map[string]any{"options": []string{"type"}, "fieldConfig": []string{"type"}}
 	body, err := json.Marshal(schema)
 	if err != nil {
 		panic(err)

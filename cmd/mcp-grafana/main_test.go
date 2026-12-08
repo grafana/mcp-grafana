@@ -1944,12 +1944,13 @@ func TestProcessTools_EnableWriteToolsAloneChangesNothing(t *testing.T) {
 }
 
 // --enable-query is documented as a shorthand for naming the four raw-SQL
-// query tools in --enable-write-tools; this pins that equivalence.
+// query tools in --enable-write-tools; this pins that equivalence. It also
+// keeps query_datasource, which get_chart_options is listed with.
 func TestProcessTools_EnableQueryIsAliasForEnableWriteTools(t *testing.T) {
 	viaEnableQuery := registerAllCategories(t, disabledTools{write: true, enableQuery: true})
 	viaWriteTools := registerAllCategories(t, disabledTools{
 		write:              true,
-		writeToolOverrides: "query_sql,query_influxdb",
+		writeToolOverrides: "query_sql,query_influxdb,query_datasource",
 	})
 	assert.Equal(t, viaEnableQuery, viaWriteTools)
 }

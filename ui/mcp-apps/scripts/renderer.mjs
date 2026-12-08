@@ -27,7 +27,14 @@ export const SIGNER = `https://github.com/${REPOSITORY}/.github/workflows/releas
 export const ISSUER = 'https://token.actions.githubusercontent.com';
 export const PROVENANCE = 'https://slsa.dev/provenance/v1';
 // Files the App and its tests read. A release without one of them cannot be pinned.
-export const REQUIRED_FILES = ['renderer.js', 'renderer.manifest.json', 'renderer.d.ts', 'icons.json', 'package.json'];
+export const REQUIRED_FILES = [
+  'renderer.js',
+  'renderer.manifest.json',
+  'renderer.d.ts',
+  'icons.json',
+  'package.json',
+  'chart-options.json',
+];
 
 const TAG = /^grafana-echarts-renderer\/v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
 // A file name from the pin or from a release: no directory part, so a write cannot leave renderer/.
