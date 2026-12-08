@@ -24,7 +24,7 @@ const (
 	appSource
 	appSourceOnly
 	appViewer
-	// appCompanion is listed only next to a render_grafana_app that draws query_datasource (save.26).
+	// appCompanion is listed only next to a render_grafana_app that draws query_datasource (save.26, tool.43).
 	appCompanion
 )
 
@@ -254,7 +254,7 @@ var catalog = []category{
 		},
 	},
 	{name: "dsquery", description: "Data source queries: Chart the queries of any data source with render_grafana_app (query_datasource).", tools: []toolSpec{
-		asAppSourceOnly(writeQuery(QueryDatasource)), asAppCompanion(write(SaveChart)),
+		asAppSourceOnly(writeQuery(QueryDatasource)), asAppCompanion(write(SaveChart)), asAppCompanion(read(GetChartOptions)),
 	}},
 	{name: "plugin", description: "Plugins: Check whether Grafana plugins are installed and fetch plugin details.", tools: []toolSpec{
 		read(SearchPlugins), read(GetPlugin),

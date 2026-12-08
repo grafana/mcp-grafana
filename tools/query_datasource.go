@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -58,9 +59,11 @@ type QueryDatasourceParams struct {
 	Queries       []map[string]any `json:"queries" jsonschema:"required,description=The queries of /api/ds/query: a unique refId and the fields of the data source\\, for example expr and legendFormat for Prometheus."`
 	From          dsTime           `json:"from,omitempty" jsonschema:"description=Start of the time range\\, in a format that /api/ds/query accepts\\, for example now-6h or epoch milliseconds. Defaults to now-1h."`
 	To            dsTime           `json:"to,omitempty" jsonschema:"description=End of the time range\\, in a format that /api/ds/query accepts\\, for example now or epoch milliseconds. Defaults to now."`
-	Type          dsChartType      `json:"type,omitempty"`
+	Type          dsChartType      `json:"type,omitempty" jsonschema:"description=Optional chart to draw. With no type\\, the chart comes from the data. get_chart_options gives the data that a chart needs."`
 	Unit          string           `json:"unit,omitempty" jsonschema:"minLength=1,description=Optional Grafana unit ID for all values\\, for example bytes\\, percent or reqps."`
 	Title         *dsTitle         `json:"title,omitempty" jsonschema:"description=Optional title of the chart\\, for example HTTP requests by handler. The chart shows it as a panel title."`
+	Options       map[string]any   `json:"options,omitempty" jsonschema:"description=Optional panel options of the chart\\, as in a Grafana panel JSON. Needs type. Do not guess: get_chart_options lists them."`
+	FieldConfig   map[string]any   `json:"fieldConfig,omitempty" jsonschema:"description=Optional field options of the chart: defaults and overrides\\, as in a Grafana panel JSON. Needs type. get_chart_options lists them."`
 }
 
 // dsTitle is the title of the chart (tool.31). The schema is that of the contract: some text that is not white space,
@@ -129,6 +132,21 @@ type QueryDatasourceResult struct {
 
 	// notes are for render_grafana_app, not for the App (tool.28, tool.29).
 	notes []string
+	// listed has the tools that the server lists, so the chart line names only those.
+	listed saveListing
+}
+
+// AppChartLine tells the model the chart of the result, and the tools that take it (tool.46, save.29). It names a
+// tool only when the server lists it.
+func (r *QueryDatasourceResult) AppChartLine() string {
+	line := fmt.Sprintf("Chart: %s.", r.Chart)
+	if !r.listed.noChartOptions {
+		line += " get_chart_options lists its options."
+	}
+	if r.listed.dashboard || r.listed.notebook {
+		line += " save_chart saves it to a dashboard."
+	}
+	return line
 }
 
 // AppNotes gives one note for each failed query (tool.29).
@@ -159,29 +177,44 @@ type dsSave struct {
 	Notebook  bool `json:"notebook"`
 }
 
-// saveListing says which save_chart targets the server lists.
-type saveListing struct{ dashboard, notebook bool }
+// saveListing says which tools the server lists next to query_datasource: the targets of save_chart, and
+// get_chart_options. The zero value has no save_chart and has get_chart_options. noChartOptions is true when the
+// policy of the server denies get_chart_options: the texts for the model then do not name that tool.
+type saveListing struct{ dashboard, notebook, noChartOptions bool }
 
 type dsPanel struct {
 	Type        string         `json:"type"`
 	Title       string         `json:"title,omitempty"`
 	Options     map[string]any `json:"options"`
-	FieldConfig *dsFieldConfig `json:"fieldConfig,omitempty"`
-}
-
-type dsFieldConfig struct {
-	Defaults struct {
-		Unit string `json:"unit"`
-	} `json:"defaults"`
+	FieldConfig map[string]any `json:"fieldConfig,omitempty"`
 }
 
 // dsPanelOf makes the panel of a chart: the panel ID and the options of its row, and the unit and the title of the
 // arguments (tool.22, tool.31).
 func dsPanelOf(chart vizChart, unit, title string) dsPanel {
-	panel := dsPanel{Type: chart.Panel, Title: title, Options: maps.Clone(chart.Options)}
+	panel := dsPanel{Type: chart.Panel, Title: title, Options: deepCopy(chart.Options)}
 	if unit != "" {
-		panel.FieldConfig = &dsFieldConfig{}
-		panel.FieldConfig.Defaults.Unit = unit
+		panel.FieldConfig = map[string]any{"defaults": map[string]any{"unit": unit}}
+	}
+	return panel
+}
+
+// withChartOptions adds the checked options and fieldConfig of the arguments to the panel of the chart of type
+// (tool.41). It writes only the options that the arguments have (tool.42).
+func (panel dsPanel) withChartOptions(args QueryDatasourceParams, options, defaults map[string]any) dsPanel {
+	for path, value := range options {
+		setPath(panel.Options, path, value)
+	}
+	if args.FieldConfig == nil {
+		return panel
+	}
+	panel.FieldConfig = maps.Clone(args.FieldConfig)
+	if defaults != nil || args.Unit != "" {
+		defaults = nested(defaults)
+		if args.Unit != "" {
+			defaults["unit"] = args.Unit
+		}
+		panel.FieldConfig["defaults"] = defaults
 	}
 	return panel
 }
@@ -216,6 +249,10 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 	if err := args.Title.validate(); err != nil {
 		return nil, err
 	}
+	// The options belong to the chart of type, so the Source never applies them to a chart that it picks (tool.36).
+	if args.Type == "" && (args.Options != nil || args.FieldConfig != nil) {
+		return nil, fmt.Errorf("options and fieldConfig need type")
+	}
 	from, to, err := resolveDSRange(args.From, args.To, dsNow())
 	if err != nil {
 		return nil, err
@@ -223,6 +260,11 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 	queries, err := prepareDSQueries(args.DatasourceUID, args.Queries, from, to)
 	if err != nil {
 		return nil, err
+	}
+	// The check of the options runs before the query (tool.39).
+	options, defaults, problems := checkChartOptions(args)
+	if invalid := invalidChartOptions(string(args.Type), problems, listed); invalid != nil {
+		return invalid, nil
 	}
 	// The check of save.available runs next to the query (tool.51).
 	canSave := make(chan dsSave, 1)
@@ -284,15 +326,16 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 	}
 	result := &QueryDatasourceResult{
 		Chart:        chart.Name,
-		Panel:        dsPanelOf(*chart, args.Unit, args.Title.text()),
+		Panel:        dsPanelOf(*chart, args.Unit, args.Title.text()).withChartOptions(args, options, defaults),
 		Alternatives: alternatives,
 		Data: dsData{
 			Range:      dsRange{From: from.UnixMilli(), To: to.UnixMilli()},
 			CapturedAt: capturedAt,
 			Results:    rawResults,
 		},
-		Save:  <-canSave,
-		notes: failedQueryNotes(results),
+		Save:   <-canSave,
+		notes:  failedQueryNotes(results),
+		listed: listed,
 	}
 	// The App links to Grafana when the Source knows a URL a browser can open (tool.27).
 	if url, err := grafanaBaseURLFromContext(ctx); err == nil {
@@ -466,7 +509,7 @@ var QueryDatasource = newQueryDatasource(saveListing{})
 
 // newQueryDatasource makes query_datasource. Its results say if the user can save to the listed targets (tool.51).
 func newQueryDatasource(listed saveListing) mcpgrafana.Tool {
-	return withChartDescription(mcpgrafana.MustTool(
+	return withOptionsNeedType(mcpgrafana.MustTool(
 		"query_datasource",
 		"Query any Grafana data source with /api/ds/query queries and return the frames for the Grafana App.",
 		func(ctx context.Context, args QueryDatasourceParams) (*mcp.CallToolResult, error) {
@@ -479,20 +522,26 @@ func newQueryDatasource(listed saveListing) mcpgrafana.Tool {
 		mcpgrafana.WithDestructiveHintAnnotation(true),
 		mcpgrafana.WithOpenWorldHintAnnotation(false),
 		mcpgrafana.RequiresPermissions(datasourceQuery...),
-	))
+	), listed)
 }
 
-// withChartDescription gives the type argument the data shape of each chart. The registry makes the text, so a struct
-// tag cannot hold it.
-func withChartDescription(tool mcpgrafana.Tool) mcpgrafana.Tool {
+// chartOptionsHint matches a sentence of a description that names get_chart_options.
+var chartOptionsHint = regexp.MustCompile(` [^."]*get_chart_options[^."]*\.`)
+
+// withOptionsNeedType makes options and fieldConfig need type in the schema (tool.36). A struct tag cannot say it.
+// For a server that does not list get_chart_options, it also removes the sentences that name that tool.
+func withOptionsNeedType(tool mcpgrafana.Tool, listed saveListing) mcpgrafana.Tool {
 	var schema map[string]any
 	if err := json.Unmarshal(tool.Tool.InputSchema.(json.RawMessage), &schema); err != nil {
 		panic(err)
 	}
-	schema["properties"].(map[string]any)["type"].(map[string]any)["description"] = vizChartDescription()
+	schema["dependentRequired"] = map[string]any{"options": []string{"type"}, "fieldConfig": []string{"type"}}
 	body, err := json.Marshal(schema)
 	if err != nil {
 		panic(err)
+	}
+	if listed.noChartOptions {
+		body = chartOptionsHint.ReplaceAll(body, nil)
 	}
 	tool.Tool.InputSchema = json.RawMessage(body)
 	return tool

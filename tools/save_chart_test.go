@@ -90,6 +90,7 @@ func TestSaveChartCoreVersion(t *testing.T) {
 }
 
 func TestSaveChartCorePanel(t *testing.T) {
+	useFixtureChartOptions(t)
 	var cases struct {
 		Cases []struct {
 			Description string
@@ -107,10 +108,8 @@ func TestSaveChartCorePanel(t *testing.T) {
 				title := dsTitle(title)
 				chart.Title = &title
 			}
-			if fc, ok := c.Panel["fieldConfig"].(map[string]any); ok {
-				defaults, _ := fc["defaults"].(map[string]any)
-				chart.Unit, _ = defaults["unit"].(string)
-			}
+			chart.Options, _ = c.Panel["options"].(map[string]any)
+			chart.FieldConfig, _ = c.Panel["fieldConfig"].(map[string]any)
 			got, err := coreSavePanel(chart)
 			if c.Core == nil {
 				require.Error(t, err)
@@ -118,9 +117,6 @@ func TestSaveChartCorePanel(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
-			if needsChartOptions(c.Chart, c.Panel, c.Core) {
-				t.Skip("needs the chart-options.json of the Renderer (tool.37)")
-			}
 			// The Source adds the data source and the queries of the chart to the saved panel itself.
 			delete(c.Core, "datasource")
 			delete(c.Core, "targets")
@@ -128,25 +124,6 @@ func TestSaveChartCorePanel(t *testing.T) {
 			assert.Equal(t, append([]string{}, c.Dropped...), got.dropped)
 		})
 	}
-}
-
-// needsChartOptions reports if a case of core-panel.json needs chart options, which the Source does not read yet: the
-// panel has an option that is not the preset of the chart or the unit, or the core panel has a default of an entry.
-func needsChartOptions(chart string, panel, core map[string]any) bool {
-	vc, row := vizChartByName(vizCharts, chart), coreRowByName(chart)
-	if vc == nil || row == nil {
-		return true
-	}
-	onlyUnit := func(fc any) bool {
-		m, _ := fc.(map[string]any)
-		defaults, _ := m["defaults"].(map[string]any)
-		overrides, _ := m["overrides"].([]any)
-		return len(overrides) == 0 && (len(defaults) == 0 || len(defaults) == 1 && defaults["unit"] != nil)
-	}
-	return panel["options"] != nil && !assert.ObjectsAreEqual(panel["options"], vc.Options) ||
-		!onlyUnit(panel["fieldConfig"]) ||
-		!assert.ObjectsAreEqual(core["options"], row.Options) ||
-		!onlyUnit(core["fieldConfig"])
 }
 
 func saveRoundTrip(t *testing.T, v any) map[string]any {
@@ -376,6 +353,7 @@ func saveResultText(r *mcp.CallToolResult) string { return r.Content[0].(*mcp.Te
 
 // TestSaveChartErrors runs the sets of fixtures.31, with a v1 and a v2 dashboard when the set reads one.
 func TestSaveChartErrors(t *testing.T) {
+	useFixtureChartOptions(t)
 	for _, dir := range []string{"save-conflict", "save-forbidden", "save-forbidden-read", "save-not-found", "save-not-found-folder", "save-invalid-options"} {
 		var args json.RawMessage
 		var answers struct{ Read, Write string }
@@ -399,9 +377,6 @@ func TestSaveChartErrors(t *testing.T) {
 				name = dir + "/v2"
 			}
 			t.Run(name, func(t *testing.T) {
-				if hasChartOptions(t, target.Chart) {
-					t.Skip("the pinned Renderer has no chart-options.json")
-				}
 				f := &fakeSaveGrafana{read: answers.Read, write: answers.Write, v2: v2, version: coreVersion}
 				got := callSaveChart(t, f, args)
 				require.True(t, got.IsError, saveResultText(got))
@@ -452,7 +427,10 @@ func TestSaveChartNewDashboard(t *testing.T) {
 	assert.Equal(t, "timeseries", panel["type"])
 	assert.Equal(t, coreVersion, panel["pluginVersion"])
 	assert.Equal(t, "HTTP requests", panel["title"])
-	assert.Equal(t, map[string]any{"defaults": map[string]any{"unit": "reqps"}, "overrides": []any{}}, panel["fieldConfig"])
+	// The defaults also have the default of each chart option of the Renderer that has a place (save.3).
+	fieldConfig := panel["fieldConfig"].(map[string]any)
+	assert.Equal(t, "reqps", fieldConfig["defaults"].(map[string]any)["unit"])
+	assert.Equal(t, []any{}, fieldConfig["overrides"])
 	assert.Equal(t, map[string]any{"uid": "lgtm-prometheus"}, panel["datasource"])
 	target := panel["targets"].([]any)[0].(map[string]any)
 	assert.Equal(t, "sum(rate(http_requests_total[5m]))", target["expr"])
@@ -568,13 +546,16 @@ func TestSaveChartRefusals(t *testing.T) {
 		{name: "older Grafana", version: "11.4.0", target: map[string]any{"title": "T"}, want: "version 11.4.0"},
 		{name: "unknown version", version: "", target: map[string]any{"title": "T"}, want: "not known"},
 		{name: "no core panel", version: "12.3.0", target: map[string]any{"title": "T"}, chart: func(c map[string]any) { c["type"] = "boxplot" }, want: "boxplot has no core Grafana panel"},
+		{name: "no core panel, before the options (save.60)", version: "12.3.0", target: map[string]any{"title": "T"}, chart: func(c map[string]any) {
+			c["type"], c["options"] = "sankey", map[string]any{"notAnOption": 1}
+		}, want: "sankey has no core Grafana panel"},
 		{name: "two targets", version: "12.3.0", target: map[string]any{"title": "T", "dashboardUid": "x"}, want: "only one target"},
 		{name: "no target", version: "12.3.0", target: map[string]any{}, want: "give dashboardUid"},
 		{name: "folder of a dashboard that exists", version: "12.3.0", target: map[string]any{"dashboardUid": "x", "folderUid": "f"}, want: "folderUid needs title"},
 		{name: "no data source", version: "12.3.0", target: map[string]any{"title": "T"}, chart: func(c map[string]any) { delete(c, "datasourceUid") }, want: "chart: datasourceUid is required"},
 		{name: "unknown type", version: "12.3.0", target: map[string]any{"title": "T"}, chart: func(c map[string]any) { c["type"] = "nope" }, want: "chart: type must be one of"},
 		{name: "no type", version: "12.3.0", target: map[string]any{"title": "T"}, chart: func(c map[string]any) { delete(c, "type") }, want: "type is required"},
-		{name: "unknown key", version: "12.3.0", target: map[string]any{"title": "T"}, chart: func(c map[string]any) { c["options"] = map[string]any{} }, want: "unknown field"},
+		{name: "unknown key", version: "12.3.0", target: map[string]any{"title": "T"}, chart: func(c map[string]any) { c["panel"] = map[string]any{} }, want: "unknown field"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			chart := saveTestChart()

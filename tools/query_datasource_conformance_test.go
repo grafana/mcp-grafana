@@ -99,16 +99,6 @@ func adjustExpectedAlternatives(t *testing.T, args json.RawMessage, want map[str
 	want["alternatives"] = alternatives
 }
 
-// hasChartOptions reports if the arguments of a set have options or fieldConfig. The Source takes them only with the
-// chart-options.json of the Renderer (tool.37), and no release ships it yet (grafana/dataviz#358). Remove the skip
-// when the pinned Renderer has it.
-func hasChartOptions(t *testing.T, args json.RawMessage) bool {
-	t.Helper()
-	var a struct{ Options, FieldConfig json.RawMessage }
-	require.NoError(t, json.Unmarshal(args, &a))
-	return a.Options != nil || a.FieldConfig != nil
-}
-
 // hasDataLines reports a set that asks for dataLines, an argument the Source does not have yet.
 func hasDataLines(t *testing.T, args json.RawMessage) bool {
 	t.Helper()
@@ -118,6 +108,7 @@ func hasDataLines(t *testing.T, args json.RawMessage) bool {
 }
 
 func TestQueryDatasourceConformance(t *testing.T) {
+	useFixtureChartOptions(t)
 	for _, dir := range vizSourceFixtures(t) {
 		t.Run(dir, func(t *testing.T) {
 			var args json.RawMessage
@@ -138,9 +129,6 @@ func TestQueryDatasourceConformance(t *testing.T) {
 			require.True(t, readFixtureJSON(t, dir, "result.json", &want))
 			if chart, _ := wantResult["chart"].(string); vizHeldCharts[chart] {
 				t.Skipf("the pinned Renderer does not draw %s", chart)
-			}
-			if hasChartOptions(t, args) {
-				t.Skip("the pinned Renderer has no chart-options.json")
 			}
 			if hasDataLines(t, args) {
 				t.Skip("query_datasource has no dataLines argument yet")

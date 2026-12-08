@@ -12,7 +12,7 @@ import { extractToolPayload, parsePrometheusResult } from './parsePrometheusResu
 import { parseTraceResult } from './parseTraceResult';
 import { vizMessageText, vizQueryMessageText } from './vizMessage';
 import { vizFailureContext, vizModelContext } from './vizModelContext';
-import { runVizRefresh, toolError, withType } from './vizRefresh';
+import { forChart, runVizRefresh, toolError, withType } from './vizRefresh';
 import {
   parseSearchHits,
   runVizSave,
@@ -409,8 +409,9 @@ export function createAppHostState(app: App): AppHostState {
   const refreshViz = async (request: RefreshRequest) => {
     const { vizArgs, viz, vizChart, generation } = snapshot;
     if (!vizArgs || !viz) return { error: 'There is no query to refresh.' };
-    // Ask for the picked chart, so it doesn't change under the user (refresh.9).
-    const asked = vizChart ? withType(vizArgs, vizChart) : vizArgs;
+    // Ask for the picked chart, so it doesn't change under the user (refresh.9). Another chart than the one of
+    // type gets no options, and the new result then has none, so the kept arguments lose them too.
+    const asked = vizChart ? forChart(vizArgs, vizChart) : vizArgs;
     lastRefresh = request.id;
     const stale = () => lastRefresh !== request.id || snapshot.generation !== generation;
     const call = (args: VizArgs) =>

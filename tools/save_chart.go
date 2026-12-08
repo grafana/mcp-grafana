@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/grafana/grafana-openapi-client-go/client/dashboards"
@@ -104,14 +103,20 @@ func errSaveNotFound(kind string) error {
 	return saveError(fmt.Sprintf("save-not-found: The %s of the target does not exist. The chart is not saved.", kind))
 }
 
-func saveChart(ctx context.Context, args SaveChartParams) (*mcp.CallToolResult, error) {
+func saveChart(ctx context.Context, args SaveChartParams, listed saveListing) (*mcp.CallToolResult, error) {
 	chart, from, to, err := checkSaveArgs(args)
 	if err != nil {
 		return nil, err
 	}
+	// The check of the core panel is before the check of the options (save.60), so the App does not save again with
+	// no options (save.51) a chart that the Source then refuses.
 	core, err := coreSavePanel(chart)
 	if err != nil {
 		return nil, err
+	}
+	// The options of the chart are checked before any read (save.33).
+	if _, _, problems := checkChartOptions(chart); len(problems) > 0 {
+		return invalidChartOptions(string(chart.Type), problems, listed), nil
 	}
 	if err := checkCoreVersion(mcpgrafana.GrafanaVersion(ctx)); err != nil {
 		return nil, err
@@ -175,8 +180,7 @@ func checkSaveArgs(args SaveChartParams) (chart QueryDatasourceParams, from, to 
 		return
 	}
 
-	// The chart is checked as the arguments of query_datasource (tool.4). The Source takes no chart options yet
-	// (tool.37), so options and fieldConfig are unknown keys.
+	// The chart is checked as the arguments of query_datasource (tool.4).
 	body, err := json.Marshal(args.Chart)
 	if err != nil {
 		return
@@ -527,19 +531,20 @@ func saveAccess(ctx context.Context) (dashboard, notebook bool) {
 }
 
 // SaveChart saves to a dashboard or a notebook.
-var SaveChart = newSaveChart(true)
+var SaveChart = newSaveChart(saveListing{dashboard: true, notebook: true})
 
-// saveChartDashboardOnly is the save_chart of a server that does not list the notebook tools: it refuses a notebook
-// target before any call to Grafana.
-var saveChartDashboardOnly = sync.OnceValue(func() mcpgrafana.Tool { return newSaveChart(false) })
-
-func newSaveChart(notebook bool) mcpgrafana.Tool {
-	handler := saveChart
+// newSaveChart makes save_chart. On a server that does not list the notebook tools, it refuses a notebook target
+// before any call to Grafana.
+func newSaveChart(listed saveListing) mcpgrafana.Tool {
+	save := func(ctx context.Context, args SaveChartParams) (*mcp.CallToolResult, error) {
+		return saveChart(ctx, args, listed)
+	}
+	handler := save
 	perms := []string{
 		"dashboards:read", "dashboards:write", "dashboards:create", "datasources:read",
 		"dashboard.grafana.app/dashboards:get", "dashboard.grafana.app/dashboards:update",
 	}
-	if notebook {
+	if listed.notebook {
 		perms = append(perms,
 			"notebooks:read", "notebooks:write", "notebooks:create",
 			"dashboard.grafana.app/notebooks:get", "dashboard.grafana.app/notebooks:update",
@@ -550,7 +555,7 @@ func newSaveChart(notebook bool) mcpgrafana.Tool {
 			if args.NotebookUID != nil || args.NotebookTitle != nil {
 				return nil, fmt.Errorf("this server does not save to notebooks: give dashboardUid or title")
 			}
-			return saveChart(ctx, args)
+			return save(ctx, args)
 		}
 	}
 	return mcpgrafana.MustTool(

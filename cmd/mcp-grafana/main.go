@@ -577,6 +577,9 @@ func (dt *disabledTools) processTools(s *mcp.Server) {
 			slog.Info("Disabling tools", "category", name)
 		}
 	}
+	if err := tools.ChartOptionsError(); err != nil && slices.Contains(p.Categories, "dsquery") {
+		slog.Error("dsquery is off: the chart-options.json of the viz Renderer in this binary is not correct", "error", err)
+	}
 	tools.Resolve(p).Register(s)
 }
 
