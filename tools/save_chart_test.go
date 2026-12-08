@@ -546,6 +546,9 @@ func TestSaveChartRefusals(t *testing.T) {
 		{name: "older Grafana", version: "11.4.0", target: map[string]any{"title": "T"}, want: "version 11.4.0"},
 		{name: "unknown version", version: "", target: map[string]any{"title": "T"}, want: "not known"},
 		{name: "no core panel", version: "12.3.0", target: map[string]any{"title": "T"}, chart: func(c map[string]any) { c["type"] = "boxplot" }, want: "boxplot has no core Grafana panel"},
+		{name: "no core panel, before the options (save.60)", version: "12.3.0", target: map[string]any{"title": "T"}, chart: func(c map[string]any) {
+			c["type"], c["options"] = "sankey", map[string]any{"notAnOption": 1}
+		}, want: "sankey has no core Grafana panel"},
 		{name: "two targets", version: "12.3.0", target: map[string]any{"title": "T", "dashboardUid": "x"}, want: "only one target"},
 		{name: "no target", version: "12.3.0", target: map[string]any{}, want: "give dashboardUid"},
 		{name: "folder of a dashboard that exists", version: "12.3.0", target: map[string]any{"dashboardUid": "x", "folderUid": "f"}, want: "folderUid needs title"},

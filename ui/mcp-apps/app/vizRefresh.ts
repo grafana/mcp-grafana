@@ -27,6 +27,16 @@ export function withoutOptions(args: VizArgs): VizArgs {
   return rest as VizArgs;
 }
 
+/**
+ * `args` for the chart on screen, with that chart as `type`. The options belong to the chart of `type` (tool.36), so
+ * another chart gets none. The App keeps them in `args`: when the user switches back, the chart of `type` still shows
+ * them from the last result, and a refresh or a save then sends what the user sees. refresh.18 removes them at the
+ * switch instead, so a save after a switch back then loses options that are on screen.
+ */
+export function forChart(args: VizArgs, chart: string): VizArgs {
+  return withType(chart === args.type ? args : withoutOptions(args), chart);
+}
+
 /** The code and the message of a tool error (tool.25): `code: message`. A text with no code is all message. */
 export function toolError(result: CallResult): { code?: string; message: string } {
   const text = result.content?.find((c) => c.type === 'text')?.text ?? '';

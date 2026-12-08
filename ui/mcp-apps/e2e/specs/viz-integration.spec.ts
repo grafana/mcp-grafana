@@ -275,6 +275,34 @@ test('a refresh that gets invalid-options calls again with no options and says s
   await expect(notice).toHaveCount(0);
 });
 
+test('a save sends the options only with the chart of the model on screen (tool.36)', async ({ page }) => {
+  // With refresh=invalid-options, the arguments of the chart have options.
+  await page.goto('/?refresh=invalid-options&save=available');
+  const app = appFrame(page);
+  await rendered(app);
+  const pick = async (from: string, to: string) => {
+    await app.getByRole('button', { name: `Chart: ${from}` }).click();
+    await app.getByRole('option', { name: to, exact: true }).click();
+    await rendered(app);
+  };
+  const save = async (title: string) => {
+    await app.getByRole('button', { name: 'Save', exact: true }).click();
+    const form = app.getByRole('dialog', { name: 'Save to a dashboard' });
+    await form.getByRole('textbox', { name: 'Title' }).fill(title);
+    await form.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(form).toHaveCount(0);
+  };
+  const saved = async () => (await events(page, 'tool-call'))
+    .filter((call) => call.name === 'save_chart').map(({ arguments: a }) => a.chart);
+
+  await pick('Time series', 'Bar chart');
+  await save('Bars');
+  // After a switch back, the chart of the model still shows its options, so the save has them.
+  await pick('Bar chart', 'Time series');
+  await save('Lines');
+  await expect.poll(saved).toEqual([{ ...retryArgs, type: 'barchart' }, staleArgs]);
+});
+
 test('real Go tool result renders and refreshes through MCP', async ({ page }) => {
   const datasourceUid = `e2e-${randomUUID()}`;
   await page.goto(`/?scenario=go&datasource=${datasourceUid}`);

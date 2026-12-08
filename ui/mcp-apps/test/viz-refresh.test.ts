@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { chartChanged, optionsDropped, runVizRefresh, toolError, withType } from '../app/vizRefresh';
+import { chartChanged, forChart, optionsDropped, runVizRefresh, toolError, withType } from '../app/vizRefresh';
+import { saveChartArgs } from '../app/vizSave';
 import type { VizArgs } from '../app/vizSpec';
 import { readVizFixture } from './vizFixtures';
 
@@ -71,6 +72,17 @@ describe('runVizRefresh', () => {
 
     const { type: _type, ...untyped } = args;
     expect(call).toHaveBeenLastCalledWith(untyped);
+  });
+
+  it('keeps the options for the chart of type only (tool.36)', () => {
+    const withOptions = { ...args, options: { lineWidth: 2 }, fieldConfig: {} };
+    expect(forChart(withOptions, 'timeseries')).toEqual(withOptions);
+    expect(forChart(withOptions, 'barchart')).toEqual({ ...args, type: 'barchart' });
+    expect(saveChartArgs(withOptions, 'timeseries', { title: 'T' })).toEqual({ title: 'T', chart: withOptions });
+    expect(saveChartArgs(withOptions, 'barchart', { title: 'T' })).toEqual({
+      title: 'T',
+      chart: { ...args, type: 'barchart' },
+    });
   });
 
   it('adds no notice when the picked chart is the old one', async () => {

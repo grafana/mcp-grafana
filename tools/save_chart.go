@@ -109,13 +109,15 @@ func saveChart(ctx context.Context, args SaveChartParams) (*mcp.CallToolResult, 
 	if err != nil {
 		return nil, err
 	}
-	// The options of the chart are checked before any read (save.33).
-	if _, _, problems := checkChartOptions(chart); len(problems) > 0 {
-		return invalidChartOptions(string(chart.Type), problems), nil
-	}
+	// The check of the core panel is before the check of the options (save.60), so the App does not save again with
+	// no options (save.51) a chart that the Source then refuses.
 	core, err := coreSavePanel(chart)
 	if err != nil {
 		return nil, err
+	}
+	// The options of the chart are checked before any read (save.33).
+	if _, _, problems := checkChartOptions(chart); len(problems) > 0 {
+		return invalidChartOptions(string(chart.Type), problems), nil
 	}
 	if err := checkCoreVersion(mcpgrafana.GrafanaVersion(ctx)); err != nil {
 		return nil, err

@@ -184,15 +184,36 @@ describe('pickVizChart', () => {
     expect(state.getSnapshot().vizArgs).toEqual(fixture('args.json'));
   });
 
-  it('removes the options of the chart of the model from the last arguments (refresh.18)', () => {
-    const { app, state } = shown();
+  describe('with options of the chart of the model (refresh.18)', () => {
     const typed = { ...fixture('args.json'), type: 'timeseries' };
-    app.ontoolinput?.({
-      arguments: { toolName: 'query_datasource', arguments: { ...typed, options: { lineWidth: 2 }, fieldConfig: {} } },
+    const withOptions = { ...typed, options: { lineWidth: 2 }, fieldConfig: {} };
+
+    function shownWithOptions() {
+      const h = shown();
+      h.app.ontoolinput?.({ arguments: { toolName: 'query_datasource', arguments: withOptions } });
+      h.app.ontoolresult?.(ok(fixture('result.json')));
+      return h;
+    }
+    const refreshed = (h: ReturnType<typeof shown>) => h.callServerTool.mock.calls.at(-1)![0].arguments.arguments;
+
+    it('sends no options for another chart, and then does not keep them', async () => {
+      const h = shownWithOptions();
+      h.state.pickVizChart('barchart');
+      expect(h.state.getSnapshot().vizArgs).toEqual(withOptions);
+      await h.state.refreshViz({ id: 'r1', cause: 'refresh' });
+      expect(refreshed(h)).toEqual({ ...typed, type: 'barchart' });
+      // The new result has no options for a chart, so the kept arguments have none.
+      expect(h.state.getSnapshot().vizArgs).toEqual(typed);
     });
-    app.ontoolresult?.(ok(fixture('result.json')));
-    state.pickVizChart('barchart');
-    expect(state.getSnapshot().vizArgs).toEqual(typed);
+
+    it('sends the options again after a switch back to the chart of the model, which still shows them', async () => {
+      const h = shownWithOptions();
+      h.state.pickVizChart('barchart');
+      h.state.pickVizChart('timeseries');
+      await h.state.refreshViz({ id: 'r1', cause: 'refresh' });
+      expect(refreshed(h)).toEqual(withOptions);
+      expect(h.state.getSnapshot().vizArgs).toEqual(withOptions);
+    });
   });
 
   it('refreshes with the picked chart as type, apart from the last arguments (refresh.8, refresh.9)', async () => {

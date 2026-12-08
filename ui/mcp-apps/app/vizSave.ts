@@ -3,7 +3,7 @@ import registry from '@grafana/viz-contract/registry/messages.json';
 import type { App } from '@modelcontextprotocol/ext-apps';
 
 import { extractToolPayload } from './parsePrometheusResult';
-import { toolError, withType } from './vizRefresh';
+import { forChart, toolError } from './vizRefresh';
 import type { VizArgs, VizResult } from './vizSpec';
 
 // A save of the chart to a dashboard (viz-contract 9-save.md, save.46 to save.58).
@@ -75,7 +75,7 @@ export function saveKinds(result: VizResult | undefined): SaveKind[] {
 
 /** The arguments of save_chart: the target, and the last tool arguments with the chart on screen as type (save.48). */
 export function saveChartArgs(args: VizArgs, chart: string, target: SaveTarget): Record<string, unknown> {
-  return { ...target, chart: withType(args, chart) };
+  return { ...target, chart: forChart(args, chart) };
 }
 
 const SAVE_CHAT_PATTERN = registry.messages.find((m) => m.code === 'save-chart')!.message;
