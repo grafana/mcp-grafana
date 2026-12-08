@@ -12,7 +12,7 @@ import { extractToolPayload, parsePrometheusResult } from './parsePrometheusResu
 import { parseTraceResult } from './parseTraceResult';
 import { vizMessageText, vizQueryMessageText } from './vizMessage';
 import { vizFailureContext, vizModelContext } from './vizModelContext';
-import { runVizRefresh, toolError, withType } from './vizRefresh';
+import { runVizRefresh, toolError, withoutOptions, withType } from './vizRefresh';
 import {
   parseSearchHits,
   runVizSave,
@@ -269,10 +269,10 @@ export function createAppHostState(app: App): AppHostState {
   };
 
   const pickVizChart = (chart: string) => {
-    const { viz, vizChart } = snapshot;
+    const { viz, vizArgs, vizChart } = snapshot;
     if (!viz || !vizCharts(viz).includes(chart) || chart === shownChart(viz, vizChart)) return;
-    // App notices belong to one refresh (spec.8).
-    set({ vizChart: chart, vizNotices: undefined });
+    // App notices belong to one refresh (spec.8). The options belong to the chart that the user leaves (refresh.18).
+    set({ vizChart: chart, vizNotices: undefined, vizArgs: vizArgs && withoutOptions(vizArgs) });
     // Uses the last state; the Renderer reports again only on a change (state.12).
     sendVizContext();
   };

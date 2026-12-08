@@ -184,6 +184,17 @@ describe('pickVizChart', () => {
     expect(state.getSnapshot().vizArgs).toEqual(fixture('args.json'));
   });
 
+  it('removes the options of the chart of the model from the last arguments (refresh.18)', () => {
+    const { app, state } = shown();
+    const typed = { ...fixture('args.json'), type: 'timeseries' };
+    app.ontoolinput?.({
+      arguments: { toolName: 'query_datasource', arguments: { ...typed, options: { lineWidth: 2 }, fieldConfig: {} } },
+    });
+    app.ontoolresult?.(ok(fixture('result.json')));
+    state.pickVizChart('barchart');
+    expect(state.getSnapshot().vizArgs).toEqual(typed);
+  });
+
   it('refreshes with the picked chart as type, apart from the last arguments (refresh.8, refresh.9)', async () => {
     const { state, callServerTool } = shown(vi.fn(async () => ok({ ...fixture('result.json'), chart: 'barchart' })));
     state.pickVizChart('barchart');
