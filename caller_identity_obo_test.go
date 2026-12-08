@@ -107,6 +107,7 @@ func TestToolCallLog_OBOIdentityFollowsEachCaller(t *testing.T) {
 				}
 				require.Len(t, rows, index+1)
 				assert.Equal(t, expectedLogin[idToken], rows[index]["grafana_user"])
+				assert.Equal(t, false, rows[index]["identity_cached"])
 			}
 
 			assert.Equal(t, order, fixture.seenTokens(),
