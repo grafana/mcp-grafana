@@ -112,22 +112,35 @@ jobs:
   tag:
     name: Tag the release
     # Its own job, so that the job with the npm identity cannot write to the repository.
+    # It runs in each run, not only in the run that publishes: if this job fails after the publish, the next run
+    # finds the version on npm, publishes nothing, and still creates the tag.
     needs: publish
-    if: needs.publish.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: write # create the tag
     steps:
       - name: Create the tag
-        # The API answers 422 if the tag exists, for example after a re-run.
+        # The tag names the commit of the release. In the run that publishes, that is the commit of the run. In a
+        # later run, main can have newer commits, so the commit comes from gitHead, which npm records at publish.
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: mcp-shell/v${{ needs.publish.outputs.version }}
+          VERSION: ${{ needs.publish.outputs.version }}
+          PUBLISHED_NOW: ${{ needs.publish.outputs.publish }}
         run: |
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --silent 2>/dev/null; then
-            echo "$TAG already exists"
+          tag="mcp-shell/v$VERSION"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --silent 2>/dev/null; then
+            echo "$tag already exists"
             exit 0
           fi
-          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent
-          echo "Created $TAG at $GITHUB_SHA"
+          if [ "$PUBLISHED_NOW" = true ]; then
+            sha="$GITHUB_SHA"
+          else
+            sha="$(npm view "@grafana/mcp-shell@$VERSION" gitHead)"
+          fi
+          if [[ ! "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::npm has no commit for $VERSION. Create $tag by hand on the commit of the release."
+            exit 1
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$sha" --silent
+          echo "Created $tag at $sha"

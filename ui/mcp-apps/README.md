@@ -114,8 +114,9 @@ version before `1.0.0`.
 
 The workflow runs when `package.json` changes on `main`. If npm does not have the version, it runs the type check, the
 tests and the build, publishes the package, and creates the tag `mcp-shell/v<version>` on the commit. A version with a
-pre-release part, for example `0.2.0-rc.1`, gets the npm tag `next` and does not become the latest version. To publish
-again after a failed run, start the workflow by hand on the `main` branch.
+pre-release part, for example `0.2.0-rc.1`, gets the npm tag `next` and does not become the latest version. After a
+failed run, start the workflow by hand on the `main` branch: it publishes the version if npm does not have it, and
+creates the tag if the tag does not exist.
 
 A tag does not start a release. The workflow runs only from `main`, so each release uses a workflow file and a commit
 that a pull request reviewed.
