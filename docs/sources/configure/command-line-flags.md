@@ -83,6 +83,58 @@ If Grafana identifies users through auth proxy, name that header with `--user-id
 
 The MCP port must be reachable only through the proxy that sets and overwrites the identity header. If Grafana's `auth_proxy.whitelist` includes the MCP server's address, anyone who can reach the port directly can send `X-WEBAUTH-USER: admin` and act as admin. Setting `--server-auth-token` helps, because callers then need the token as well.
 
+## Sign in callers with OAuth
+
+With `--oauth-issuer`, the streamable-http transport is an OAuth 2.0 protected resource ([RFC 9728](https://datatracker.ietf.org/doc/html/rfc9728)). An MCP client that supports MCP authorization, such as Claude Code, signs the user in at the authorization server and sends the access token. The server checks the token at the issuer's OpenID Connect userinfo endpoint and sends the user to Grafana in a header for Grafana's [auth proxy](https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/auth-proxy/). Grafana decides what the user can do. The access token is not sent to Grafana.
+
+The userinfo endpoint accepts any access token the issuer gave out, so this also works with authorization servers that issue opaque tokens, such as GitLab.
+
+Clients request the scopes listed in the `401` challenge and the metadata. Some authorization servers limit what a dynamically registered client may ask for; GitLab, for example, gives such clients only its `mcp` scope, which the userinfo endpoint does not accept. With those, register an application with the `openid` and `profile` scopes in the authorization server and give clients its ID, for example `claude mcp add --transport http --client-id <id> --callback-port <port> grafana https://grafana.example.com/mcp`.
+
+- `--oauth-issuer`: Issuer URL of the authorization server. Falls back to `MCP_GRAFANA_OAUTH_ISSUER`. The userinfo endpoint is read from `<issuer>/.well-known/openid-configuration`, whose `issuer` must match exactly.
+- `--oauth-resource`: Public URL of the MCP endpoint as clients reach it, for example `https://grafana.example.com/mcp`. Falls back to `MCP_GRAFANA_OAUTH_RESOURCE`.
+- `--oauth-scopes`: Scopes published in the metadata, `openid,profile` by default. They must let the userinfo endpoint return the user claim. Falls back to `MCP_GRAFANA_OAUTH_SCOPES`.
+- `--oauth-user-claim`: Userinfo claim that names the Grafana user, `preferred_username` by default. Pick the claim that gives the same login as Grafana's own sign-in, so both reach one Grafana user. Falls back to `MCP_GRAFANA_OAUTH_USER_CLAIM`.
+- `--oauth-user-header`: Header that carries the user, `X-WEBAUTH-USER` by default. It must match `header_name` in Grafana's `[auth.proxy]`. Falls back to `MCP_GRAFANA_OAUTH_USER_HEADER`.
+
+The mode builds on [per-user mode](#run-in-per-user-mode). The server refuses to start unless `--require-user-credentials` is set and `--oauth-user-header` is listed in `--user-identity-headers` and `GRAFANA_FORWARD_HEADERS`. It also refuses `--allow-grafana-url-override`, and `--server-auth-token` unless `--server-auth-header` moves that token out of `Authorization`.
+
+On each request to the MCP endpoint:
+
+- A request without a valid token gets `401` with `WWW-Authenticate: Bearer resource_metadata="..."`, so the client starts the sign-in. The metadata is served at `/.well-known/oauth-protected-resource` followed by the path of `--oauth-resource`, for example `/.well-known/oauth-protected-resource/mcp`.
+- For a valid token, the server removes `Authorization`, `Cookie`, `X-Grafana-Service-Account-Token`, `X-Grafana-API-Key` and every `--user-identity-headers` header the client sent, then sets `--oauth-user-header` to the user.
+- A token that passed the check is trusted for 1 minute without asking the issuer again, so a revoked token keeps working for up to a minute. Only a SHA-256 hash of the token is kept.
+- If the issuer cannot be reached, the request fails with `500` and no challenge, so clients do not ask the user to sign in again during an outage.
+
+Configure Grafana to trust the header only from the MCP server:
+
+```ini
+[auth.proxy]
+enabled = true
+header_name = X-WEBAUTH-USER
+header_property = username
+auto_sign_up = true
+whitelist = 127.0.0.1
+```
+
+Then start the server on the Grafana host:
+
+```bash
+GRAFANA_URL=http://127.0.0.1:3000 \
+GRAFANA_FORWARD_HEADERS=X-WEBAUTH-USER \
+mcp-grafana -t streamable-http --address 0.0.0.0:8000 --allowed-hosts grafana.example.com \
+  --require-user-credentials --user-identity-headers X-WEBAUTH-USER \
+  --oauth-issuer https://gitlab.example.com --oauth-resource https://grafana.example.com/mcp
+```
+
+A reverse proxy in front must route both the MCP endpoint and the metadata path to the server.
+
+{{< admonition type="warning" >}}
+Grafana trusts the auth proxy header from every address in `whitelist`. Any process that can send requests to Grafana from such an address can act as any user, so list only the MCP server's address and do not let other services on that host reach Grafana with the header.
+{{< /admonition >}}
+
+The userinfo endpoint does not say which client or resource a token was issued for, so the server accepts every token from the issuer that carries the scopes, including tokens issued to other applications. Use an issuer whose users are the people who may use Grafana. Signed (`application/jwt`) userinfo responses are not supported. Microsoft Entra ID does not work with this mode, because its userinfo endpoint accepts only tokens issued for Microsoft Graph.
+
 ## Log tool calls
 
 `--log-tool-calls` (or `GRAFANA_LOG_TOOL_CALLS`) logs one line at the `info` level per tool call, including failed calls:

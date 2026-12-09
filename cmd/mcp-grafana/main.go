@@ -751,6 +751,7 @@ type callerAuthConfig struct {
 	userIdentityHeaders      string
 	logToolCalls             bool
 	filterToolsByPermissions bool
+	oauth                    oauthConfig
 }
 
 func (ca *callerAuthConfig) addFlags() {
@@ -759,6 +760,7 @@ func (ca *callerAuthConfig) addFlags() {
 	flag.BoolVar(&ca.requireUserCredentials, "require-user-credentials", false, "Per-user mode for streamable-http: every call must carry its own Grafana credential (X-Grafana-Service-Account-Token, basic auth, or a forwarded Authorization, Cookie or --user-identity-headers header) or it is rejected with 401, and the server refuses to start if a shared credential is configured (GRAFANA_SERVICE_ACCOUNT_TOKEN, GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE, GRAFANA_API_KEY, GRAFANA_USERNAME, GRAFANA_PASSWORD, a credential or forwarded header in GRAFANA_EXTRA_HEADERS, userinfo in GRAFANA_URL, or --tls-cert-file/--tls-key-file). Falls back to "+requireUserCredentialsEnvVar+".")
 	flag.StringVar(&ca.userIdentityHeaders, "user-identity-headers", "", "Comma-separated forwarded headers that identify the Grafana user in --require-user-credentials mode, such as the auth proxy header X-WEBAUTH-USER. Each must also be in GRAFANA_FORWARD_HEADERS. Authorization and Cookie always count. Falls back to "+userIdentityHeadersEnvVar+".")
 	flag.BoolVar(&ca.logToolCalls, "log-tool-calls", false, "Log one info line per tool call with the caller's Grafana user (from /api/user, cached per credential for 5m except on-behalf-of calls, which fetch it on each call), tool name, datasource UID, result, identity_status, identity_cached and duration. Includes grafana_uid when the profile has a UID. Tool arguments are never logged. Falls back to "+logToolCallsEnvVar+".")
+	ca.oauth.addFlags()
 	flag.BoolVar(&ca.filterToolsByPermissions, "filter-tools-by-permissions", false, "Leave a tool out of tools/list when it declares required Grafana actions and the caller holds none of them in the connection's org, as /api/access-control/user/permissions reports (cached per credential for 1m). One held action keeps a tool, so a write tool that also declares a read action stays visible. When the lookup fails, the full list is returned; with --dynamic-multi-org nothing is filtered. Falls back to "+filterToolsEnvVar+".")
 }
 
@@ -786,6 +788,7 @@ func (ca *callerAuthConfig) applyEnv(setFlags map[string]bool) error {
 	if v, ok := os.LookupEnv(userIdentityHeadersEnvVar); ok && !setFlags["user-identity-headers"] {
 		ca.userIdentityHeaders = v
 	}
+	ca.oauth.applyEnv(setFlags)
 	return nil
 }
 
@@ -860,9 +863,13 @@ func validateCallerAuthHeader(cred callerCredential) error {
 	return nil
 }
 
-func checkCallerAuthPolicy(transport, address string, tokens []string, logger *slog.Logger) {
+func checkCallerAuthPolicy(transport, address string, tokens []string, oauthIssuer string, logger *slog.Logger) {
 	if logger == nil {
 		logger = slog.Default()
+	}
+	if oauthIssuer != "" {
+		logger.Info("Caller authentication enabled: requests must present an OAuth access token", "transport", transport, "issuer", oauthIssuer)
+		return
 	}
 	if len(tokens) > 0 {
 		logger.Info("Caller authentication enabled: requests must present a valid bearer token", "transport", transport)
@@ -1397,6 +1404,9 @@ func run(transport, addr, basePath, endpointPath string, logLevel slog.Level, dt
 	if err := ca.validateUserMode(transport, gc.TLSConfig); err != nil {
 		return err
 	}
+	if err := ca.validateOAuthMode(caller, gc); err != nil {
+		return err
+	}
 
 	stderrHandler := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: logLevel})
 	slog.SetDefault(slog.New(stderrHandler))
@@ -1487,7 +1497,7 @@ func run(transport, addr, basePath, endpointPath string, logLevel slog.Level, dt
 	}()
 
 	if transport == "sse" || transport == "streamable-http" {
-		checkCallerAuthPolicy(transport, addr, callerTokens, slog.Default())
+		checkCallerAuthPolicy(transport, addr, callerTokens, ca.oauth.resourceConfig(nil).Issuer, slog.Default())
 		mcpgrafana.WarnIfOrgIDUnset(slog.Default())
 		if gc.AllowGrafanaURLOverride && len(gc.AllowedGrafanaURLs) == 0 {
 			slog.Error("SECURITY: unrestricted Grafana URL overrides are enabled. Every MCP caller can make requests to arbitrary HTTP(S) targets reachable by this server, including internal services. Use an authenticating proxy that authorizes targets and supplies matching tokens, and restrict outbound network access. An allowlist alone is not a substitute for these controls.")
@@ -1602,9 +1612,20 @@ func run(transport, addr, basePath, endpointPath string, logLevel slog.Level, dt
 		// endpoint the server listens on.
 		mcpEndpoint := streamableEndpointPath(basePath, endpointPath)
 		mcpHandler := mcpgrafana.GrafanaURLOverrideMiddleware(gc.AllowGrafanaURLOverride, gc.AllowedGrafanaURLs, streamHandler)
+		identityHeaders := splitAndTrim(ca.userIdentityHeaders)
 		if ca.requireUserCredentials {
 			// Inside caller auth, which strips the caller token header first.
-			mcpHandler = mcpgrafana.RequireUserCredentials(splitAndTrim(ca.userIdentityHeaders), slog.Default())(mcpHandler)
+			mcpHandler = mcpgrafana.RequireUserCredentials(identityHeaders, slog.Default())(mcpHandler)
+		}
+		var oauth mcpgrafana.OAuthResourceConfig
+		if ca.oauth.enabled() {
+			oauth = ca.oauth.resourceConfig(identityHeaders)
+			requireUser, err := mcpgrafana.RequireOAuthUser(oauth, nil, slog.Default())
+			if err != nil {
+				return err
+			}
+			// Outside per-user mode, so the user header it sets is what counts.
+			mcpHandler = requireUser(mcpHandler)
 		}
 		mux := newStreamableHTTPMux(
 			mcpHandler,
@@ -1612,6 +1633,11 @@ func run(transport, addr, basePath, endpointPath string, logLevel slog.Level, dt
 			caller,
 			hsc.corsOrigins(),
 		)
+		if ca.oauth.enabled() {
+			if err := registerProtectedResourceMetadata(mux, oauth); err != nil {
+				return err
+			}
+		}
 		runOpsServers(registerOps(mux, o, healthzAddress, obs))
 
 		httpSrv := &http.Server{

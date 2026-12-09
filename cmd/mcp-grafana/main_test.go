@@ -1717,7 +1717,7 @@ func TestCheckCallerAuthPolicy(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var buf bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
-			checkCallerAuthPolicy("streamable-http", tc.address, tc.tokens, logger)
+			checkCallerAuthPolicy("streamable-http", tc.address, tc.tokens, "", logger)
 			out := buf.String()
 			assert.Contains(t, out, tc.wantMsg)
 			assert.Contains(t, out, `"level":"`+tc.wantLevel+`"`)
