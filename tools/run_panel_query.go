@@ -1074,6 +1074,13 @@ func substituteGrafanaMacros(query string, start, end time.Time, options interva
 	intervalStr := grafanaSecondsToHms(interval.Seconds())
 	if options.executionStep > 0 {
 		interval = options.executionStep
+		// The step replaces the calculateInterval value, but it must not
+		// drop below the panel/datasource min interval that withLowerLimit
+		// resolved: a rate() window under the scrape interval is the same
+		// silent no-data failure this substitution exists to fix.
+		if low, err := gtime.ParseInterval(options.minInterval); err == nil && low > interval {
+			interval = low
+		}
 		// The step is a raw range/max-points division, not a roundInterval
 		// value, so grafanaSecondsToHms would truncate it to its largest
 		// whole unit (236s -> "3m") while $__interval_ms carries the exact

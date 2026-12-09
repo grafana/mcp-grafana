@@ -1106,6 +1106,22 @@ func TestSubstituteGrafanaMacrosPrometheusExecutionStep(t *testing.T) {
 	}
 }
 
+// A panel or datasource min interval above the execution step must win:
+// substituting the smaller step would put the rate() window below the
+// scrape interval, the same silent no-data failure the step substitution
+// exists to fix.
+func TestSubstituteGrafanaMacrosExecutionStepRespectsMinInterval(t *testing.T) {
+	start := time.Date(2024, 1, 15, 0, 0, 0, 0, time.UTC)
+	ctx := context.Background()
+	// sd2k's repro on PR #1688: panel interval "5m" over a 10m range;
+	// the execution step for that range is 1m.
+	options := intervalOptions{minInterval: "5m"}.
+		withLowerLimit(newVariableInterpolator(nil, nil), "prometheus", nil).
+		withExecutionStep(ctx, start, start.Add(10*time.Minute))
+	got := substituteGrafanaMacros("sum(rate(http_requests_total[$__interval])) ${__interval_ms} $__rate_interval", start, start.Add(10*time.Minute), options)
+	assert.Equal(t, "sum(rate(http_requests_total[5m])) 300000 1m", got)
+}
+
 // Precedence follows SceneQueryRunner.prepareRequests: the panel's min interval,
 // else the datasource's (Prometheus timeInterval or 15s, SQL timeInterval or 1m).
 func TestIntervalOptionsLowerLimit(t *testing.T) {
