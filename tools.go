@@ -342,6 +342,7 @@ func ConvertTool[T any, R any](name, description string, toolHandler ToolHandler
 
 		// Extract W3C trace context from request _meta if present
 		ctx = extractTraceContext(ctx, request)
+		ctx = WithProgress(ctx, request)
 
 		// Create span following MCP semconv: "{method} {target}" with SpanKindServer
 		ctx, span := otel.Tracer("mcp-grafana").Start(ctx,

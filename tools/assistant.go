@@ -482,6 +482,8 @@ func drainAssistantStream(ctx context.Context, body io.ReadCloser) (*AskAssistan
 	result := &AskAssistantResult{}
 	var streamErr error
 	var sawTerminal bool
+	progress := mcpgrafana.ProgressFromContext(ctx)
+	frames := 0
 
 	// No in-loop context check: context cancellation already unblocks Scan via
 	// the request context, and checking here would discard a terminal frame
@@ -507,6 +509,8 @@ func drainAssistantStream(ctx context.Context, body io.ReadCloser) (*AskAssistan
 			sawTerminal = true
 			break
 		}
+		frames++
+		progress.Report(ctx, fmt.Sprintf("Grafana Assistant is working (%d updates)", frames))
 	}
 
 	// A terminal state (success or a task-level error) is authoritative even if
