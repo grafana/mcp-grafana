@@ -240,6 +240,42 @@ func TestTraceQueryAndAppProtocolResults(t *testing.T) {
 	assert.Equal(t, 4, requests)
 }
 
+func TestErrorTrackingInspectAndAppProtocolResults(t *testing.T) {
+	const base = "/apis/error-tracking.ext.grafana.app/v0alpha1/namespaces/stacks-11/projects/7/"
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+base+"errors/141", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"id":141,"projectName":"shop-api","exceptionType":"KeyError","message":"'hoodie'","eventCount":97,
+			"latestEvent":{"eventId":"ab12","payload":{"exception":{"values":[{"stacktrace":{"frames":[
+				{"filename":"orders.py","function":"create_order","lineno":18},{"filename":"catalog.py","function":"get_price","lineno":42}]}}]}}}}`)
+	})
+	mux.HandleFunc("GET "+base+"errors/141/customFields", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"customFields":[]}`)
+	})
+	mux.HandleFunc("GET "+base+"errors", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"project":{"id":7,"name":"shop-api"},"errors":[{"id":141}],"total":1}`)
+	})
+	isolateFrontendSettings(t)
+	ts := httptest.NewServer(withFrontendSettings("stacks-11", mux.ServeHTTP))
+	t.Cleanup(ts.Close)
+	c := appSession(t, mcpgrafana.WithGrafanaConfig(t.Context(), mcpgrafana.GrafanaConfig{URL: ts.URL}), ErrorTrackingErrorsRead)
+
+	t.Run("inspect", func(t *testing.T) {
+		args := ErrorTrackingErrorsReadParams{Operation: "inspect", Project: "7", ErrorID: 141}
+		query, err := c.CallTool(t.Context(), &mcp.CallToolParams{Name: "error_tracking_errors_read", Arguments: args})
+		require.NoError(t, err)
+		view, err := c.CallTool(t.Context(), &mcp.CallToolParams{Name: "render_grafana_app", Arguments: map[string]any{
+			"toolName": "error_tracking_errors_read", "arguments": args,
+		}})
+		require.NoError(t, err)
+		assertAppDisplayResult(t, "error_tracking_errors_read", query, view)
+	})
+	t.Run("list", func(t *testing.T) {
+		assertAppRejectsMissingView(t, c, "error_tracking_errors_read", ErrorTrackingErrorsReadParams{
+			Operation: "list", Project: "7", Start: "2026-12-01T00:00:00Z", End: "2026-12-02T00:00:00Z",
+		})
+	})
+}
+
 func assertAppDisplayResult(t *testing.T, source string, query, view *mcp.CallToolResult) {
 	t.Helper()
 	require.False(t, view.IsError)

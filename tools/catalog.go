@@ -290,10 +290,10 @@ var catalog = []category{
 	}},
 	{
 		name:               "errortracking",
-		description:        "Error Tracking: Read and update projects, errors, assignees, comments, releases, events, source maps, and heatmaps.",
-		reducedDescription: "Error Tracking: Read projects, errors, releases, events, source maps, and heatmaps.",
+		description:        "Error Tracking: Read and update projects, errors, assignees, comments, releases, events, source maps, and heatmaps. To show one error, call render_grafana_app with error_tracking_errors_read and operation inspect.",
+		reducedDescription: "Error Tracking: Read projects, errors, releases, events, source maps, and heatmaps. To show one error, call render_grafana_app with error_tracking_errors_read and operation inspect.",
 		tools: []toolSpec{
-			read(ErrorTrackingProjectsRead), read(ErrorTrackingErrorsRead), read(ErrorTrackingSourcemapsRead), read(ErrorTrackingHeatmapsRead),
+			read(ErrorTrackingProjectsRead), asAppSource(read(ErrorTrackingErrorsRead)), read(ErrorTrackingSourcemapsRead), read(ErrorTrackingHeatmapsRead),
 			write(ErrorTrackingProjectsWrite), write(ErrorTrackingErrorsWrite), write(ErrorTrackingSourcemapsWrite), write(ErrorTrackingHeatmapsWrite),
 		},
 	},

@@ -6,10 +6,12 @@ import type { MessageRequest, RefreshRequest, RenderState } from '../renderer/re
 import type { McpAppColorMode, McpAppFeedback } from '../src/McpAppShell';
 import type { ParsedMetrics } from '../src/metrics/pickViz';
 import type { TraceViewResult } from '../src/trace/types';
+import type { ErrorViewResult } from '../src/errortracking/types';
 import { applyHostContext } from './hostContext';
 import { loadRenderer, type Renderer } from './loadRenderer';
 import { extractToolPayload, parsePrometheusResult } from './parsePrometheusResult';
 import { parseTraceResult } from './parseTraceResult';
+import { parseErrorResult } from './parseErrorResult';
 import { vizMessageText, vizQueryMessageText } from './vizMessage';
 import { vizFailureContext, vizModelContext } from './vizModelContext';
 import { forChart, runVizRefresh, toolError, withType } from './vizRefresh';
@@ -48,6 +50,7 @@ export type QueryArgs = {
 export type AppHostSnapshot = {
   result?: ParsedMetrics;
   trace?: TraceViewResult;
+  trackedError?: ErrorViewResult;
   /** The result of query_datasource, which the Renderer draws. */
   viz?: VizResult;
   toolName?: string;
@@ -146,6 +149,7 @@ const SEARCH_UNAVAILABLE = 'Search is not available on this server.';
 const NO_VIEW = {
   result: undefined,
   trace: undefined,
+  trackedError: undefined,
   viz: undefined,
   vizNotices: undefined,
   vizChart: undefined,
@@ -202,6 +206,16 @@ export function createAppHostState(app: App): AppHostState {
       const viz = parseVizResult(payload);
       if (viz && snapshot.vizArgs) {
         set({ ...patch, ...NO_VIEW, viz, isError: false });
+        return true;
+      }
+      set({ ...patch, isError: true, status: UNAVAILABLE });
+      return false;
+    }
+
+    if (snapshot.toolName === 'error_tracking_errors_read') {
+      const trackedError = parseErrorResult(payload);
+      if (trackedError) {
+        set({ ...patch, ...NO_VIEW, trackedError, isError: false });
         return true;
       }
       set({ ...patch, isError: true, status: UNAVAILABLE });

@@ -9,6 +9,7 @@ import staleArgs from '@grafana/viz-contract/fixtures/options-stale/args.json';
 import staleResult from '@grafana/viz-contract/fixtures/options-stale/result.json';
 import type { VizSpec } from '../app/vizSpec';
 import { trace } from '../preview/traceFixture';
+import { trackedError } from '../preview/errorFixture';
 
 const smokeSpecs = import.meta.glob('../node_modules/@grafana/viz-contract/fixtures/smoke-*/spec.json', {
   eager: true, import: 'default',
@@ -117,6 +118,9 @@ if (scenario === 'go') {
     from: spec.data.range.from, to: spec.data.range.to, type: chart,
   } } });
   await bridge.sendToolResult({ content: [], structuredContent: { chart, panel: spec.panel, data: spec.data, alternatives: [] } });
+} else if (scenario === 'errortracking') {
+  await bridge.sendToolInput({ arguments: { toolName: 'error_tracking_errors_read', arguments: { operation: 'inspect', project: 'shop-api', error_id: trackedError.id } } });
+  await bridge.sendToolResult({ content: [], structuredContent: trackedError });
 } else if (scenario === 'trace') {
   await bridge.sendToolInput({ arguments: { toolName: 'get_tempo_trace', arguments: { trace_id: trace.traceId, datasourceUid: trace.datasourceUid } } });
   await bridge.sendToolResult({ content: [], structuredContent: { ...trace, spans: trace.spans.slice(0, 4) } });

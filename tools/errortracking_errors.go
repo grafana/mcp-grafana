@@ -590,7 +590,7 @@ func errorTrackingErrorsWrite(ctx context.Context, args ErrorTrackingErrorsWrite
 var ErrorTrackingErrorsRead = mcpgrafana.MustTool(
 	"error_tracking_errors_read",
 	errorTrackingErrorsReadDescription,
-	errorTrackingErrorsRead,
+	errorTrackingErrorsReadResult,
 	mcpgrafana.WithTitleAnnotation("Read Error Tracking errors"),
 	mcpgrafana.WithIdempotentHintAnnotation(true),
 	mcpgrafana.WithReadOnlyHintAnnotation(true),
