@@ -18,6 +18,10 @@ const (
 	oauthScopesEnvVar     = "MCP_GRAFANA_OAUTH_SCOPES"
 	oauthUserClaimEnvVar  = "MCP_GRAFANA_OAUTH_USER_CLAIM"
 	oauthUserHeaderEnvVar = "MCP_GRAFANA_OAUTH_USER_HEADER"
+	oauthClientIDEnvVar   = "MCP_GRAFANA_OAUTH_CLIENT_ID"
+	// The client secret has no flag, so it never shows in the process list.
+	oauthClientSecretEnvVar     = "MCP_GRAFANA_OAUTH_CLIENT_SECRET"
+	oauthClientSecretFileEnvVar = "MCP_GRAFANA_OAUTH_CLIENT_SECRET_FILE"
 )
 
 // oauthConfig holds the flags of the OAuth resource server mode. The mode is
@@ -28,19 +32,23 @@ type oauthConfig struct {
 	scopes     string
 	userClaim  string
 	userHeader string
+	clientID   string
+	// clientSecret is read from the environment or a file by applyEnv.
+	clientSecret string
 }
 
 func (oc *oauthConfig) addFlags() {
-	flag.StringVar(&oc.issuer, "oauth-issuer", "", "Issuer URL of the OAuth authorization server whose access tokens callers send. Turns on the OAuth resource server mode for streamable-http: the server publishes RFC 9728 metadata, checks each token at the issuer's OpenID Connect userinfo endpoint, and sends the user to Grafana in --oauth-user-header for Grafana's auth proxy. Requires --require-user-credentials and --oauth-resource. Falls back to "+oauthIssuerEnvVar+".")
+	flag.StringVar(&oc.issuer, "oauth-issuer", "", "Issuer URL of the OAuth authorization server whose access tokens callers send (https, or http on a loopback host). Turns on the OAuth resource server mode for streamable-http: the server publishes RFC 9728 metadata, accepts a token only if the issuer's introspection endpoint shows it was issued for --oauth-resource or --oauth-client-id, takes the user from the issuer's OpenID Connect userinfo endpoint, and sends it to Grafana in --oauth-user-header for Grafana's auth proxy. Requires --require-user-credentials, --oauth-resource, --oauth-client-id and "+oauthClientSecretEnvVar+" or "+oauthClientSecretFileEnvVar+". Falls back to "+oauthIssuerEnvVar+".")
 	flag.StringVar(&oc.resource, "oauth-resource", "", "Public URL of the MCP endpoint as clients reach it, for example https://grafana.example.com/mcp. Falls back to "+oauthResourceEnvVar+".")
-	flag.StringVar(&oc.scopes, "oauth-scopes", "openid,profile", "Comma-separated scopes published in the protected resource metadata. They must let the userinfo endpoint return --oauth-user-claim. Falls back to "+oauthScopesEnvVar+".")
-	flag.StringVar(&oc.userClaim, "oauth-user-claim", "preferred_username", "Userinfo claim that names the Grafana user. Falls back to "+oauthUserClaimEnvVar+".")
+	flag.StringVar(&oc.clientID, "oauth-client-id", "", "Client ID this server uses at the issuer's introspection endpoint. Tokens issued to this client, or whose audience names it or --oauth-resource, are accepted. The secret is read from "+oauthClientSecretEnvVar+" or the file in "+oauthClientSecretFileEnvVar+". Falls back to "+oauthClientIDEnvVar+".")
+	flag.StringVar(&oc.scopes, "oauth-scopes", "", "Comma-separated scopes a token must have been granted, published in the challenge and the protected resource metadata. Defaults to openid, plus email with --oauth-user-claim email. Falls back to "+oauthScopesEnvVar+".")
+	flag.StringVar(&oc.userClaim, "oauth-user-claim", mcpgrafana.OAuthUserClaimSub, "Userinfo claim that names the Grafana user: sub, which never changes, or email, accepted only when email_verified is true. Set Grafana's auth.proxy header_property to username for sub and to email for email. Falls back to "+oauthUserClaimEnvVar+".")
 	flag.StringVar(&oc.userHeader, "oauth-user-header", "X-WEBAUTH-USER", "Header Grafana's auth proxy reads the user from (auth.proxy header_name). It must be in --user-identity-headers. Falls back to "+oauthUserHeaderEnvVar+".")
 }
 
 // applyEnv fills each option from its environment variable when the flag was
-// not set on the command line.
-func (oc *oauthConfig) applyEnv(setFlags map[string]bool) {
+// not set on the command line, and reads the client secret.
+func (oc *oauthConfig) applyEnv(setFlags map[string]bool) error {
 	for _, o := range []struct {
 		flag, env string
 		dst       *string
@@ -50,11 +58,36 @@ func (oc *oauthConfig) applyEnv(setFlags map[string]bool) {
 		{"oauth-scopes", oauthScopesEnvVar, &oc.scopes},
 		{"oauth-user-claim", oauthUserClaimEnvVar, &oc.userClaim},
 		{"oauth-user-header", oauthUserHeaderEnvVar, &oc.userHeader},
+		{"oauth-client-id", oauthClientIDEnvVar, &oc.clientID},
 	} {
 		if v, ok := os.LookupEnv(o.env); ok && !setFlags[o.flag] {
 			*o.dst = v
 		}
 	}
+	secret, err := readSecret(oauthClientSecretEnvVar, oauthClientSecretFileEnvVar)
+	if err != nil {
+		return err
+	}
+	oc.clientSecret = secret
+	return nil
+}
+
+// readSecret returns the value of envVar, or else the trimmed contents of the
+// file named by fileEnvVar. Setting both is an error, so it is clear which
+// one is used. Errors never contain the secret.
+func readSecret(envVar, fileEnvVar string) (string, error) {
+	value, path := os.Getenv(envVar), os.Getenv(fileEnvVar)
+	switch {
+	case value != "" && path != "":
+		return "", fmt.Errorf("set only one of %s and %s", envVar, fileEnvVar)
+	case path != "":
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return "", fmt.Errorf("reading %s: %w", fileEnvVar, err)
+		}
+		return strings.TrimSpace(string(b)), nil
+	}
+	return value, nil
 }
 
 func (oc oauthConfig) enabled() bool {
@@ -64,13 +97,23 @@ func (oc oauthConfig) enabled() bool {
 // resourceConfig builds the library configuration. identityHeaders are the
 // --user-identity-headers, which the middleware clears before setting the user.
 func (oc oauthConfig) resourceConfig(identityHeaders []string) mcpgrafana.OAuthResourceConfig {
+	claim := strings.TrimSpace(oc.userClaim)
+	scopes := splitAndTrim(oc.scopes)
+	if len(scopes) == 0 {
+		scopes = []string{"openid"}
+		if claim == mcpgrafana.OAuthUserClaimEmail {
+			scopes = append(scopes, "email")
+		}
+	}
 	return mcpgrafana.OAuthResourceConfig{
 		Issuer:          strings.TrimSpace(oc.issuer),
 		Resource:        strings.TrimSpace(oc.resource),
-		Scopes:          splitAndTrim(oc.scopes),
-		UserClaim:       strings.TrimSpace(oc.userClaim),
+		Scopes:          scopes,
+		UserClaim:       claim,
 		UserHeader:      strings.TrimSpace(oc.userHeader),
 		IdentityHeaders: identityHeaders,
+		ClientID:        strings.TrimSpace(oc.clientID),
+		ClientSecret:    oc.clientSecret,
 	}
 }
 
@@ -96,8 +139,17 @@ func (ca callerAuthConfig) validateOAuthMode(caller callerCredential, gc mcpgraf
 	if _, err := mcpgrafana.ParseOAuthResourceURL(cfg.Resource); err != nil {
 		return fmt.Errorf("invalid --oauth-resource: %w", err)
 	}
-	if cfg.UserClaim == "" {
-		return errors.New("--oauth-user-claim is empty")
+	if cfg.UserClaim != mcpgrafana.OAuthUserClaimSub && cfg.UserClaim != mcpgrafana.OAuthUserClaimEmail {
+		return fmt.Errorf("--oauth-user-claim %q is not supported; use sub or email. Other claims, such as preferred_username, can be changed by the user and would let them sign in as another Grafana user", cfg.UserClaim)
+	}
+	if !slices.Contains(cfg.Scopes, "openid") {
+		return errors.New("--oauth-scopes must include openid, which the userinfo endpoint requires")
+	}
+	if cfg.ClientID == "" {
+		return errors.New("--oauth-issuer needs --oauth-client-id, the client this server uses for token introspection")
+	}
+	if cfg.ClientSecret == "" {
+		return fmt.Errorf("--oauth-issuer needs the introspection client secret in %s or %s", oauthClientSecretEnvVar, oauthClientSecretFileEnvVar)
 	}
 	if !ca.requireUserCredentials {
 		return errors.New("--oauth-issuer needs --require-user-credentials, so no call falls back to a shared Grafana credential")

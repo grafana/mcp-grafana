@@ -788,8 +788,7 @@ func (ca *callerAuthConfig) applyEnv(setFlags map[string]bool) error {
 	if v, ok := os.LookupEnv(userIdentityHeadersEnvVar); ok && !setFlags["user-identity-headers"] {
 		ca.userIdentityHeaders = v
 	}
-	ca.oauth.applyEnv(setFlags)
-	return nil
+	return ca.oauth.applyEnv(setFlags)
 }
 
 // validateUserMode enforces --require-user-credentials at startup.
