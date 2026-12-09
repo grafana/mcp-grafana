@@ -227,7 +227,7 @@ func TestGetQuerySchemaCDNWithoutCredentials(t *testing.T) {
 	assert.Contains(t, out, "interface AcmeQuery")
 	assert.Equal(t, "", cdnAuth.Load(), "the CDN gets no credentials")
 	assert.False(t, f.sawNoCreds.Load(), "Grafana does")
-	assert.Contains(t, out, "No dashboard on this Grafana has a query", "search that is not served gives no examples")
+	assert.Contains(t, out, "No dashboard queries for this data source type were found", "search that is not served gives no examples")
 }
 
 func TestGetQuerySchemaDeclarative(t *testing.T) {
@@ -293,8 +293,11 @@ func TestGetQuerySchemaNotesAndFallbacks(t *testing.T) {
 		},
 		maps: map[string]string{
 			"/public/plugins/amp/module.js.map": declarationOnly("PromQuery", map[string]string{"webpack://p/../node_modules/@grafana/prometheus/dist/esm/index.js": ""}),
-			"/public/plugins/dbx/module.js.map": declarationOnly("SQLQuery", nil),
-			"/public/plugins/gh/module.js.map":  declarationOnly("GitHubQuery", nil),
+			// The editor's own query type would be a guess: the SQL notes beat it.
+			"/public/plugins/dbx/module.js.map": declarationOnly("SQLQuery", map[string]string{
+				"webpack://p/./types.ts": "export interface EditorQuery extends DataQuery {\n  text: string;\n}\n",
+			}),
+			"/public/plugins/gh/module.js.map": declarationOnly("GitHubQuery", nil),
 		},
 	}
 	srv := f.serve()

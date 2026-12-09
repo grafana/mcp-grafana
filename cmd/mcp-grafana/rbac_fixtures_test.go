@@ -303,7 +303,7 @@ var rbacFixtures = map[string]rbacFixture{
 			return map[string]any{"uid": created.Datasource.UID, "url": "http://localhost:9091", "schemaReviewed": true}
 		},
 	},
-	"get_query_schema": {args: map[string]any{"datasourceUid": "prometheus"}},
+	"get_query_schema": {args: map[string]any{"datasourceUid": rbacPrometheusUID}},
 
 	"search_dashboards": {args: map[string]any{"query": "mcp-rbac"}, filtered: true},
 	// version takes the legacy versions API, which needs more than the

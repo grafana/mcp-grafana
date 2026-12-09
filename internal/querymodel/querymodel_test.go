@@ -240,3 +240,46 @@ export const defaultLokiQuery: Partial<LokiQuery> = { direction: 'backward' };
 	assert.Contains(t, m.Text, "defaultLokiQuery")
 	assert.NotContains(t, m.Text, "LocalStorageKey", "a const that only mentions the name is not a default query")
 }
+
+func TestExtractGuessKeepsTheNamedType(t *testing.T) {
+	// The class names SQLQuery, from Grafana's SQL package: the guess must say
+	// so, for the caller has notes for it.
+	files := map[string]string{
+		"ds.ts":    "export class DS extends DataSourceWithBackend<SQLQuery, Options> {}",
+		"types.ts": "export interface MyQuery extends DataQuery {\n  text: string;\n}\n",
+	}
+	m := NewIndex(files).Extract("", 4096)
+	assert.Equal(t, "MyQuery", m.Root)
+	assert.True(t, m.Guessed)
+	assert.Equal(t, "SQLQuery", m.Missing)
+}
+
+func TestExtractIgnoresBracketsInCommentsAndStrings(t *testing.T) {
+	files := map[string]string{
+		"ds.ts": "export class DS extends DataSourceWithBackend<MyQuery, Options> {}",
+		"types.ts": `/* license header */
+export interface MyQuery extends DataQuery {
+  /** Use a closing } to end the expression. */
+  expr: string;
+  // a stray ( in a line comment
+  sep?: '{';
+  last: number;
+}
+
+export const after = 1;
+`,
+	}
+	m := NewIndex(files).Extract("", 4096)
+	assert.Contains(t, m.Text, "last: number;")
+	assert.NotContains(t, m.Text, "license header", "a plain comment is not the declaration's doc")
+	assert.NotContains(t, m.Text, "after")
+}
+
+func TestExtractWrappedHeading(t *testing.T) {
+	files := map[string]string{
+		"types.ts": "export interface MyQuery\n  extends MyQueryFromSchema, DataQuery {\n  text: string;\n}\n",
+	}
+	m := NewIndex(files).Extract("", 4096)
+	assert.Equal(t, "MyQuery", m.Root, "a wrapped extends clause still makes a candidate")
+	assert.Equal(t, []string{"MyQueryFromSchema"}, m.Undeclared)
+}

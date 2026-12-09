@@ -71,7 +71,7 @@ func classifySchema(out string) schemaKind {
 		return kindSharedSQL
 	case strings.Contains(head, "query definitions from the plugin's backend"):
 		return kindDeclarative
-	case strings.Contains(head, "TypeScript of the query") && strings.Contains(out, "names no query type"):
+	case strings.Contains(head, "TypeScript of the query") && strings.Contains(out, "likeliest one"):
 		return kindGuessed
 	case strings.Contains(head, "TypeScript of the query"):
 		return kindModel
@@ -185,8 +185,11 @@ func TestCloudQuerySchema(t *testing.T) {
 		t.Run(typ, func(t *testing.T) {
 			t.Parallel()
 			want, known := querySchemaExpectations[typ]
+			// A type the table does not know yet is one added to the stack, or
+			// one a token with a wider role sees: skip it rather than fail
+			// unrelated pull requests.
 			if !known && !survey {
-				t.Fatalf("data source type %s is not in querySchemaExpectations: run with QUERY_SCHEMA_SURVEY=1 to see its row", typ)
+				t.Skipf("data source type %s is not in querySchemaExpectations: run with QUERY_SCHEMA_SURVEY=1 to see its row", typ)
 			}
 			if want.kind == "skip" {
 				t.Skip(want.why)

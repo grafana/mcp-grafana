@@ -114,10 +114,11 @@ func querySchemaFor(ctx context.Context, g grafanaGetter, uid, dsType, name stri
 	}
 
 	m := idx.index.Extract(name, querySchemaMaxBytes)
-	if m.Root == "" {
-		if name != "" {
-			return querySchema{}, fmt.Errorf("the plugin declares no type named %q", name)
-		}
+	if name != "" && m.Root == "" {
+		return querySchema{}, fmt.Errorf("the plugin declares no type named %q", name)
+	}
+	// What is known of a shared query beats a guess at the plugin's own.
+	if m.Root == "" || m.Guessed {
 		switch {
 		// Plugins built on Grafana's Prometheus package take its query, whose
 		// type is generated and so not in their bundle. Other plugins, such as
@@ -128,6 +129,8 @@ func querySchemaFor(ctx context.Context, g grafanaGetter, uid, dsType, name stri
 		case m.Missing == "SQLQuery":
 			return querySchema{source: "shared SQL query: query object fields", version: plugin.version, text: sharedSQLNotes}, nil
 		}
+	}
+	if m.Root == "" {
 		text := "The plugin's bundle does not carry its query type"
 		if m.Missing != "" {
 			text += ", " + m.Missing
@@ -137,7 +140,10 @@ func querySchemaFor(ctx context.Context, g grafanaGetter, uid, dsType, name stri
 	}
 
 	var b strings.Builder
-	if m.Guessed {
+	switch {
+	case m.Guessed && m.Missing != "":
+		fmt.Fprintf(&b, "The plugin's bundle does not carry %s, the query type its datasource class names; this is the likeliest one it does carry.\n", m.Missing)
+	case m.Guessed:
 		b.WriteString("The datasource class names no query type; this is the likeliest one.\n")
 	}
 	b.WriteString(m.Text)
@@ -551,7 +557,7 @@ func targetShape(target map[string]any) string {
 
 func renderExamples(examples []map[string]any) string {
 	if len(examples) == 0 {
-		return "No dashboard on this Grafana has a query for this data source type.\n"
+		return "No dashboard queries for this data source type were found.\n"
 	}
 	var b strings.Builder
 	b.WriteString("Queries from dashboards on this Grafana")

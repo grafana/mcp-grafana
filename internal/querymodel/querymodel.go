@@ -153,14 +153,16 @@ func splitDecls(src string) []decl {
 	for _, m := range declStart.FindAllStringSubmatchIndex(src, -1) {
 		start := m[0]
 		if j := strings.LastIndex(src[:start], "*/"); j >= 0 && strings.TrimSpace(src[j+2:start]) == "" {
-			if k := strings.LastIndex(src[:j], "/**"); k >= 0 {
+			// Only when that comment is one /** */ block, not a plain /* */ one.
+			if k := strings.LastIndex(src[:j], "/**"); k >= 0 && !strings.Contains(src[k:j], "*/") {
 				start = k
 			}
 		}
 		kind, name := src[m[2]:m[3]], src[m[4]:m[5]]
 		block := kind == "interface" || kind == "enum" || kind == "const enum"
 		end := declEnd(src, m[1], block)
-		out = append(out, decl{kind, name, strings.TrimSpace(src[start:end])})
+		// Cloned, so that a kept Index does not hold the whole file.
+		out = append(out, decl{kind, name, strings.Clone(strings.TrimSpace(src[start:end]))})
 	}
 	return out
 }
@@ -168,10 +170,27 @@ func splitDecls(src string) []decl {
 // declEnd finds where a declaration starting at i ends: at the brace closing an
 // interface or enum body, at a semicolon outside brackets, or, for a type or
 // const written without one, at the next line that is not a continuation.
+// Brackets inside comments and string literals do not count.
 func declEnd(src string, i int, block bool) int {
 	depth := 0
 	for ; i < len(src); i++ {
 		switch src[i] {
+		case '/':
+			if strings.HasPrefix(src[i:], "//") {
+				if n := strings.IndexByte(src[i:], '\n'); n >= 0 {
+					i += n - 1 // so the newline is still seen
+				} else {
+					return len(src)
+				}
+			} else if strings.HasPrefix(src[i:], "/*") {
+				n := strings.Index(src[i+2:], "*/")
+				if n < 0 {
+					return len(src)
+				}
+				i += n + 3
+			}
+		case '\'', '"', '`':
+			i = stringEnd(src, i)
 		case '{', '(', '[':
 			depth++
 		case '}', ')', ']':
@@ -192,6 +211,24 @@ func declEnd(src string, i int, block bool) int {
 	return len(src)
 }
 
+// stringEnd is the index of the quote closing the string literal opened at i.
+func stringEnd(src string, i int) int {
+	q := src[i]
+	for i++; i < len(src); i++ {
+		switch src[i] {
+		case '\\':
+			i++
+		case q:
+			return i
+		case '\n':
+			if q != '`' {
+				return i - 1 // an unclosed quote, as in a regex: stop at the line
+			}
+		}
+	}
+	return len(src)
+}
+
 func continuation(rest string) bool {
 	return strings.HasPrefix(rest, " ") || strings.HasPrefix(rest, "\t") ||
 		strings.HasPrefix(rest, "|") || strings.HasPrefix(rest, "&")
@@ -200,7 +237,11 @@ func continuation(rest string) bool {
 // heading is a declaration's text before its body, without comments.
 func heading(text string) string {
 	s := comments.ReplaceAllString(text, "")
-	if i := strings.IndexAny(s, "{\n"); i >= 0 {
+	// A heading can wrap, as Prettier does with a long extends clause.
+	if i := strings.IndexByte(s, '{'); i >= 0 {
+		return s[:i]
+	}
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
 		return s[:i]
 	}
 	return s
@@ -295,6 +336,8 @@ func (idx *Index) Extract(root string, maxBytes int) Model {
 		if d, ok := idx.byName[idx.classRoot]; ok {
 			roots = []decl{d}
 		} else {
+			// Missing stays set on a guess, so the caller can prefer what it
+			// knows of a named type (SQLQuery, say) over the guess.
 			model.Missing = idx.classRoot
 			roots = idx.candidates
 			model.Guessed = len(roots) > 0
@@ -304,7 +347,6 @@ func (idx *Index) Extract(root string, maxBytes int) Model {
 		return model
 	}
 	model.Root = roots[0].name
-	model.Missing = ""
 
 	seen := map[string]bool{}
 	var order []decl
