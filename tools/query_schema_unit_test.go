@@ -228,6 +228,18 @@ func TestGetQuerySchemaCDNWithoutCredentials(t *testing.T) {
 	assert.Equal(t, "", cdnAuth.Load(), "the CDN gets no credentials")
 	assert.False(t, f.sawNoCreds.Load(), "Grafana does")
 	assert.Contains(t, out, "No dashboard queries for this data source type were found", "search that is not served gives no examples")
+
+	// A CDN redirect is not followed, so the request cannot be sent elsewhere.
+	var elsewhere atomic.Bool
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhere.Store(true) }))
+	t.Cleanup(other.Close)
+	redirecting := httptest.NewServer(http.RedirectHandler(other.URL+"/module.js.map", http.StatusFound))
+	t.Cleanup(redirecting.Close)
+	f.modules["acme-cdn-datasource"] = redirecting.URL + "/acme/1.2.4/public/plugins/acme/module.js"
+	out, err = f.call(f.serve(), GetQuerySchemaParams{DatasourceUID: "acme1"})
+	require.NoError(t, err)
+	assert.Contains(t, out, "The plugin's source map could not be read: status 302")
+	assert.False(t, elsewhere.Load())
 }
 
 func TestGetQuerySchemaDeclarative(t *testing.T) {

@@ -279,7 +279,11 @@ func (g grafanaGetter) sourceMap(ctx context.Context, mapURL string) (*querymode
 	client := g.client
 	target := g.base + "/" + strings.TrimPrefix(mapURL, "/")
 	if isAbsoluteURL(mapURL) {
-		client = &http.Client{Timeout: g.client.Timeout, CheckRedirect: refuseRedirect}
+		// No redirect is followed, so that a CDN answer cannot send this
+		// request on to another host.
+		client = &http.Client{Timeout: g.client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		}}
 		target = mapURL
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)

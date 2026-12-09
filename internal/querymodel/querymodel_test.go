@@ -239,6 +239,9 @@ export const defaultLokiQuery: Partial<LokiQuery> = { direction: 'backward' };
 	assert.Equal(t, []string{"LokiQueryFromSchema"}, m.Undeclared)
 	assert.Contains(t, m.Text, "defaultLokiQuery")
 	assert.NotContains(t, m.Text, "LocalStorageKey", "a const that only mentions the name is not a default query")
+
+	d := NewIndex(files).Extract("defaultLokiQuery", 4096)
+	assert.Equal(t, "defaultLokiQuery", d.Root, "a default query named in Omitted can be asked for")
 }
 
 func TestExtractGuessKeepsTheNamedType(t *testing.T) {

@@ -326,7 +326,17 @@ func NewIndex(files map[string]string) *Index {
 func (idx *Index) Extract(root string, maxBytes int) Model {
 	var model Model
 	var roots []decl
-	switch d, ok := idx.byName[root]; {
+	d, ok := idx.byName[root]
+	if !ok {
+		// A default query named in Omitted can be asked for too.
+		for _, c := range idx.defaults {
+			if c.name == root {
+				d, ok = c, true
+				break
+			}
+		}
+	}
+	switch {
 	case root != "" && ok:
 		roots = []decl{d}
 	case root != "":
