@@ -301,9 +301,10 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 	if err != nil {
 		return nil, fmt.Errorf("parsing end time: %w", err)
 	}
-	if datasourceJSONData == nil && datasourceUID != "" && panelData.Interval.minInterval == "" && strings.EqualFold(datasourceType, "prometheus") {
+	if datasourceJSONData == nil && datasourceUID != "" && strings.EqualFold(datasourceType, "prometheus") {
 		// The panel declared its datasource type, so the lookup above was skipped, but
-		// the datasource's timeInterval is the scrape interval and the interval's lower limit.
+		// the datasource's timeInterval is the scrape interval, and the interval's lower
+		// limit when the panel sets none.
 		if ds, err := datasource.ByUID(ctx, datasourceUID); err == nil && strings.EqualFold(ds.Type, datasourceType) {
 			datasourceJSONData = ds.JSONData
 		}
@@ -1001,8 +1002,9 @@ func dsQueryResponsesError(responses backend.Responses) error {
 type intervalOptions struct {
 	maxDataPoints float64
 	minInterval   string
-	// scrapeInterval is the scrape interval $__rate_interval is based on. Only the
-	// Prometheus data source sets it; other panels keep a fixed 1m.
+	// scrapeInterval is the scrape interval $__rate_interval is based on: the
+	// Prometheus data source's timeInterval, else 15s. The panel's min interval
+	// never sets it. Other data sources leave it zero and keep a fixed 1m.
 	scrapeInterval time.Duration
 }
 
@@ -1022,7 +1024,8 @@ func panelIntervalOptionsV2(panel map[string]interface{}) intervalOptions {
 }
 
 // withLowerLimit picks the lower limit as SceneQueryRunner.prepareRequests does:
-// the panel's interpolated min interval if set, else the datasource's.
+// the panel's interpolated min interval if set, else the datasource's. For
+// Prometheus it also sets the scrape interval from the datasource alone.
 func (o intervalOptions) withLowerLimit(interp *variableInterpolator, datasourceType string, jsonData interface{}) intervalOptions {
 	if o.minInterval != "" {
 		o.minInterval = interp.interpolate(o.minInterval)
@@ -1030,9 +1033,9 @@ func (o intervalOptions) withLowerLimit(interp *variableInterpolator, datasource
 		o.minInterval = datasourceMinInterval(datasourceType, jsonData)
 	}
 	if strings.EqualFold(datasourceType, "prometheus") {
-		// Like the Prometheus data source, the scrape interval is the min interval: the
-		// panel's, else the data source's timeInterval, else 15s.
-		if scrape, err := gtime.ParseInterval(o.minInterval); err == nil && scrape > 0 {
+		// The Prometheus data source takes the scrape from the data source's
+		// timeInterval, else 15s. The panel's min interval only floors $__interval.
+		if scrape, err := gtime.ParseInterval(datasourceMinInterval(datasourceType, jsonData)); err == nil && scrape > 0 {
 			o.scrapeInterval = scrape
 		}
 	}

@@ -1105,27 +1105,32 @@ func TestIntervalOptionsLowerLimit(t *testing.T) {
 
 // $__rate_interval is calculateRateInterval of the Prometheus data source: the larger of the
 // interval plus one scrape and four scrapes. Wanted values are what Grafana 13.2.4 expanded
-// for the same panels through /api/ds/query.
+// for the same panels through /api/ds/query. The panel's min interval only floors the
+// interval; the scrape is the data source's timeInterval, else 15s.
 func TestSubstituteGrafanaMacrosRateInterval(t *testing.T) {
 	start := time.Date(2024, 1, 15, 0, 0, 0, 0, time.UTC)
 	tests := []struct {
-		name     string
-		dsType   string
-		jsonData interface{}
-		points   float64
-		span     time.Duration
-		want     string
+		name          string
+		panelInterval string
+		dsType        string
+		jsonData      interface{}
+		points        float64
+		span          time.Duration
+		want          string
 	}{
-		{"15s scrape, short range", "prometheus", nil, 1000, time.Hour, "rate(x[1m]) 60000"},
-		{"15s scrape, interval above four scrapes", "prometheus", nil, 1000, 24 * time.Hour, "rate(x[1m15s]) 75000"},
-		{"15s scrape, 7d", "prometheus", nil, 1000, 7 * 24 * time.Hour, "rate(x[10m15s]) 615000"},
-		{"1m scrape, short range", "prometheus", map[string]interface{}{"timeInterval": "1m"}, 1000, time.Hour, "rate(x[4m]) 240000"},
-		{"1m scrape, 7d", "prometheus", map[string]interface{}{"timeInterval": "1m"}, 1000, 7 * 24 * time.Hour, "rate(x[11m]) 660000"},
-		{"loki keeps 1m", "loki", nil, 1000, 7 * 24 * time.Hour, "rate(x[1m]) 60000"},
+		{"15s scrape, short range", "", "prometheus", nil, 1000, time.Hour, "rate(x[1m]) 60000"},
+		{"15s scrape, interval above four scrapes", "", "prometheus", nil, 1000, 24 * time.Hour, "rate(x[1m15s]) 75000"},
+		{"15s scrape, 7d", "", "prometheus", nil, 1000, 7 * 24 * time.Hour, "rate(x[10m15s]) 615000"},
+		{"1m scrape, short range", "", "prometheus", map[string]interface{}{"timeInterval": "1m"}, 1000, time.Hour, "rate(x[4m]) 240000"},
+		{"1m scrape, 7d", "", "prometheus", map[string]interface{}{"timeInterval": "1m"}, 1000, 7 * 24 * time.Hour, "rate(x[11m]) 660000"},
+		{"panel 5m, 15s scrape", "5m", "prometheus", nil, 1000, time.Hour, "rate(x[5m15s]) 315000"},
+		{"panel 1m, 15s scrape", "1m", "prometheus", nil, 1000, 30 * time.Minute, "rate(x[1m15s]) 75000"},
+		{"panel 30s, 1m scrape", "30s", "prometheus", map[string]interface{}{"timeInterval": "1m"}, 1000, 30 * time.Minute, "rate(x[4m]) 240000"},
+		{"loki keeps 1m", "", "loki", nil, 1000, 7 * 24 * time.Hour, "rate(x[1m]) 60000"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			options := intervalOptions{maxDataPoints: tt.points}.withLowerLimit(newVariableInterpolator(nil, nil), tt.dsType, tt.jsonData)
+			options := intervalOptions{maxDataPoints: tt.points, minInterval: tt.panelInterval}.withLowerLimit(newVariableInterpolator(nil, nil), tt.dsType, tt.jsonData)
 			got := substituteGrafanaMacros("rate(x[$__rate_interval]) ${__rate_interval_ms}", start, start.Add(tt.span), options)
 			assert.Equal(t, tt.want, got)
 		})

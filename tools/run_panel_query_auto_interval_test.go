@@ -150,8 +150,23 @@ func TestGrafanaCalculateInterval(t *testing.T) {
 
 // A panel that names its datasource's type skips the type lookup, but Grafana
 // still takes the datasource's timeInterval as the scrape interval: with 1m it
-// expands $__interval to 1m and $__rate_interval to 4m over 30 minutes.
+// expands $__interval to 1m and $__rate_interval to 4m over 30 minutes. A panel
+// min interval of 30s lowers $__interval but not the scrape.
 func TestRunSinglePanelQuery_DatasourceTimeInterval(t *testing.T) {
+	for _, tt := range []struct {
+		panelInterval string
+		want          string
+	}{
+		{"", "rate(q[4m]) + rate(q[1m])"},
+		{"30s", "rate(q[4m]) + rate(q[30s])"},
+	} {
+		t.Run("panel interval "+tt.panelInterval, func(t *testing.T) {
+			assert.Equal(t, tt.want, runDatasourceTimeIntervalPanel(t, tt.panelInterval))
+		})
+	}
+}
+
+func runDatasourceTimeIntervalPanel(t *testing.T, panelInterval string) string {
 	var sentExpr string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -173,7 +188,7 @@ func TestRunSinglePanelQuery_DatasourceTimeInterval(t *testing.T) {
 
 	db := map[string]interface{}{
 		"panels": []interface{}{map[string]interface{}{
-			"id": float64(1), "title": "rate",
+			"id": float64(1), "title": "rate", "interval": panelInterval,
 			"datasource": map[string]interface{}{"type": "prometheus", "uid": "prom-uid"},
 			"targets": []interface{}{map[string]interface{}{
 				"refId": "A", "expr": "rate(q[$__rate_interval]) + rate(q[$__interval])",
@@ -182,5 +197,5 @@ func TestRunSinglePanelQuery_DatasourceTimeInterval(t *testing.T) {
 	}
 	_, err := runSinglePanelQuery(enforceTestCtx(server, false), singlePanelQueryParams{DB: db, PanelID: 1, Start: "2024-01-15T10:00:00Z", End: "2024-01-15T10:30:00Z"})
 	require.NoError(t, err)
-	assert.Equal(t, "rate(q[4m]) + rate(q[1m])", sentExpr)
+	return sentExpr
 }
