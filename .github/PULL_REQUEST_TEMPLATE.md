@@ -44,6 +44,21 @@ Add a screenshot of the change.
 See "Reviewing MCP App changes" in contribute/testing.md.
 -->
 
+## Changelog entry
+
+<!--
+Required for a `feat`, `fix` or `perf` PR. Leave the block empty for other types.
+Between the two marker lines, write what the user gains, with the same type as the PR title. For example:
+
+feat(dashboard): save charts to new or existing dashboards (#1234)
+
+See "Changelog entries" in CONTRIBUTING.md. Do not write the marker words anywhere else in this description.
+-->
+
+BEGIN_COMMIT_OVERRIDE
+
+END_COMMIT_OVERRIDE
+
 ## Checklist
 
 - [ ] `mise run lint` and `mise run test-unit` pass locally

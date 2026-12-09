@@ -91,6 +91,15 @@
             "groupName": "viz-contract",
             "reviewers": ["team:dataviz-squad"],
             "automerge": false
+        },
+        {
+            "description": "Dependency updates are chore commits: release-please does not release for them or list them in the changelog. Kept last so it overrides the fix type that config:best-practices gives to dependencies.",
+            "matchPackageNames": ["*"],
+            "semanticCommitType": "chore"
         }
-    ]
+    ],
+    "vulnerabilityAlerts": {
+        "description": "A security update is a fix commit, so release-please opens a patch release for it.",
+        "semanticCommitType": "fix"
+    }
 }

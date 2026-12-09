@@ -85,62 +85,33 @@ mise run lint                # Go lint + JSON schema lint
 
 ## Publishing a release
 
-Releases follow a branch-based workflow with automated tagging and publishing.
+[release-please](https://github.com/googleapis/release-please) keeps a release PR open on GitHub. Merging that PR publishes the release.
 
 ### Overview
 
 ```
-/draft-release minor
-  → creates release/v0.11.0 branch with CHANGELOG.md update
-    → opens PR for review
-      → merge PR into main
-        → auto-tag.yml creates v0.11.0 tag on the merge commit
-          → release.yml: goreleaser builds binaries + creates GitHub Release
-          → docker.yml: builds and pushes Docker images + publishes to MCP Registry
+merge a PR into main
+  → release-please.yml opens or updates the release PR: next version + CHANGELOG.md entry
+    → merge the release PR
+      → release-please creates the v2.7.0 tag and a draft GitHub Release
+        → release.yml: goreleaser builds binaries + sets the release notes from CHANGELOG.md, then publishes the draft
+        → docker.yml: builds and pushes Docker images + publishes to MCP Registry
 ```
 
 ### Step by step
 
-1. **Create the release branch and PR.** If you use Claude Code, run:
+1. **Open the release PR.** Its title is `chore(main): release <version>`. It exists when `main` has a `feat` or `fix` commit since the last release. The commit types set the version: `fix` gives a patch, `feat` a minor, and `!` or a `BREAKING CHANGE` footer a major. To force a version, add a `Release-As: 2.8.0` footer to a commit on `main`.
 
-   ```
-   /draft-release <major|minor|patch>
-   ```
+   Read the version in the title before you merge. A `BREAKING CHANGE` footer makes release-please propose 3.0.0, and Go ignores a `v3` tag while the module path ends in `/v2`. If a major release is not intended, use `Release-As`.
 
-   This determines the next version from the latest git tag, gathers commits since the last release, generates CHANGELOG.md entries in [Keep a Changelog](https://keepachangelog.com/) format, and opens a PR.
+2. **Review the changelog.** Each line is the entry that the author of a merged PR wrote in the PR description. A PR from before this rule and a dependency update show the PR title.
+   - To change a line, edit the `BEGIN_COMMIT_OVERRIDE` block in the description of the merged PR. See "Changelog entries" in [CONTRIBUTING.md](CONTRIBUTING.md). The release PR updates on the next merge to `main`. A block must keep the commit type of the PR title. If one does not, `release-please.yml` fails and names the PR: edit its description, then re-run the workflow.
+   - To add a headline paragraph, or to merge lines, edit `CHANGELOG.md` on the release PR branch just before you merge. release-please rewrites the branch when another commit lands on `main`, and the edit is lost.
 
-   To do it manually:
+3. **Prepare customer communications.** For a major release, or a release with breaking changes, run `/draft-release` in Claude Code.
 
-   ```bash
-   # Determine the new version from the latest tag
-   git tag --list 'v*' --sort=-version:refname | head -1   # e.g. v0.10.0 → next minor is v0.11.0
-
-   git checkout main && git pull
-   git checkout -b release/v0.11.0
-
-   # Update CHANGELOG.md with the new version's entries
-   # (see existing entries for format)
-
-   git add CHANGELOG.md
-   git commit -m "docs: add CHANGELOG.md for v0.11.0 release"
-   git push -u origin release/v0.11.0
-   gh pr create --title "Release v0.11.0"
-   ```
-
-2. **Review the PR.** Verify the CHANGELOG entries are accurate and complete.
-
-3. **Merge the PR.** Once merged, the `auto-tag.yml` workflow automatically creates a `v0.11.0` tag on the merge commit.
-
-   > **Note:** The auto-tag workflow requires a GitHub App token to trigger downstream workflows. Until that is configured, you'll need to manually push the tag after merging:
-   >
-   > ```bash
-   > git checkout main && git pull
-   > git tag v0.11.0 HEAD
-   > git push origin v0.11.0
-   > ```
-
-4. **Automated publishing.** The tag triggers:
-   - **goreleaser** — builds binaries for Linux/macOS/Windows and creates a GitHub Release with notes extracted from CHANGELOG.md
+4. **Merge the release PR.** release-please creates the tag and a draft GitHub Release. The release stays a draft until `release.yml` attaches every asset, because a published release in this repo is immutable. The tag triggers:
+   - **goreleaser** — builds binaries for Linux/macOS/Windows, attaches them to the draft and replaces its notes with the section from CHANGELOG.md. The last step of `release.yml` publishes the release
    - **Docker** — builds and pushes `grafana/mcp-grafana:0.11.0` (+ `:latest` for stable releases) and Alpine variants
    - **MCP Registry** — publishes the updated server metadata
 
@@ -150,16 +121,4 @@ The React shell in `ui/mcp-apps` has its own version and its own tags (`mcp-shel
 
 ### CHANGELOG format
 
-The project uses [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) with these sections (only include sections that have entries):
-
-- **Added** — new features (`feat` commits)
-- **Fixed** — bug fixes (`fix` commits)
-- **Changed** — refactors and performance improvements (`refactor`/`perf` commits)
-- **Security** — security-related fixes
-- **Removed** — removed features or breaking changes
-
-Each entry should be a concise, human-readable description with a link to the PR:
-
-```markdown
-- Description of the change ([#123](https://github.com/grafana/mcp-grafana/pull/123))
-```
+release-please writes the entries of each merged PR, grouped by commit type: **Features** (`feat`), **Bug Fixes** (`fix`) and **Performance Improvements** (`perf`). Other types, such as `chore` and `docs`, are left out. Releases up to 2.6.0 were written by hand in [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format.
