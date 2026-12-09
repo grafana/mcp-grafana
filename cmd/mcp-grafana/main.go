@@ -133,7 +133,7 @@ func (dt *disabledTools) flagAllow() []string {
 	return allow
 }
 
-const defaultEnabledTools = "search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,dsquery,snapshot,plugin,api,config,provisioning,docs,user"
+const defaultEnabledTools = "search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,dsquery,examples,snapshot,plugin,api,config,provisioning,docs,user"
 
 type disabledTools struct {
 	enabledTools string
