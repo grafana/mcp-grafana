@@ -933,6 +933,9 @@ func createOrUpdateDashboardV2(ctx context.Context, args UpdateDashboardParams) 
 		"spec":       spec,
 	}
 	applyV2WriteMetadata(obj, args)
+	if draftModeEnabled(ctx) {
+		setDraftLabel(obj)
+	}
 	created, err := k8s.Create(ctx, dashboardDescriptor(version), ns, obj)
 	if err != nil {
 		return nil, fmt.Errorf("create dashboard %q via k8s api: %w", uid, err)
