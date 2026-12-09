@@ -169,6 +169,41 @@ func failedQueryNotes(results map[string]vizResult) []string {
 	return notes
 }
 
+// emptyQueryNotes makes a note for each query that returned no rows and no error, in the order of the refIds, when
+// the server lists get_query_schema: a field that a data source does not know gives no rows rather than an error, so
+// no rows can mean a wrong query object as well as no data.
+func emptyQueryNotes(results map[string]vizResult, listed saveListing) []string {
+	if !listed.querySchema {
+		return nil
+	}
+	var refIDs []string
+	for refID, e := range results {
+		if e.Error == "" && !hasRows(e) {
+			refIDs = append(refIDs, refID)
+		}
+	}
+	slices.Sort(refIDs)
+	notes := make([]string, 0, len(refIDs))
+	for _, refID := range refIDs {
+		notes = append(notes, fmt.Sprintf("Query %s returned no rows. If data was expected, get_query_schema describes the query object of the data source.", refID))
+	}
+	return notes
+}
+
+// hasRows reports whether any frame of a result has a row.
+func hasRows(r vizResult) bool {
+	for _, f := range r.Frames {
+		if len(f.Data.Values) == 0 {
+			continue
+		}
+		var col []json.RawMessage
+		if json.Unmarshal(f.Data.Values[0], &col) == nil && len(col) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // dsSave tells the App if the user can save the chart (tool.51), and to which targets. Available is true when any
 // target is, so an App that reads only it still shows Save.
 type dsSave struct {
@@ -179,8 +214,9 @@ type dsSave struct {
 
 // saveListing says which tools the server lists next to query_datasource: the targets of save_chart, and
 // get_chart_options. The zero value has no save_chart and has get_chart_options. noChartOptions is true when the
-// policy of the server denies get_chart_options: the texts for the model then do not name that tool.
-type saveListing struct{ dashboard, notebook, noChartOptions bool }
+// policy of the server denies get_chart_options: the texts for the model then do not name that tool. querySchema is
+// true when the server lists get_query_schema, which the note of a query with no rows names.
+type saveListing struct{ dashboard, notebook, noChartOptions, querySchema bool }
 
 type dsPanel struct {
 	Type        string         `json:"type"`
@@ -334,7 +370,7 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 			Results:    rawResults,
 		},
 		Save:   <-canSave,
-		notes:  failedQueryNotes(results),
+		notes:  append(failedQueryNotes(results), emptyQueryNotes(results, listed)...),
 		listed: listed,
 	}
 	// The App links to Grafana when the Source knows a URL a browser can open (tool.27).

@@ -229,8 +229,8 @@ var catalog = []category{
 	{name: "azuremonitor", description: "Azure Monitor: Query resource metrics and run KQL against Log Analytics and Resource Graph.", tools: []toolSpec{
 		query(QueryAzureLogAnalytics), query(QueryAzureResourceGraph), query(QueryAzureMonitorMetrics),
 	}},
-	{name: "examples", description: "Examples: Query example tools.", tools: []toolSpec{
-		read(GetQueryExamples),
+	{name: "examples", description: "Query schema: Describe the query object of any data source, with queries from dashboards.", tools: []toolSpec{
+		read(GetQuerySchema),
 	}},
 	{
 		name:               "sql",
