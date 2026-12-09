@@ -194,6 +194,39 @@ func TestRequireOAuthUser_Challenge(t *testing.T) {
 	}
 }
 
+func TestRequireOAuthUser_UserinfoRejectionIsAChallenge(t *testing.T) {
+	f := newFakeIssuer(t)
+	f.userinfoStatus = http.StatusUnauthorized
+
+	rec, seen := serveOAuth(t, f.config(), bearerRequest(testOAuthToken))
+
+	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	assert.Nil(t, seen)
+	assert.Contains(t, rec.Header().Get("WWW-Authenticate"), `error="invalid_token"`)
+}
+
+func TestRequireOAuthUser_ExpiredTokenWithoutScopesIsInvalid(t *testing.T) {
+	f := newFakeIssuer(t)
+	f.introspection = map[string]any{"active": true, "scope": "profile", "client_id": testOAuthClientID, "exp": time.Now().Add(-time.Minute).Unix()}
+
+	rec, seen := serveOAuth(t, f.config(), bearerRequest(testOAuthToken))
+
+	assert.Equal(t, http.StatusUnauthorized, rec.Code, "an expired token needs a new token, not more scopes")
+	assert.Nil(t, seen)
+}
+
+func TestRequireOAuthUser_ForgedHeaderWithoutToken(t *testing.T) {
+	f := newFakeIssuer(t)
+	req := bearerRequest("")
+	req.Header.Set("X-WEBAUTH-USER", "admin")
+
+	rec, seen := serveOAuth(t, f.config(), req)
+
+	assert.Equal(t, http.StatusUnauthorized, rec.Code)
+	assert.Nil(t, seen)
+	assert.Zero(t, f.introspectionCalls.Load())
+}
+
 func TestRequireOAuthUser_ScopesComeFromTheIssuer(t *testing.T) {
 	f := newFakeIssuer(t)
 	cfg := f.config()
@@ -253,6 +286,31 @@ func TestTokenVerifier_IssuedForThisServer(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTokenVerifier_IntrospectionFormats(t *testing.T) {
+	t.Run("fractional exp", func(t *testing.T) {
+		f := newFakeIssuer(t)
+		f.introspection = map[string]any{"active": true, "scope": "openid", "client_id": testOAuthClientID, "exp": float64(time.Now().Add(time.Hour).Unix()) + 0.5}
+		info, err := f.verifier(t).check(t.Context(), testOAuthToken)
+		require.NoError(t, err)
+		assert.False(t, info.Expiration.IsZero())
+	})
+	t.Run("malformed aud is a server error", func(t *testing.T) {
+		f := newFakeIssuer(t)
+		f.introspection = map[string]any{"active": true, "scope": "openid", "aud": 42}
+		_, err := f.verifier(t).check(t.Context(), testOAuthToken)
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, auth.ErrInvalidToken)
+	})
+	t.Run("already expired is not cached", func(t *testing.T) {
+		f := newFakeIssuer(t)
+		f.introspection = map[string]any{"active": true, "scope": "openid", "client_id": testOAuthClientID, "exp": time.Now().Add(-time.Minute).Unix()}
+		v := f.verifier(t)
+		_, err := v.check(t.Context(), testOAuthToken)
+		require.NoError(t, err)
+		assert.Empty(t, v.entries)
+	})
 }
 
 func TestTokenVerifier_WrongClientSecretIsAServerError(t *testing.T) {
@@ -455,6 +513,7 @@ func TestTokenVerifier_ScopeRejectionEndsAtTokenExpiry(t *testing.T) {
 
 func TestTokenVerifier_FullCacheStillVerifies(t *testing.T) {
 	f := newFakeIssuer(t)
+	f.introspection = map[string]any{"active": true, "scope": "openid", "client_id": testOAuthClientID, "exp": time.Now().Add(24 * time.Hour).Unix()}
 	v := f.verifier(t)
 	now := time.Now()
 	v.now = func() time.Time { return now }

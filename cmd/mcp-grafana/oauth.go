@@ -64,6 +64,9 @@ func (oc *oauthConfig) applyEnv(setFlags map[string]bool) error {
 			*o.dst = v
 		}
 	}
+	if !oc.enabled() {
+		return nil
+	}
 	secret, err := readSecret(oauthClientSecretEnvVar, oauthClientSecretFileEnvVar)
 	if err != nil {
 		return err
@@ -126,6 +129,9 @@ func (ca callerAuthConfig) validateOAuthMode(caller callerCredential, gc mcpgraf
 	if !oc.enabled() {
 		if strings.TrimSpace(oc.resource) != "" {
 			return errors.New("--oauth-resource needs --oauth-issuer")
+		}
+		if strings.TrimSpace(oc.clientID) != "" {
+			return errors.New("--oauth-client-id needs --oauth-issuer")
 		}
 		return nil
 	}

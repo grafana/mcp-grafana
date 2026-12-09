@@ -297,14 +297,17 @@ func (v *tokenVerifier) check(ctx context.Context, token string) (*auth.TokenInf
 		}
 		// A canceled client request must not fail the others in the flight,
 		// but the flight still ends, whatever client the caller passed.
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), oauthHTTPTimeout)
-		defer cancel()
+		ctx = context.WithoutCancel(ctx)
+		wait := time.NewTimer(oauthHTTPTimeout)
+		defer wait.Stop()
 		select {
 		case v.slots <- struct{}{}:
 			defer func() { <-v.slots }()
-		case <-ctx.Done():
+		case <-wait.C:
 			return nil, errors.New("too many token checks in flight")
 		}
+		ctx, cancel := context.WithTimeout(ctx, oauthHTTPTimeout)
+		defer cancel()
 		info, err := v.fetch(ctx, token)
 		if err != nil {
 			return nil, err
@@ -336,6 +339,9 @@ func (v *tokenVerifier) store(key [sha256.Size]byte, info *auth.TokenInfo) {
 	if !info.Expiration.IsZero() && info.Expiration.Before(expires) {
 		expires = info.Expiration
 	}
+	if !now.Before(expires) {
+		return
+	}
 	if len(v.entries) >= oauthCacheMaxEntries {
 		for k, e := range v.entries {
 			if !now.Before(e.expires) {
@@ -360,7 +366,7 @@ func (v *tokenVerifier) fetch(ctx context.Context, token string) (*auth.TokenInf
 	}
 	info := &auth.TokenInfo{Scopes: strings.Fields(in.Scope)}
 	if in.Exp > 0 {
-		info.Expiration = time.Unix(in.Exp, 0)
+		info.Expiration = time.Unix(int64(in.Exp), 0)
 	}
 	if !hasAll(info.Scopes, v.cfg.Scopes) {
 		// Without the scopes, userinfo may lack the user claim. Return
@@ -396,7 +402,7 @@ type introspection struct {
 	ClientID string   `json:"client_id"`
 	Azp      string   `json:"azp"`
 	Sub      string   `json:"sub"`
-	Exp      int64    `json:"exp"`
+	Exp      float64  `json:"exp"` // a NumericDate, which may have a fraction
 	Aud      audience `json:"aud"`
 }
 

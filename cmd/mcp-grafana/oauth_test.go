@@ -105,6 +105,7 @@ func TestOAuthConfigApplyEnv(t *testing.T) {
 func TestOAuthClientSecretFromFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "secret")
 	require.NoError(t, os.WriteFile(path, []byte("from-file\n"), 0o600))
+	t.Setenv(oauthIssuerEnvVar, "https://gitlab.example.com")
 	t.Setenv(oauthClientSecretEnvVar, "")
 	t.Setenv(oauthClientSecretFileEnvVar, path)
 
@@ -121,6 +122,16 @@ func TestOAuthClientSecretFromFile(t *testing.T) {
 	t.Setenv(oauthClientSecretEnvVar, "")
 	t.Setenv(oauthClientSecretFileEnvVar, filepath.Join(t.TempDir(), "missing"))
 	assert.Error(t, oc.applyEnv(map[string]bool{}))
+}
+
+func TestOAuthSecretIgnoredWhenOff(t *testing.T) {
+	t.Setenv(oauthIssuerEnvVar, "")
+	t.Setenv(oauthClientSecretEnvVar, "inline")
+	t.Setenv(oauthClientSecretFileEnvVar, "/does/not/exist")
+
+	var oc oauthConfig
+	require.NoError(t, oc.applyEnv(map[string]bool{}), "an unused secret must not stop the server")
+	assert.Empty(t, oc.clientSecret)
 }
 
 func TestOAuthDefaultScopes(t *testing.T) {

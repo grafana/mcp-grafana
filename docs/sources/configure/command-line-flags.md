@@ -114,7 +114,8 @@ On each request to the MCP endpoint:
 - A request without a valid token gets `401` with `WWW-Authenticate: Bearer resource_metadata="..."`, so the client starts the sign-in. A token without the required scopes gets `403`. The metadata is served at `/.well-known/oauth-protected-resource` followed by the path of `--oauth-resource`, for example `/.well-known/oauth-protected-resource/mcp`.
 - For a valid token, the server removes `Authorization`, `Cookie`, `X-Grafana-Service-Account-Token`, `X-Grafana-API-Key` and every `--user-identity-headers` header the client sent, then sets `--oauth-user-header` to the user. Other headers in `GRAFANA_FORWARD_HEADERS` are forwarded as the client sent them, so do not forward headers that Grafana's `auth.proxy` reads, such as those in its `headers` setting, unless they are also in `--user-identity-headers`.
 - A token that passed the check is trusted for 1 minute, or until it expires if that is sooner, without asking the issuer again. A revoked token keeps working for up to a minute. Only a SHA-256 hash of the token is kept.
-- If the issuer cannot be reached or rejects the server's client credentials, the request fails with `500` and no challenge, so clients do not ask the user to sign in again. The cause is logged, not sent to the client. At most 16 checks run at the issuer at once.
+- If the issuer cannot be reached, rejects the server's client credentials, sends an unexpected response or is busy with 16 checks for longer than 10 seconds, the request fails with `500` and no challenge, so clients do not ask the user to sign in again. The cause is logged, not sent to the client.
+- A token that is valid but names no usable user, for example one whose email is not verified, gets `401`. The client then asks the user to sign in again, which gives the same result; the reason is in the server log at the `warn` level.
 
 Configure Grafana to trust the header only from the MCP server:
 
