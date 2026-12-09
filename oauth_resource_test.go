@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -288,9 +289,13 @@ func TestTokenVerifier_UserClaim(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFakeIssuer(t)
 			f.claims = tc.claims
-			info, err := f.verifier(t, func(c *OAuthResourceConfig) { c.UserClaim = tc.claim }).check(t.Context(), testOAuthToken)
+			info, err := f.verifier(t, func(c *OAuthResourceConfig) {
+				c.UserClaim = tc.claim
+				c.Scopes = []string{"openid", "email"}
+			}).check(t.Context(), testOAuthToken)
 			if tc.wantErr != "" {
 				assert.ErrorContains(t, err, tc.wantErr)
+				assert.ErrorIs(t, err, auth.ErrInvalidToken, "a token that names no usable user gets a challenge, not 500")
 				return
 			}
 			require.NoError(t, err)
@@ -435,6 +440,19 @@ func TestTokenVerifier_CacheEndsAtTokenExpiry(t *testing.T) {
 	assert.Equal(t, int32(2), f.introspectionCalls.Load(), "the entry ends when the token does, before oauthTokenTTL")
 }
 
+func TestTokenVerifier_ScopeRejectionEndsAtTokenExpiry(t *testing.T) {
+	f := newFakeIssuer(t)
+	now := time.Now().Truncate(time.Second)
+	f.introspection = map[string]any{"active": true, "scope": "profile", "client_id": testOAuthClientID, "exp": now.Add(10 * time.Second).Unix()}
+	v := f.verifier(t)
+
+	info, err := v.check(t.Context(), testOAuthToken)
+	require.NoError(t, err)
+	assert.Empty(t, info.UserID)
+	assert.Equal(t, now.Add(10*time.Second), info.Expiration, "so an expired token gets 401, not 403")
+	assert.Zero(t, f.userinfoCalls.Load())
+}
+
 func TestTokenVerifier_FullCacheStillVerifies(t *testing.T) {
 	f := newFakeIssuer(t)
 	v := f.verifier(t)
@@ -506,6 +524,10 @@ func TestRequireOAuthUser_InvalidConfig(t *testing.T) {
 		"no client id":     func(c *OAuthResourceConfig) { c.ClientID = "" },
 		"no client secret": func(c *OAuthResourceConfig) { c.ClientSecret = "" },
 		"no openid scope":  func(c *OAuthResourceConfig) { c.Scopes = []string{"email"} },
+		"email claim without email scope": func(c *OAuthResourceConfig) {
+			c.UserClaim = OAuthUserClaimEmail
+			c.Scopes = []string{"openid"}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := f.config()
@@ -546,6 +568,7 @@ func TestOAuthUserReachesGrafanaOverStreamableHTTP(t *testing.T) {
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	cfg := f.config()
 	cfg.UserClaim = OAuthUserClaimEmail
+	cfg.Scopes = []string{"openid", "email"}
 	requireUser, err := RequireOAuthUser(cfg, nil, nil)
 	require.NoError(t, err)
 	ts := httptest.NewServer(requireUser(RequireUserCredentials(cfg.IdentityHeaders, nil)(handler)))

@@ -145,6 +145,9 @@ func (ca callerAuthConfig) validateOAuthMode(caller callerCredential, gc mcpgraf
 	if !slices.Contains(cfg.Scopes, "openid") {
 		return errors.New("--oauth-scopes must include openid, which the userinfo endpoint requires")
 	}
+	if cfg.UserClaim == mcpgrafana.OAuthUserClaimEmail && !slices.Contains(cfg.Scopes, "email") {
+		return errors.New("--oauth-scopes must include email with --oauth-user-claim email")
+	}
 	if cfg.ClientID == "" {
 		return errors.New("--oauth-issuer needs --oauth-client-id, the client this server uses for token introspection")
 	}

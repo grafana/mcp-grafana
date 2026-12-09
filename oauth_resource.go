@@ -241,6 +241,9 @@ func newTokenVerifier(cfg OAuthResourceConfig, client *http.Client, logger *slog
 	if !slices.Contains(cfg.Scopes, "openid") {
 		return nil, errors.New("oauth scopes must include openid, which the userinfo endpoint requires")
 	}
+	if cfg.UserClaim == OAuthUserClaimEmail && !slices.Contains(cfg.Scopes, "email") {
+		return nil, errors.New("oauth scopes must include email when the user claim is email")
+	}
 	if cfg.ClientID == "" || cfg.ClientSecret == "" {
 		return nil, errors.New("oauth client ID and secret are required for token introspection")
 	}
@@ -355,12 +358,15 @@ func (v *tokenVerifier) fetch(ctx context.Context, token string) (*auth.TokenInf
 	if err != nil {
 		return nil, err
 	}
-	scopes := strings.Fields(in.Scope)
-	if !hasAll(scopes, v.cfg.Scopes) {
+	info := &auth.TokenInfo{Scopes: strings.Fields(in.Scope)}
+	if in.Exp > 0 {
+		info.Expiration = time.Unix(in.Exp, 0)
+	}
+	if !hasAll(info.Scopes, v.cfg.Scopes) {
 		// Without the scopes, userinfo may lack the user claim. Return
 		// the granted scopes only, so RequireBearerToken answers 403
 		// insufficient_scope and the client can ask for them.
-		return &auth.TokenInfo{Scopes: scopes}, nil
+		return info, nil
 	}
 	sub, user, err := v.userinfo(ctx, meta.userinfo, token)
 	if err != nil {
@@ -369,14 +375,8 @@ func (v *tokenVerifier) fetch(ctx context.Context, token string) (*auth.TokenInf
 	if in.Sub != "" && in.Sub != sub {
 		return nil, fmt.Errorf("%w: introspection and userinfo name different subjects", auth.ErrInvalidToken)
 	}
-	info := &auth.TokenInfo{
-		UserID: sub,
-		Scopes: scopes,
-		Extra:  map[string]any{oauthUserKey: user},
-	}
-	if in.Exp > 0 {
-		info.Expiration = time.Unix(in.Exp, 0)
-	}
+	info.UserID = sub
+	info.Extra = map[string]any{oauthUserKey: user}
 	return info, nil
 }
 
@@ -469,20 +469,20 @@ func (v *tokenVerifier) userinfo(ctx context.Context, endpoint, token string) (s
 	}
 	sub, _ = claims["sub"].(string)
 	if sub == "" {
-		return "", "", errors.New("userinfo has no sub claim")
+		return "", "", fmt.Errorf("%w: userinfo has no sub claim", auth.ErrInvalidToken)
 	}
 	user = sub
 	if v.cfg.UserClaim == OAuthUserClaimEmail {
 		user, _ = claims["email"].(string)
 		if user == "" {
-			return "", "", errors.New("userinfo has no email claim; check that the client requests the email scope")
+			return "", "", fmt.Errorf("%w: userinfo has no email claim", auth.ErrInvalidToken)
 		}
 		if !emailVerified(claims["email_verified"]) {
 			return "", "", fmt.Errorf("%w: email is not verified", auth.ErrInvalidToken)
 		}
 	}
 	if !httpguts.ValidHeaderFieldValue(user) || user != strings.TrimSpace(user) {
-		return "", "", fmt.Errorf("userinfo %s claim cannot be sent in a header", v.cfg.UserClaim)
+		return "", "", fmt.Errorf("%w: userinfo %s claim cannot be sent in a header", auth.ErrInvalidToken, v.cfg.UserClaim)
 	}
 	return sub, user, nil
 }

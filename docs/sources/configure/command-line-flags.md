@@ -102,7 +102,7 @@ Register one application at the authorization server, with a redirect URI for th
   - `email`: the user's email, accepted only when userinfo reports `email_verified` as true. Set `header_property = email` in Grafana. Grafana users who also sign in to Grafana through the same provider with OAuth are matched by email, so both sign-ins reach one Grafana user.
 
   Other claims, such as `preferred_username`, are refused: a user who can change them could take the login of another Grafana user.
-- `--oauth-scopes`: Scopes a token must have, sent in the challenge and the metadata so clients request them. They must include `openid`. Default `openid`, or `openid,email` with `--oauth-user-claim email`. Falls back to `MCP_GRAFANA_OAUTH_SCOPES`.
+- `--oauth-scopes`: Scopes a token must have, sent in the challenge and the metadata so clients request them. They must include `openid`, and `email` with `--oauth-user-claim email`. Default `openid`, or `openid,email` with `--oauth-user-claim email`. Falls back to `MCP_GRAFANA_OAUTH_SCOPES`.
 - `--oauth-user-header`: Header that carries the user, `X-WEBAUTH-USER` by default. It must match `header_name` in Grafana's `[auth.proxy]`. Falls back to `MCP_GRAFANA_OAUTH_USER_HEADER`.
 
 The issuer, the resource and the discovered endpoints must use `https`; `http` is accepted only for loopback hosts such as `localhost`. Redirects from the authorization server are not followed.

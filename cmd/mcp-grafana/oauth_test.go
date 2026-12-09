@@ -45,6 +45,10 @@ func TestValidateOAuthMode(t *testing.T) {
 		{name: "issuer without scheme", mutate: func(ca *callerAuthConfig) { ca.oauth.issuer = "gitlab.example.com" }, want: "invalid --oauth-issuer"},
 		{name: "empty claim", mutate: func(ca *callerAuthConfig) { ca.oauth.userClaim = " " }, want: "--oauth-user-claim"},
 		{name: "mutable claim", mutate: func(ca *callerAuthConfig) { ca.oauth.userClaim = "preferred_username" }, want: "preferred_username"},
+		{name: "email claim without email scope", mutate: func(ca *callerAuthConfig) {
+			ca.oauth.userClaim = "email"
+			ca.oauth.scopes = "openid"
+		}, want: "must include email"},
 		{name: "cleartext issuer", mutate: func(ca *callerAuthConfig) { ca.oauth.issuer = "http://gitlab.example.com" }, want: "invalid --oauth-issuer"},
 		{name: "cleartext resource", mutate: func(ca *callerAuthConfig) { ca.oauth.resource = "http://grafana.example.com/mcp" }, want: "invalid --oauth-resource"},
 		{name: "no client id", mutate: func(ca *callerAuthConfig) { ca.oauth.clientID = "" }, want: "--oauth-client-id"},
