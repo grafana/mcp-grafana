@@ -174,6 +174,11 @@ func RequireOAuthUser(cfg OAuthResourceConfig, client *http.Client, logger *slog
 	return func(next http.Handler) http.Handler {
 		setUser := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			user, _ := auth.TokenInfoFromContext(r.Context()).Extra[oauthUserKey].(string)
+			if user == "" {
+				// Not reachable: a token with the scopes always has a user.
+				http.Error(w, errVerifierUnavailable.Error(), http.StatusInternalServerError)
+				return
+			}
 			for _, name := range strip {
 				r.Header.Del(name)
 			}
@@ -350,6 +355,13 @@ func (v *tokenVerifier) fetch(ctx context.Context, token string) (*auth.TokenInf
 	if err != nil {
 		return nil, err
 	}
+	scopes := strings.Fields(in.Scope)
+	if !hasAll(scopes, v.cfg.Scopes) {
+		// Without the scopes, userinfo may lack the user claim. Return
+		// the granted scopes only, so RequireBearerToken answers 403
+		// insufficient_scope and the client can ask for them.
+		return &auth.TokenInfo{Scopes: scopes}, nil
+	}
 	sub, user, err := v.userinfo(ctx, meta.userinfo, token)
 	if err != nil {
 		return nil, err
@@ -359,13 +371,22 @@ func (v *tokenVerifier) fetch(ctx context.Context, token string) (*auth.TokenInf
 	}
 	info := &auth.TokenInfo{
 		UserID: sub,
-		Scopes: strings.Fields(in.Scope),
+		Scopes: scopes,
 		Extra:  map[string]any{oauthUserKey: user},
 	}
 	if in.Exp > 0 {
 		info.Expiration = time.Unix(in.Exp, 0)
 	}
 	return info, nil
+}
+
+func hasAll(granted, required []string) bool {
+	for _, s := range required {
+		if !slices.Contains(granted, s) {
+			return false
+		}
+	}
+	return true
 }
 
 // introspection is the part of an RFC 7662 response the verifier reads.

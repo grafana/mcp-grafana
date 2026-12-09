@@ -203,6 +203,7 @@ func TestRequireOAuthUser_ScopesComeFromTheIssuer(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, rec.Code, "the issuer granted openid email, not grafana")
 	assert.Nil(t, seen)
 	assert.Contains(t, rec.Header().Get("WWW-Authenticate"), `error="insufficient_scope"`)
+	assert.Zero(t, f.userinfoCalls.Load(), "userinfo is not asked for a token without the scopes")
 }
 
 func TestRequireOAuthUser_PreflightPassesThrough(t *testing.T) {
@@ -230,14 +231,14 @@ func TestTokenVerifier_IssuedForThisServer(t *testing.T) {
 		resp   map[string]any
 		wantOK bool
 	}{
-		{name: "client_id", resp: map[string]any{"active": true, "client_id": testOAuthClientID}, wantOK: true},
-		{name: "azp", resp: map[string]any{"active": true, "azp": testOAuthClientID}, wantOK: true},
-		{name: "aud is the resource", resp: map[string]any{"active": true, "client_id": "claude", "aud": testOAuthResource}, wantOK: true},
-		{name: "aud array names the client", resp: map[string]any{"active": true, "client_id": "claude", "aud": []string{"account", testOAuthClientID}}, wantOK: true},
-		{name: "another client", resp: map[string]any{"active": true, "client_id": "other", "aud": "account"}},
+		{name: "client_id", resp: map[string]any{"active": true, "scope": "openid", "client_id": testOAuthClientID}, wantOK: true},
+		{name: "azp", resp: map[string]any{"active": true, "scope": "openid", "azp": testOAuthClientID}, wantOK: true},
+		{name: "aud is the resource", resp: map[string]any{"active": true, "scope": "openid", "client_id": "claude", "aud": testOAuthResource}, wantOK: true},
+		{name: "aud array names the client", resp: map[string]any{"active": true, "scope": "openid", "client_id": "claude", "aud": []string{"account", testOAuthClientID}}, wantOK: true},
+		{name: "another client", resp: map[string]any{"active": true, "scope": "openid", "client_id": "other", "aud": "account"}},
 		{name: "no client or audience", resp: map[string]any{"active": true}},
 		{name: "inactive", resp: map[string]any{"active": false, "client_id": testOAuthClientID}},
-		{name: "subject differs from userinfo", resp: map[string]any{"active": true, "client_id": testOAuthClientID, "sub": "7"}},
+		{name: "subject differs from userinfo", resp: map[string]any{"active": true, "scope": "openid", "client_id": testOAuthClientID, "sub": "7"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -423,7 +424,7 @@ func TestTokenVerifier_Cache(t *testing.T) {
 func TestTokenVerifier_CacheEndsAtTokenExpiry(t *testing.T) {
 	f := newFakeIssuer(t)
 	now := time.Now().Truncate(time.Second)
-	f.introspection = map[string]any{"active": true, "client_id": testOAuthClientID, "exp": now.Add(10 * time.Second).Unix()}
+	f.introspection = map[string]any{"active": true, "scope": "openid", "client_id": testOAuthClientID, "exp": now.Add(10 * time.Second).Unix()}
 	v := f.verifier(t)
 	v.now = func() time.Time { return now }
 
