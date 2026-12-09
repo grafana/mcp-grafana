@@ -151,22 +151,28 @@ func TestGrafanaCalculateInterval(t *testing.T) {
 // A panel that names its datasource's type skips the type lookup, but Grafana
 // still takes the datasource's timeInterval as the scrape interval: with 1m it
 // expands $__interval to 1m and $__rate_interval to 4m over 30 minutes. A panel
-// min interval of 30s lowers $__interval but not the scrape.
+// min interval of 30s lowers $__interval but not the scrape; a query Min step of
+// 2m replaces the scrape.
 func TestRunSinglePanelQuery_DatasourceTimeInterval(t *testing.T) {
+	both := "rate(q[$__rate_interval]) + rate(q[$__interval])"
 	for _, tt := range []struct {
+		name          string
 		panelInterval string
+		minStep       string
+		expr          string
 		want          string
 	}{
-		{"", "rate(q[4m]) + rate(q[1m])"},
-		{"30s", "rate(q[4m]) + rate(q[30s])"},
+		{"datasource scrape", "", "", both, "rate(q[4m]) + rate(q[1m])"},
+		{"panel interval 30s", "30s", "", both, "rate(q[4m]) + rate(q[30s])"},
+		{"min step 2m", "", "2m", "rate(q[$__rate_interval])", "rate(q[8m])"},
 	} {
-		t.Run("panel interval "+tt.panelInterval, func(t *testing.T) {
-			assert.Equal(t, tt.want, runDatasourceTimeIntervalPanel(t, tt.panelInterval))
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, runDatasourceTimeIntervalPanel(t, tt.panelInterval, tt.minStep, tt.expr))
 		})
 	}
 }
 
-func runDatasourceTimeIntervalPanel(t *testing.T, panelInterval string) string {
+func runDatasourceTimeIntervalPanel(t *testing.T, panelInterval, minStep, expr string) string {
 	var sentExpr string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -191,7 +197,7 @@ func runDatasourceTimeIntervalPanel(t *testing.T, panelInterval string) string {
 			"id": float64(1), "title": "rate", "interval": panelInterval,
 			"datasource": map[string]interface{}{"type": "prometheus", "uid": "prom-uid"},
 			"targets": []interface{}{map[string]interface{}{
-				"refId": "A", "expr": "rate(q[$__rate_interval]) + rate(q[$__interval])",
+				"refId": "A", "expr": expr, "interval": minStep,
 			}},
 		}},
 	}

@@ -428,6 +428,7 @@ func extractPanelInfoV2(panel map[string]interface{}, queryIndex int) (*panelInf
 	target["refId"] = safeString(pqSpec, "refId")
 	target["datasource"] = map[string]interface{}{"uid": info.DatasourceUID, "type": info.DatasourceType}
 	info.RawTarget = target
+	info.Interval.minStep = safeString(target, "interval")
 
 	// CloudWatch and Infinity panels use structured targets rather than string expressions
 	info.Query = panelQueryExpression(target, info.DatasourceType)

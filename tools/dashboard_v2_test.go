@@ -202,6 +202,20 @@ func v2PanelWithQuery(group string, body map[string]interface{}) map[string]inte
 	}
 }
 
+// A query's Min step is the target's interval in v1 and the query body's in v2.
+func TestExtractPanelInfoMinStep(t *testing.T) {
+	v1 := map[string]interface{}{"targets": []interface{}{map[string]interface{}{
+		"expr": "x", "interval": "2m", "datasource": map[string]interface{}{"uid": "prom-uid", "type": "prometheus"},
+	}}}
+	info, err := extractPanelInfo(v1, 0)
+	require.NoError(t, err)
+	assert.Equal(t, "2m", info.Interval.minStep)
+
+	info, err = extractPanelInfoV2(v2PanelWithQuery("prometheus", map[string]interface{}{"expr": "x", "interval": "2m"}), 0)
+	require.NoError(t, err)
+	assert.Equal(t, "2m", info.Interval.minStep)
+}
+
 func TestExtractPanelInfoV2(t *testing.T) {
 	_, spec := loadV2Dashboard(t)
 	panel, err := findPanelByIDV2(spec, 1)
