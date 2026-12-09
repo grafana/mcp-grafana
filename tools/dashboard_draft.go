@@ -2,7 +2,10 @@ package tools
 
 import (
 	"context"
+	"fmt"
+	"maps"
 
+	"github.com/grafana/grafana-openapi-client-go/models"
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 )
 
@@ -51,6 +54,12 @@ func draftModeEnabled(ctx context.Context) bool {
 	return on
 }
 
+// isDraft reports whether a Kubernetes dashboard object carries the draft label.
+func isDraft(obj map[string]interface{}) bool {
+	labels := safeObject(safeObject(obj, "metadata"), "labels")
+	return labels[labelKeyLifecycle] == labelLifecycleDraft
+}
+
 // setDraftLabel adds the draft label to a Kubernetes dashboard object's
 // metadata, creating the metadata and labels maps if needed.
 func setDraftLabel(obj map[string]interface{}) {
@@ -65,4 +74,138 @@ func setDraftLabel(obj map[string]interface{}) {
 		metadata["labels"] = labels
 	}
 	labels[labelKeyLifecycle] = labelLifecycleDraft
+}
+
+// annoKeyGrantPermissions asks Grafana to give a new dashboard its default
+// permissions. The legacy save sets it for dashboards created at the root;
+// nested dashboards inherit their folder's.
+const annoKeyGrantPermissions = "grafana.app/grant-permissions"
+
+// v1FieldValidation is how strictly Grafana checks a v1 body written through
+// the Kubernetes API. Its default, Strict, refuses bodies the legacy save takes
+// (an older schemaVersion, say), so v1 writes ask for Ignore, as the legacy save
+// and Grafana's own editor do.
+var v1FieldValidation = mcpgrafana.WithFieldValidation("Ignore")
+
+// saveV1FullJSON saves a classic v1 full-JSON body. stored is the dashboard
+// its uid names, from rejectV1BodyOverV2Stored, or nil. It uses the legacy save
+// unless that would make a published dashboard where there should be a draft:
+//   - a stored draft is replaced through the Kubernetes API, keeping its labels.
+//   - a new dashboard, while draft mode is on, is created there as a draft.
+//   - a body with an id and no uid, while draft mode is on, is refused: the
+//     Kubernetes API can't find a dashboard by id, so its labels can't be kept.
+func saveV1FullJSON(ctx context.Context, args UpdateDashboardParams, stored *dashboardResult) (*models.PostDashboardOKBody, error) {
+	uid, _ := args.Dashboard["uid"].(string)
+	id, _ := args.Dashboard["id"].(float64)
+	switch {
+	case stored != nil:
+		if stored.Object != nil && isDraft(stored.Object) {
+			return replaceV1Draft(ctx, uid, stored, args)
+		}
+	case uid == "" && id != 0:
+		if draftModeEnabled(ctx) {
+			return nil, fmt.Errorf("this org has draft mode on, and a body with an id but no uid can't be saved without publishing the dashboard if it is a draft. Set the dashboard's uid in the body, or use patches (uid + operations)")
+		}
+	default:
+		if draftModeEnabled(ctx) {
+			return createV1Draft(ctx, uid, args)
+		}
+	}
+	return updateDashboardWithFullJSON(ctx, args)
+}
+
+// createV1Draft creates a v1 dashboard as a draft through the Kubernetes API.
+// With no uid, Grafana picks the name, as the legacy save picks a uid.
+func createV1Draft(ctx context.Context, uid string, args UpdateDashboardParams) (*models.PostDashboardOKBody, error) {
+	k8s := mcpgrafana.KubernetesClientFromContext(ctx)
+	if k8s == nil {
+		return nil, fmt.Errorf("a Kubernetes-capable Grafana is required to create a draft dashboard, but no k8s client is available")
+	}
+	ns, err := mcpgrafana.GrafanaNamespace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	spec := maps.Clone(args.Dashboard)
+	delete(spec, "id") // a new dashboard must not carry another's id
+	metadata := map[string]interface{}{"namespace": ns}
+	if uid != "" {
+		metadata["name"] = uid
+	} else {
+		metadata["generateName"] = "d"
+	}
+	obj := map[string]interface{}{
+		"apiVersion": dashboardAPIGroup + "/" + dashboardReadVersion,
+		"kind":       "Dashboard",
+		"metadata":   metadata,
+		"spec":       spec,
+	}
+	applyV2WriteMetadata(obj, args)
+	if args.FolderUID == "" {
+		setDashboardAnnotation(obj, annoKeyGrantPermissions, "default")
+	}
+	setDraftLabel(obj)
+	created, err := k8s.Create(ctx, dashboardDescriptor(dashboardReadVersion), ns, obj, v1FieldValidation)
+	if err != nil {
+		return nil, fmt.Errorf("create draft dashboard %q via k8s api: %w", uid, err)
+	}
+	return postDashboardOKBodyFromK8s(created, k8sNestedString(created, "metadata", "name")), nil
+}
+
+// replaceV1Draft replaces a stored v1 draft with a full-JSON body. Without
+// overwrite, the body's version must be the stored one, as in the legacy save.
+func replaceV1Draft(ctx context.Context, uid string, stored *dashboardResult, args UpdateDashboardParams) (*models.PostDashboardOKBody, error) {
+	if !args.Overwrite {
+		version, ok := jsonInt64(args.Dashboard["version"])
+		if !ok || stored.Meta == nil || version != stored.Meta.Version {
+			return nil, fmt.Errorf("%s", errMsgVersionConflict)
+		}
+	}
+	spec := maps.Clone(args.Dashboard)
+	spec["uid"] = uid
+	return updateV1ViaK8s(ctx, uid, stored.Object, UpdateDashboardParams{
+		Dashboard: spec,
+		FolderUID: args.FolderUID,
+		Message:   args.Message,
+	})
+}
+
+// updateV1ViaK8s writes a v1 dashboard back through the Kubernetes API. obj is
+// its stored object, so the write keeps its labels and annotations and carries
+// its resourceVersion. args.Dashboard, when set, replaces the spec; folderUid
+// moves the dashboard and message notes the version.
+func updateV1ViaK8s(ctx context.Context, uid string, obj map[string]interface{}, args UpdateDashboardParams) (*models.PostDashboardOKBody, error) {
+	k8s := mcpgrafana.KubernetesClientFromContext(ctx)
+	if k8s == nil {
+		return nil, fmt.Errorf("a Kubernetes-capable Grafana is required to update a draft dashboard, but no k8s client is available")
+	}
+	ns, err := mcpgrafana.GrafanaNamespace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if args.Dashboard != nil {
+		obj["spec"] = args.Dashboard
+	}
+	// A message read back with the stored object belongs to an earlier version.
+	if annotations, ok := safeObject(obj, "metadata")["annotations"].(map[string]interface{}); ok {
+		delete(annotations, annoKeyMessage)
+	}
+	applyV2WriteMetadata(obj, args)
+	updated, err := k8s.Update(ctx, dashboardDescriptor(dashboardReadVersion), ns, uid, obj, v1FieldValidation)
+	if err != nil {
+		return nil, fmt.Errorf("update draft dashboard %q via k8s api: %w", uid, err)
+	}
+	return postDashboardOKBodyFromK8s(updated, uid), nil
+}
+
+// jsonInt64 reads a whole number decoded from JSON, or set by a caller in Go.
+func jsonInt64(v interface{}) (int64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return int64(n), n == float64(int64(n))
+	case int:
+		return int64(n), true
+	case int64:
+		return n, true
+	}
+	return 0, false
 }

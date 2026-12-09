@@ -211,3 +211,306 @@ func TestCreateOrUpdateDashboardV2_UpdateKeepsLabels(t *testing.T) {
 		})
 	}
 }
+
+// v1Grafana fakes a Grafana that serves dashboards only at v1beta1, holding
+// at most one dashboard. It records every write, legacy or Kubernetes.
+type v1Grafana struct {
+	t        *testing.T
+	settings lifecycleSettings
+	stored   map[string]interface{} // the stored object, or nil for none
+	reads    int                    // draft mode setting reads
+
+	legacySaves []map[string]interface{} // POST /api/dashboards/db bodies
+	k8sWrites   []k8sWrite
+}
+
+type k8sWrite struct {
+	method string
+	path   string
+	query  string
+	body   map[string]interface{}
+}
+
+func (g *v1Grafana) handler(w http.ResponseWriter, r *http.Request) {
+	if serveDashboardDiscovery(w, r, "v1beta1") || g.settings.serve(w, r, &g.reads) {
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	const collection = "/apis/dashboard.grafana.app/v1beta1/namespaces/default/dashboards"
+	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/api/dashboards/db":
+		var cmd map[string]interface{}
+		require.NoError(g.t, json.NewDecoder(r.Body).Decode(&cmd))
+		g.legacySaves = append(g.legacySaves, cmd)
+		_, _ = w.Write([]byte(`{"uid":"legacy","status":"success","version":1}`))
+	case r.Method == http.MethodGet && g.stored != nil && r.URL.Path == collection+"/"+k8sNestedString(g.stored, "metadata", "name"):
+		_ = json.NewEncoder(w).Encode(g.stored)
+	case r.Method == http.MethodPost && r.URL.Path == collection,
+		r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, collection+"/"):
+		var body map[string]interface{}
+		require.NoError(g.t, json.NewDecoder(r.Body).Decode(&body))
+		g.k8sWrites = append(g.k8sWrites, k8sWrite{r.Method, r.URL.Path, r.URL.RawQuery, body})
+		if k8sNestedString(body, "metadata", "name") == "" {
+			safeObject(body, "metadata")["name"] = "generated"
+		}
+		_ = json.NewEncoder(w).Encode(body)
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+// start serves g and gives a context with both API clients for it.
+func (g *v1Grafana) start(t *testing.T) context.Context {
+	g.t = t
+	ts := httptest.NewServer(withFrontendSettings("default", g.handler))
+	t.Cleanup(ts.Close)
+	ctx := k8sTestCtx(ts)
+	return mcpgrafana.WithGrafanaClient(ctx, mcpgrafana.NewGrafanaClient(ctx, ts.URL, "test-api-key", nil))
+}
+
+// storedV1 builds a stored v1 dashboard object named u1 at generation 4.
+func storedV1(labels map[string]interface{}) map[string]interface{} {
+	metadata := map[string]interface{}{
+		"name":            "u1",
+		"resourceVersion": "17",
+		"generation":      float64(4),
+		"annotations": map[string]interface{}{
+			annoKeyFolder:  "f1",
+			annoKeyMessage: "an earlier save",
+		},
+	}
+	if labels != nil {
+		metadata["labels"] = labels
+	}
+	return map[string]interface{}{
+		"apiVersion": "dashboard.grafana.app/v1beta1",
+		"kind":       "Dashboard",
+		"metadata":   metadata,
+		"spec":       map[string]interface{}{"title": "old", "panels": []interface{}{}, "schemaVersion": float64(41)},
+	}
+}
+
+var draftLabels = map[string]interface{}{labelKeyLifecycle: labelLifecycleDraft}
+
+func TestSaveV1_CreateWhileDraftModeOn(t *testing.T) {
+	for name, body := range map[string]map[string]interface{}{
+		"with uid":    {"uid": "u1", "id": float64(9), "title": "New", "panels": []interface{}{}},
+		"without uid": {"title": "New", "panels": []interface{}{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := &v1Grafana{settings: draftModeOn}
+			ctx := g.start(t)
+
+			res, err := updateDashboardContent(ctx, UpdateDashboardParams{Dashboard: body, Message: "first"})
+			require.NoError(t, err)
+
+			assert.Empty(t, g.legacySaves, "the legacy save can't create a draft")
+			require.Len(t, g.k8sWrites, 1)
+			write := g.k8sWrites[0]
+			assert.Equal(t, http.MethodPost, write.method)
+			assert.Equal(t, "fieldValidation=Ignore", write.query)
+			metadata := safeObject(write.body, "metadata")
+			assert.Equal(t, draftLabels, metadata["labels"])
+			assert.Equal(t, map[string]interface{}{
+				annoKeyMessage:          "first",
+				annoKeyGrantPermissions: "default",
+			}, metadata["annotations"])
+			assert.NotContains(t, safeObject(write.body, "spec"), "id")
+			if uid, _ := body["uid"].(string); uid != "" {
+				assert.Equal(t, uid, metadata["name"])
+				assert.Equal(t, uid, *res.UID)
+			} else {
+				assert.Equal(t, "d", metadata["generateName"])
+				assert.Equal(t, "generated", *res.UID)
+			}
+			assert.Equal(t, "New", *res.Title)
+		})
+	}
+}
+
+func TestSaveV1_CreateInFolderGetsNoGrant(t *testing.T) {
+	g := &v1Grafana{settings: draftModeOn}
+	ctx := g.start(t)
+
+	_, err := updateDashboardContent(ctx, UpdateDashboardParams{
+		Dashboard: map[string]interface{}{"uid": "u1", "title": "New", "panels": []interface{}{}},
+		FolderUID: "f2",
+	})
+	require.NoError(t, err)
+	require.Len(t, g.k8sWrites, 1)
+	assert.Equal(t, map[string]interface{}{annoKeyFolder: "f2"},
+		safeObject(g.k8sWrites[0].body, "metadata")["annotations"],
+		"a nested dashboard inherits its folder's permissions, as in the legacy save")
+}
+
+// TestSaveV1_LegacyWhenNoDraftIsInvolved pins the unchanged behaviour: the
+// legacy save is used whenever it can't publish a draft.
+func TestSaveV1_LegacyWhenNoDraftIsInvolved(t *testing.T) {
+	tests := map[string]struct {
+		settings  lifecycleSettings
+		stored    map[string]interface{}
+		body      map[string]interface{}
+		wantReads int
+	}{
+		"create, draft mode off":    {draftModeOff, nil, map[string]interface{}{"uid": "u1", "title": "t"}, 1},
+		"create, draft mode absent": {draftModeAbsent, nil, map[string]interface{}{"title": "t"}, 1},
+		"create, setting read fails": {
+			lifecycleSettings{status: http.StatusInternalServerError}, nil, map[string]interface{}{"title": "t"}, 1,
+		},
+		"update a published dashboard, draft mode on": {
+			draftModeOn, storedV1(nil), map[string]interface{}{"uid": "u1", "title": "t", "version": float64(4)}, 0,
+		},
+		"id without uid, draft mode off": {draftModeOff, nil, map[string]interface{}{"id": float64(9), "title": "t"}, 1},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			g := &v1Grafana{settings: tc.settings, stored: tc.stored}
+			ctx := g.start(t)
+
+			_, err := updateDashboardContent(ctx, UpdateDashboardParams{Dashboard: tc.body})
+			require.NoError(t, err)
+			assert.Len(t, g.legacySaves, 1)
+			assert.Empty(t, g.k8sWrites)
+			assert.Equal(t, tc.wantReads, g.reads)
+		})
+	}
+}
+
+// TestSaveV1_ReplaceDraft checks that a full-JSON save of a stored draft keeps
+// it a draft whatever the setting says, and doesn't read the setting.
+func TestSaveV1_ReplaceDraft(t *testing.T) {
+	for name, settings := range map[string]lifecycleSettings{
+		"draft mode on":      draftModeOn,
+		"draft mode off":     draftModeOff,
+		"setting read fails": {status: http.StatusInternalServerError},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := &v1Grafana{settings: settings, stored: storedV1(draftLabels)}
+			ctx := g.start(t)
+
+			res, err := updateDashboardContent(ctx, UpdateDashboardParams{
+				Dashboard: map[string]interface{}{"uid": "u1", "title": "New", "panels": []interface{}{}, "version": float64(4)},
+			})
+			require.NoError(t, err)
+
+			assert.Empty(t, g.legacySaves, "the legacy save would publish the draft")
+			assert.Zero(t, g.reads, "an update must not read the draft mode setting")
+			require.Len(t, g.k8sWrites, 1)
+			write := g.k8sWrites[0]
+			assert.Equal(t, http.MethodPut, write.method)
+			assert.True(t, strings.HasSuffix(write.path, "/dashboards/u1"))
+			assert.Equal(t, "fieldValidation=Ignore", write.query)
+			metadata := safeObject(write.body, "metadata")
+			assert.Equal(t, draftLabels, metadata["labels"])
+			assert.Equal(t, "17", metadata["resourceVersion"])
+			assert.Equal(t, map[string]interface{}{annoKeyFolder: "f1"}, metadata["annotations"],
+				"the folder is kept and the earlier message dropped")
+			assert.Equal(t, "New", safeObject(write.body, "spec")["title"])
+			assert.Equal(t, "u1", *res.UID)
+		})
+	}
+}
+
+func TestSaveV1_ReplaceDraftVersionCheck(t *testing.T) {
+	tests := map[string]struct {
+		version   interface{}
+		overwrite bool
+		wantErr   bool
+	}{
+		"current version":          {float64(4), false, false},
+		"stale version":            {float64(3), false, true},
+		"no version":               {nil, false, true},
+		"stale version, overwrite": {float64(3), true, false},
+		"no version, overwrite":    {nil, true, false},
+		"fractional version":       {4.5, false, true},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			g := &v1Grafana{settings: draftModeOn, stored: storedV1(draftLabels)}
+			ctx := g.start(t)
+			body := map[string]interface{}{"uid": "u1", "title": "New", "panels": []interface{}{}}
+			if tc.version != nil {
+				body["version"] = tc.version
+			}
+
+			_, err := updateDashboardContent(ctx, UpdateDashboardParams{Dashboard: body, Overwrite: tc.overwrite})
+			if tc.wantErr {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "changed since it was read")
+				assert.Empty(t, g.k8sWrites)
+			} else {
+				require.NoError(t, err)
+				assert.Len(t, g.k8sWrites, 1)
+			}
+			assert.Empty(t, g.legacySaves)
+		})
+	}
+}
+
+func TestSaveV1_MoveAndMessageOnDraft(t *testing.T) {
+	g := &v1Grafana{settings: draftModeOn, stored: storedV1(draftLabels)}
+	ctx := g.start(t)
+
+	_, err := updateDashboardContent(ctx, UpdateDashboardParams{
+		Dashboard: map[string]interface{}{"uid": "u1", "title": "New", "panels": []interface{}{}},
+		FolderUID: "f2",
+		Message:   "moved",
+		Overwrite: true,
+	})
+	require.NoError(t, err)
+	require.Len(t, g.k8sWrites, 1)
+	assert.Equal(t, map[string]interface{}{annoKeyFolder: "f2", annoKeyMessage: "moved"},
+		safeObject(g.k8sWrites[0].body, "metadata")["annotations"])
+}
+
+func TestSaveV1_IDWithoutUIDRefusedWhileDraftModeOn(t *testing.T) {
+	g := &v1Grafana{settings: draftModeOn}
+	ctx := g.start(t)
+
+	_, err := updateDashboardContent(ctx, UpdateDashboardParams{
+		Dashboard: map[string]interface{}{"id": float64(9), "title": "t"},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "uid")
+	assert.Empty(t, g.legacySaves)
+	assert.Empty(t, g.k8sWrites)
+}
+
+func TestPatchV1(t *testing.T) {
+	ops := []PatchOperation{{Op: "replace", Path: "$.title", Value: "Patched"}}
+
+	t.Run("draft is saved through the Kubernetes API", func(t *testing.T) {
+		g := &v1Grafana{settings: draftModeOff, stored: storedV1(draftLabels)}
+		ctx := g.start(t)
+
+		res, err := updateDashboardContent(ctx, UpdateDashboardParams{UID: "u1", Operations: ops, Message: "patched"})
+		require.NoError(t, err)
+
+		assert.Empty(t, g.legacySaves, "the legacy save would publish the draft")
+		assert.Zero(t, g.reads)
+		require.Len(t, g.k8sWrites, 1)
+		write := g.k8sWrites[0]
+		assert.Equal(t, http.MethodPut, write.method)
+		assert.Equal(t, "fieldValidation=Ignore", write.query)
+		metadata := safeObject(write.body, "metadata")
+		assert.Equal(t, draftLabels, metadata["labels"])
+		assert.Equal(t, "17", metadata["resourceVersion"])
+		assert.Equal(t, map[string]interface{}{annoKeyFolder: "f1", annoKeyMessage: "patched"}, metadata["annotations"])
+		spec := safeObject(write.body, "spec")
+		assert.Equal(t, "Patched", spec["title"])
+		assert.Equal(t, float64(41), spec["schemaVersion"], "the rest of the stored spec is kept")
+		assert.Equal(t, "u1", *res.UID)
+	})
+
+	t.Run("published dashboard uses the legacy save", func(t *testing.T) {
+		g := &v1Grafana{settings: draftModeOn, stored: storedV1(nil)}
+		ctx := g.start(t)
+
+		_, err := updateDashboardContent(ctx, UpdateDashboardParams{UID: "u1", Operations: ops})
+		require.NoError(t, err)
+		require.Len(t, g.legacySaves, 1)
+		assert.Equal(t, "Patched", safeObject(g.legacySaves[0], "dashboard")["title"])
+		assert.Empty(t, g.k8sWrites)
+		assert.Zero(t, g.reads)
+	})
+}

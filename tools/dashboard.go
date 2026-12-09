@@ -463,11 +463,15 @@ func updateDashboardContent(ctx context.Context, args UpdateDashboardParams) (*m
 			uid, _ := args.Dashboard["uid"].(string)
 			return nil, errRefOutsideRepo(uid)
 		}
-		if err := rejectV1BodyOverV2Stored(ctx, args.Dashboard); err != nil {
+		stored, err := rejectV1BodyOverV2Stored(ctx, args.Dashboard)
+		if err != nil {
 			return nil, err
 		}
 		if err := rejectNewV1Dashboard(ctx, args.Dashboard); err != nil {
 			return nil, err
+		}
+		if !isV2DashboardJSON(args.Dashboard) {
+			return saveV1FullJSON(ctx, args, stored)
 		}
 		return updateDashboardWithFullJSON(ctx, args)
 	} else if args.UID != "" && len(args.Operations) == 0 {
@@ -537,6 +541,17 @@ func updateDashboardWithPatches(ctx context.Context, args UpdateDashboardParams)
 	// native schema (the legacy save endpoint would down-convert to v1).
 	if res.IsV2 {
 		return updateDashboardV2(ctx, args.UID, res, args)
+	}
+
+	// The legacy save drops labels, so it would publish a draft. Save a draft
+	// through the Kubernetes API, starting from its stored object.
+	if res.Object != nil && isDraft(res.Object) {
+		dashboardMap["uid"] = args.UID
+		return updateV1ViaK8s(ctx, args.UID, res.Object, UpdateDashboardParams{
+			Dashboard: dashboardMap,
+			FolderUID: args.FolderUID,
+			Message:   args.Message,
+		})
 	}
 
 	// Restore identity fields so the Grafana API updates the existing
@@ -672,6 +687,10 @@ func isK8sNotFound(err error) bool {
 	return errors.As(err, &apiErr) && apiErr.StatusCode == 404
 }
 
+// errMsgVersionConflict explains a save without overwrite of a dashboard whose
+// stored version differs from the body's.
+const errMsgVersionConflict = "unable to save dashboard: it already exists and the body's version is missing or not the current one, so it may have changed since it was read. Fetch it again with get_dashboard_by_uid and reapply the change to that copy. overwrite=true would discard whatever changed in between"
+
 // updateDashboardWithFullJSON performs a traditional full dashboard update
 func updateDashboardWithFullJSON(ctx context.Context, args UpdateDashboardParams) (*models.PostDashboardOKBody, error) {
 	// A full dashboard JSON in the v2 schema (elements/layout) must be written
@@ -697,7 +716,7 @@ func updateDashboardWithFullJSON(ctx context.Context, args UpdateDashboardParams
 		// one sent, usually because the dashboard changed since it was read.
 		var apiErr *runtime.APIError
 		if errors.As(err, &apiErr) && apiErr.IsCode(http.StatusConflict) {
-			return nil, fmt.Errorf("unable to save dashboard: it already exists and the body's version is missing or not the current one, so it may have changed since it was read. Fetch it again with get_dashboard_by_uid and reapply the change to that copy. overwrite=true would discard whatever changed in between: %w", err)
+			return nil, fmt.Errorf("%s: %w", errMsgVersionConflict, err)
 		}
 		return nil, fmt.Errorf("unable to save dashboard: %w", err)
 	}
@@ -712,35 +731,39 @@ func updateDashboardWithFullJSON(ctx context.Context, args UpdateDashboardParams
 // dashboard stored as v2. The legacy save endpoint would down-convert it to v1,
 // silently dropping v2-only structure such as tabs. It is the mirror of the
 // v2-over-v1 check in createOrUpdateDashboardV2.
-func rejectV1BodyOverV2Stored(ctx context.Context, dashboard map[string]interface{}) error {
+//
+// It returns the stored dashboard, read through the Kubernetes API, so the save
+// can see its labels. That is nil when the uid is new, and when there was
+// nothing to check: no uid, a v2 body, or a Grafana without the v1beta1 API.
+func rejectV1BodyOverV2Stored(ctx context.Context, dashboard map[string]interface{}) (*dashboardResult, error) {
 	uid, _ := dashboard["uid"].(string)
 	if uid == "" || isV2DashboardJSON(dashboard) {
-		return nil
+		return nil, nil
 	}
 	k8s := mcpgrafana.KubernetesClientFromContext(ctx)
 	if k8s == nil {
-		return nil
+		return nil, nil
 	}
 	versions, err := k8s.GroupVersions(ctx, dashboardAPIGroup)
 	if err != nil {
 		// Fail closed, like fetchDashboard: an inconclusive check must not let a
 		// possibly lossy write through.
-		return fmt.Errorf("determine %s capability: %w", dashboardAPIGroup, err)
+		return nil, fmt.Errorf("determine %s capability: %w", dashboardAPIGroup, err)
 	}
 	if !slices.Contains(versions, dashboardReadVersion) {
-		return nil // pre-v2 Grafana: no v2 dashboards can exist
+		return nil, nil // pre-v2 Grafana: no v2 dashboards can exist
 	}
 	existing, err := fetchDashboardViaK8s(ctx, k8s, uid, true)
 	if isK8sNotFound(err) {
-		return nil
+		return nil, nil
 	}
 	if err != nil {
-		return fmt.Errorf("check existing dashboard %s: %w", uid, err)
+		return nil, fmt.Errorf("check existing dashboard %s: %w", uid, err)
 	}
 	if existing.IsV2 {
-		return fmt.Errorf("dashboard %q is stored as %s and cannot be replaced with a classic v1 (panels[]) body: Grafana would down-convert it, dropping v2-only content such as tabs. Use patch operations (uid + operations) against the v2 spec, or send a full v2 body (elements/layout); fetch it with get_dashboard_by_uid to see its current v2 structure", uid, existing.APIVersion)
+		return nil, fmt.Errorf("dashboard %q is stored as %s and cannot be replaced with a classic v1 (panels[]) body: Grafana would down-convert it, dropping v2-only content such as tabs. Use patch operations (uid + operations) against the v2 spec, or send a full v2 body (elements/layout); fetch it with get_dashboard_by_uid to see its current v2 structure", uid, existing.APIVersion)
 	}
-	return nil
+	return existing, nil
 }
 
 // preferredV2Version picks the most stable, newest v2 version the dashboard API
