@@ -416,6 +416,7 @@ var rbacFixtures = map[string]rbacFixture{
 
 	"search_tempo_traces":         {args: map[string]any{"datasourceUid": rbacTempoUID, "query": "{}"}},
 	"query_tempo_metrics":         {args: map[string]any{"datasourceUid": rbacTempoUID, "query": "{} | rate()"}},
+	"find_session_replays":        {args: map[string]any{"app_id": 1, "datasourceUid": rbacLokiUID}},
 	"get_session_replay":          {args: map[string]any{"app_id": 1, "faro_session_id": "rbacsession"}},
 	"get_session_replay_segment":  {args: map[string]any{"app_id": 1, "faro_session_id": "rbacsession", "recording_id": "rbacrecording", "segment_id": 0}},
 	"get_tempo_trace":             {args: map[string]any{"datasourceUid": rbacTempoUID, "trace_id": rbacFakeTraceID}},

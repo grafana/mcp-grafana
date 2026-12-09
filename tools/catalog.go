@@ -301,7 +301,7 @@ var catalog = []category{
 		read(SearchDocsTool), read(GetDocTool),
 	}},
 	{name: "sessionreplay", description: "Session Replay: Find the recording of a Frontend Observability session and show it as a replay in the Grafana App (needs the Session Replay plugin).", tools: []toolSpec{
-		asAppSource(query(GetSessionReplay)), query(GetSessionReplaySegment),
+		query(FindSessionReplays), asAppSource(query(GetSessionReplay)), query(GetSessionReplaySegment),
 	}},
 	{name: "user", description: "User: Identify the current user/credential, its capabilities, and the organizations it can access.", tools: []toolSpec{
 		read(UserInfoTool),

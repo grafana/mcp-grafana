@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -26,7 +27,8 @@ const (
 var sessionReplayIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 type GetSessionReplayParams struct {
-	AppID       int    `json:"app_id" jsonschema:"required,description=The Faro app ID of the session"`
+	AppID       int    `json:"app_id,omitempty" jsonschema:"description=The Faro app ID of the session. Give this or app_name. Omit both when the stack has only one app."`
+	AppName     string `json:"app_name,omitempty" jsonschema:"description=The name of the Faro app\\, for example 'Oak and Hearth'. Case does not matter."`
 	SessionID   string `json:"faro_session_id" jsonschema:"required,description=The Faro session ID"`
 	RecordingID string `json:"recording_id,omitempty" jsonschema:"description=A recording of the session. Omit it to use the most recent recording."`
 }
@@ -60,8 +62,10 @@ type SessionReplaySegment struct {
 
 type faroRecordingList struct {
 	Items []struct {
-		ID     string `json:"id"`
-		Status string `json:"status"`
+		ID      string `json:"id"`
+		Status  string `json:"status"`
+		StartTS string `json:"start_ts"`
+		EndTS   string `json:"end_ts"`
 	} `json:"items"`
 }
 
@@ -97,6 +101,70 @@ func validateSessionReplayIDs(appID int, ids map[string]string) error {
 	return nil
 }
 
+type faroApp struct {
+	ID   int    `json:"id"`
+	Name string `json:"name"`
+}
+
+const sessionReplayMaxAppNameChars = 100
+
+// resolveFaroApp gives the app ID for an ID, a name, or neither when the stack has exactly one app. A name matches
+// whole, ignoring case; failing that, it must be part of exactly one app name. When it does not resolve, the error
+// lists the apps, so the caller can pick one.
+func resolveFaroApp(ctx context.Context, appID int, appName string) (int, error) {
+	appName = strings.TrimSpace(appName)
+	if appID > 0 && appName == "" {
+		return appID, nil
+	}
+	if len(appName) > sessionReplayMaxAppNameChars {
+		return 0, fmt.Errorf("app_name is longer than %d characters", sessionReplayMaxAppNameChars)
+	}
+	body, err := faroGet(ctx, "/app", url.Values{}, sessionReplayManifestLimit)
+	if err != nil {
+		return 0, fmt.Errorf("list Faro apps: %w", err)
+	}
+	var apps []faroApp
+	if err := json.Unmarshal(body, &apps); err != nil {
+		return 0, fmt.Errorf("parse Faro apps: %w", err)
+	}
+	if len(apps) == 0 {
+		return 0, fmt.Errorf("this stack has no Faro apps")
+	}
+	names := make([]string, len(apps))
+	for i, app := range apps {
+		names[i] = fmt.Sprintf("%s (app_id %d)", app.Name, app.ID)
+	}
+	available := strings.Join(names, ", ")
+
+	if appName == "" {
+		if appID > 0 {
+			return appID, nil
+		}
+		if len(apps) == 1 {
+			return apps[0].ID, nil
+		}
+		return 0, fmt.Errorf("app_id or app_name is required. Faro apps: %s", available)
+	}
+	var whole, partial []faroApp
+	for _, app := range apps {
+		switch lower, want := strings.ToLower(app.Name), strings.ToLower(appName); {
+		case lower == want:
+			whole = append(whole, app)
+		case strings.Contains(lower, want):
+			partial = append(partial, app)
+		}
+	}
+	for _, found := range [][]faroApp{whole, partial} {
+		if len(found) == 1 {
+			return found[0].ID, nil
+		}
+		if len(found) > 1 {
+			return 0, fmt.Errorf("app_name %q matches several apps: use app_id. Faro apps: %s", appName, available)
+		}
+	}
+	return 0, fmt.Errorf("no Faro app is named %q. Faro apps: %s", appName, available)
+}
+
 // faroGet reads one JSON document of the Faro API through the plugin proxy.
 func faroGet(ctx context.Context, path string, query url.Values, limit int64) ([]byte, error) {
 	client, baseURL, err := newDSQueryHTTPClient(ctx)
@@ -127,6 +195,11 @@ func faroGet(ctx context.Context, path string, query url.Values, limit int64) ([
 }
 
 func getSessionReplay(ctx context.Context, args GetSessionReplayParams) (*mcp.CallToolResult, error) {
+	appID, err := resolveFaroApp(ctx, args.AppID, args.AppName)
+	if err != nil {
+		return nil, err
+	}
+	args.AppID = appID
 	if err := validateSessionReplayIDs(args.AppID, map[string]string{"faro_session_id": args.SessionID}); err != nil {
 		return nil, err
 	}

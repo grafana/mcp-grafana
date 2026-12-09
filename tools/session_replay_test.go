@@ -82,9 +82,7 @@ func TestSessionReplayRejectsUnsafeIDs(t *testing.T) {
 		_, err = getSessionReplaySegment(ctx, GetSessionReplaySegmentParams{AppID: 3, SessionID: "sess1", RecordingID: id, SegmentID: 0})
 		assert.Error(t, err, "recording %q", id)
 	}
-	_, err := getSessionReplay(ctx, GetSessionReplayParams{AppID: 0, SessionID: "sess1"})
-	assert.Error(t, err)
-	_, err = getSessionReplaySegment(ctx, GetSessionReplaySegmentParams{AppID: 3, SessionID: "sess1", RecordingID: "rec1", SegmentID: -1})
+	_, err := getSessionReplaySegment(ctx, GetSessionReplaySegmentParams{AppID: 3, SessionID: "sess1", RecordingID: "rec1", SegmentID: -1})
 	assert.Error(t, err)
 	// No unsafe value ever reached the server.
 	assert.Empty(t, *paths)
@@ -95,7 +93,7 @@ func TestSessionReplayNamesTheMissingArgument(t *testing.T) {
 	_, err := getSessionReplay(ctx, GetSessionReplayParams{AppID: 3})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "faro_session_id is required")
-	_, err = getSessionReplay(ctx, GetSessionReplayParams{SessionID: "sess1"})
+	_, err = getSessionReplaySegment(ctx, GetSessionReplaySegmentParams{SessionID: "sess1", RecordingID: "rec1"})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "app_id is required")
 	_, err = getSessionReplaySegment(ctx, GetSessionReplaySegmentParams{AppID: 3, SessionID: "sess1"})
