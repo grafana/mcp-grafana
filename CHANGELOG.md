@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.0](https://github.com/grafana/mcp-grafana/compare/v2.6.0...v2.7.0) (2026-12-09)
+
+
+### Features
+
+* **apps:** publish the MCP Apps shell to npm ([#1650](https://github.com/grafana/mcp-grafana/issues/1650)) ([553d7b3](https://github.com/grafana/mcp-grafana/commit/553d7b3e4e24c3fc43d0042d05fb396912ff2f99))
+* **tools:** accept chart options in query_datasource and add get_chart_options ([#1837](https://github.com/grafana/mcp-grafana/issues/1837)) ([a071f9f](https://github.com/grafana/mcp-grafana/commit/a071f9fd97ba2c50f4907eee9aa35455eac452ae))
+
 ## [2.6.0] - 2026-12-08
 
 **Interactive Grafana charts across data sources, enabled by default**
