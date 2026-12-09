@@ -209,7 +209,7 @@ func TestGetQuerySchemaFromSourceMap(t *testing.T) {
 
 func TestGetQuerySchemaCDNWithoutCredentials(t *testing.T) {
 	var cdnAuth atomic.Value
-	cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cdn := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cdnAuth.Store(r.Header.Get("Authorization"))
 		_, _ = w.Write([]byte(testSourceMap(t, map[string]string{
 			"webpack://acme/./types.ts":      schemaTestTypes,
@@ -217,6 +217,8 @@ func TestGetQuerySchemaCDNWithoutCredentials(t *testing.T) {
 		})))
 	}))
 	t.Cleanup(cdn.Close)
+	cdnTransport = cdn.Client().Transport
+	t.Cleanup(func() { cdnTransport = nil })
 
 	f := &fakeSchemaGrafana{t: t,
 		datasources: map[string]string{"acme1": "acme-cdn-datasource"},
@@ -233,12 +235,21 @@ func TestGetQuerySchemaCDNWithoutCredentials(t *testing.T) {
 	var elsewhere atomic.Bool
 	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhere.Store(true) }))
 	t.Cleanup(other.Close)
-	redirecting := httptest.NewServer(http.RedirectHandler(other.URL+"/module.js.map", http.StatusFound))
+	redirecting := httptest.NewUnstartedServer(http.RedirectHandler(other.URL+"/module.js.map", http.StatusFound))
+	redirecting.TLS = cdn.TLS // the same certificate, which the transport trusts
+	redirecting.StartTLS()
 	t.Cleanup(redirecting.Close)
 	f.modules["acme-cdn-datasource"] = redirecting.URL + "/acme/1.2.4/public/plugins/acme/module.js"
 	out, err = f.call(f.serve(), GetQuerySchemaParams{DatasourceUID: "acme1"})
 	require.NoError(t, err)
 	assert.Contains(t, out, "The plugin's source map could not be read: status 302")
+	assert.False(t, elsewhere.Load())
+
+	// A module that is not served over https is not fetched.
+	f.modules["acme-cdn-datasource"] = other.URL + "/acme/1.2.5/public/plugins/acme/module.js"
+	out, err = f.call(f.serve(), GetQuerySchemaParams{DatasourceUID: "acme1"})
+	require.NoError(t, err)
+	assert.Contains(t, out, "The plugin's source map could not be read: the plugin's module is not served over https")
 	assert.False(t, elsewhere.Load())
 }
 

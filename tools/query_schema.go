@@ -272,6 +272,10 @@ func isAbsoluteURL(s string) bool {
 	return strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "http://")
 }
 
+// cdnTransport carries source map fetches from a CDN; nil means Go's default.
+// Tests set it to trust their TLS server.
+var cdnTransport http.RoundTripper
+
 // sourceMap fetches and decodes a source map. A relative URL is on Grafana and
 // is fetched with the caller's transport. An absolute one is on a CDN, which
 // serves plugin assets publicly, so it is fetched without credentials.
@@ -279,9 +283,13 @@ func (g grafanaGetter) sourceMap(ctx context.Context, mapURL string) (*querymode
 	client := g.client
 	target := g.base + "/" + strings.TrimPrefix(mapURL, "/")
 	if isAbsoluteURL(mapURL) {
+		// A plugin CDN serves https; anything else is not fetched.
+		if !strings.HasPrefix(mapURL, "https://") {
+			return nil, fmt.Errorf("the plugin's module is not served over https")
+		}
 		// No redirect is followed, so that a CDN answer cannot send this
 		// request on to another host.
-		client = &http.Client{Timeout: g.client.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error {
+		client = &http.Client{Timeout: g.client.Timeout, Transport: cdnTransport, CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		}}
 		target = mapURL
