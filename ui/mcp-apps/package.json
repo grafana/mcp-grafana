@@ -45,6 +45,8 @@
   "dependencies": {
     "@emotion/css": "11.13.5",
     "@fontsource/inter": "^5.3.0",
+    "@grafana/rrweb-replay": "2.0.0-grafana.2",
+    "@grafana/rrweb-types": "2.0.0-grafana.2",
     "lucide-react": "^1.0.0"
   },
   "peerDependencies": {

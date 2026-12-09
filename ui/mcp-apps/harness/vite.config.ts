@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -16,6 +16,18 @@ export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   server: { host: '127.0.0.1', port: appPort, strictPort: true },
   plugins: [{
+    // Spike: serves a locally saved recording to the replay scenario. Nothing from it is committed.
+    name: 'replay-fixture',
+    configureServer(server) {
+      server.middlewares.use('/__replay', async (req, res) => {
+        const dir = process.env.SESSION_REPLAY_FIXTURE_DIR;
+        const name = (req.url ?? '').replace(/^\//, '');
+        if (!dir || !/^(manifest|seg\d+)\.json$/.test(name)) { res.writeHead(404).end(); return; }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(await readFile(join(dir, name)));
+      });
+    },
+  }, {
     name: 'mcp-resource-proxy',
     async configureServer(server) {
       const client = new Client({ name: 'browser-e2e', version: '1.0.0' }, {

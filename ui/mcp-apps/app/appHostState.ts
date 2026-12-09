@@ -10,6 +10,7 @@ import { applyHostContext } from './hostContext';
 import { loadRenderer, type Renderer } from './loadRenderer';
 import { extractToolPayload, parsePrometheusResult } from './parsePrometheusResult';
 import { parseTraceResult } from './parseTraceResult';
+import type { ReplayManifest } from './SessionReplayApplication';
 import { vizMessageText, vizQueryMessageText } from './vizMessage';
 import { vizFailureContext, vizModelContext } from './vizModelContext';
 import { forChart, runVizRefresh, toolError, withType } from './vizRefresh';
@@ -48,6 +49,8 @@ export type QueryArgs = {
 export type AppHostSnapshot = {
   result?: ParsedMetrics;
   trace?: TraceViewResult;
+  /** The recording that get_session_replay found (spike). */
+  replay?: ReplayManifest;
   /** The result of query_datasource, which the Renderer draws. */
   viz?: VizResult;
   toolName?: string;
@@ -126,6 +129,8 @@ export type AppHostState = {
   askAboutRange: (fromMs: number, toMs: number) => void;
   /** Ask the host to open a Grafana URL; the iframe cannot navigate itself. */
   openInGrafana: (target: { url: string }) => void;
+  /** Call a server tool through the host (spike: the replay view reads one segment per call). */
+  callTool: (name: string, args: Record<string, unknown>) => ReturnType<App['callServerTool']>;
   /** Load the viz Renderer from its resource on the server, once. */
   loadRenderer: () => Promise<Renderer>;
   close: () => void;
@@ -146,6 +151,7 @@ const SEARCH_UNAVAILABLE = 'Search is not available on this server.';
 const NO_VIEW = {
   result: undefined,
   trace: undefined,
+  replay: undefined,
   viz: undefined,
   vizNotices: undefined,
   vizChart: undefined,
@@ -202,6 +208,16 @@ export function createAppHostState(app: App): AppHostState {
       const viz = parseVizResult(payload);
       if (viz && snapshot.vizArgs) {
         set({ ...patch, ...NO_VIEW, viz, isError: false });
+        return true;
+      }
+      set({ ...patch, isError: true, status: UNAVAILABLE });
+      return false;
+    }
+
+    if (snapshot.toolName === 'get_session_replay') {
+      const replay = (payload as { replay?: ReplayManifest } | undefined)?.replay;
+      if (replay && Array.isArray(replay.segments)) {
+        set({ ...patch, ...NO_VIEW, replay, isError: false });
         return true;
       }
       set({ ...patch, isError: true, status: UNAVAILABLE });
@@ -600,6 +616,7 @@ export function createAppHostState(app: App): AppHostState {
     pickVizChart,
     askAboutRange,
     openInGrafana,
+    callTool: (name, args) => app.callServerTool({ name, arguments: args }),
     // A host may deliver the result before the handshake ends; a failed handshake already shows its own error.
     loadRenderer: () => connected.then(() => loadRenderer(app)),
     close: () => void app.close(),

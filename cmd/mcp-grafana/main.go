@@ -103,6 +103,7 @@ func (dt *disabledTools) disabledByFlag() map[string]bool {
 		"errortracking": dt.errorTracking,
 		"docs":          dt.docs,
 		"user":          dt.user,
+		"sessionreplay": dt.sessionReplay,
 	}
 }
 
@@ -149,7 +150,7 @@ type disabledTools struct {
 	pyroscope, navigation, tempo, annotations, rendering, cloudwatch, xray, cloudlogging, azuremonitor, write, query, enableQuery,
 	snapshot, examples, sql, graphite, dsquery,
 	runpanelquery, plugin, api, config, provisioning,
-	agento11y, assistant, dbo11y, errorTracking, docs, user bool
+	agento11y, assistant, dbo11y, errorTracking, docs, user, sessionReplay bool
 }
 
 type grafanaConfig struct {
@@ -244,6 +245,7 @@ func (dt *disabledTools) addFlags() {
 	flag.BoolVar(&dt.errorTracking, "disable-errortracking", false, "Disable Error Tracking tools")
 	flag.BoolVar(&dt.docs, "disable-docs", false, "Disable documentation tools")
 	flag.BoolVar(&dt.user, "disable-user", false, "Disable user info tools")
+	flag.BoolVar(&dt.sessionReplay, "disable-sessionreplay", false, "Disable session replay tools")
 }
 
 func (gc *grafanaConfig) addFlags() {

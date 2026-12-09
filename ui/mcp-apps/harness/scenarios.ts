@@ -117,6 +117,14 @@ if (scenario === 'go') {
     from: spec.data.range.from, to: spec.data.range.to, type: chart,
   } } });
   await bridge.sendToolResult({ content: [], structuredContent: { chart, panel: spec.panel, data: spec.data, alternatives: [] } });
+} else if (scenario === 'replay') {
+  // Spike: a recording saved under SESSION_REPLAY_FIXTURE_DIR (manifest.json, seg<N>.json), served by the harness.
+  const manifest = await (await fetch('/__replay/manifest.json')).json();
+  await bridge.sendToolInput({ arguments: { toolName: 'get_session_replay', arguments: { app_id: 3, faro_session_id: manifest.session_id } } });
+  await bridge.sendToolResult({ content: [], structuredContent: { replay: {
+    appId: 3, sessionId: manifest.session_id, recordingId: manifest.id,
+    segments: manifest.segments.map(({ id }: { id: number }) => ({ id })),
+  } } });
 } else if (scenario === 'trace') {
   await bridge.sendToolInput({ arguments: { toolName: 'get_tempo_trace', arguments: { trace_id: trace.traceId, datasourceUid: trace.datasourceUid } } });
   await bridge.sendToolResult({ content: [], structuredContent: { ...trace, spans: trace.spans.slice(0, 4) } });

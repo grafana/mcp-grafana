@@ -102,6 +102,10 @@ const openView = async (resource: Awaited<ReturnType<typeof read>>) => {
     }
     if (scenario === 'go') return callGo(value);
     record('tool-call', value);
+    if (value.name === 'get_session_replay_segment') {
+      const segment = await (await fetch(`/__replay/seg${value.arguments?.segment_id}.json`)).json();
+      return { content: [], structuredContent: segment };
+    }
     const saved = saveResult(params, value.name, value.arguments);
     if (saved) return saved;
     const stale = staleOptions(params);
