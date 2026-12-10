@@ -253,7 +253,7 @@ var catalog = []category{
 			query(QueryGraphite), query(QueryGraphiteDensity),
 		},
 	},
-	{name: "dsquery", description: "Grafana Beyond: Chart a query of any data source in the Grafana App. When the user names Grafana Beyond or asks to chart Grafana data, call render_grafana_app with toolName query_datasource, not another chart tool.", tools: []toolSpec{
+	{name: "dsquery", description: "Grafana Beyond: When the user names Grafana Beyond, chart with render_grafana_app (toolName query_datasource), not another chart tool.", tools: []toolSpec{
 		asAppSourceOnly(writeQuery(QueryDatasource)), asAppCompanion(write(SaveChart)), asAppCompanion(read(GetChartOptions)),
 	}},
 	{name: "plugin", description: "Plugins: Check whether Grafana plugins are installed and fetch plugin details.", tools: []toolSpec{

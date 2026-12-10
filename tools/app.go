@@ -93,7 +93,7 @@ const grafanaBeyondHint = ". Grafana Beyond is query_datasource: it charts a que
 
 // grafanaBeyondLead starts the description of the tool, so a model that does not read the parameters still learns
 // the name that users ask for (#1853).
-const grafanaBeyondLead = "Grafana Beyond is this tool with toolName query_datasource. A request that names Grafana Beyond, or that asks to chart Grafana data, is a request for it. "
+const grafanaBeyondLead = "Grafana Beyond is this tool with toolName query_datasource. A request that names Grafana Beyond is a request for it. "
 
 // schemaAnswerMarker is in the text of the schema answer. The App reads it to tell that answer from a failed query
 // (SCHEMA_ANSWER in ui/mcp-apps/app/appHostState.ts), so the two must stay the same.
