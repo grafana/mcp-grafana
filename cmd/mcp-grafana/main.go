@@ -586,6 +586,11 @@ func (dt *disabledTools) processTools(s *mcp.Server) {
 func (dt *disabledTools) buildInstructions() string {
 	var capabilities []string
 	for _, c := range tools.Resolve(dt.policy()).Categories {
+		if c.Name == "dsquery" {
+			// First, because some clients cut long instructions and this line has the name that users ask for (#1853).
+			capabilities = slices.Insert(capabilities, 0, c.Description)
+			continue
+		}
 		capabilities = append(capabilities, c.Description)
 	}
 

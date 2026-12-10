@@ -91,6 +91,10 @@ const appToolName = "render_grafana_app"
 // It is in the description of toolName: some hosts drop the anyOf of arguments from the schema that the model gets.
 const grafanaBeyondHint = ". Grafana Beyond is query_datasource: it charts a query of any data source. Call it once with empty arguments to get its schema."
 
+// grafanaBeyondLead starts the description of the tool, so a model that does not read the parameters still learns
+// the name that users ask for (#1853).
+const grafanaBeyondLead = "Grafana Beyond is this tool with toolName query_datasource. A request that names Grafana Beyond, or that asks to chart Grafana data, is a request for it. "
+
 // schemaAnswerMarker is in the text of the schema answer. The App reads it to tell that answer from a failed query
 // (SCHEMA_ANSWER in ui/mcp-apps/app/appHostState.ts), so the two must stay the same.
 const schemaAnswerMarker = "Schema of arguments:"
@@ -175,6 +179,7 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 			toolName.Enum = names
 			if slices.ContainsFunc(sources, schemaOnRequest) {
 				toolName.Description += grafanaBeyondHint
+				tool.Description = grafanaBeyondLead + tool.Description
 			}
 			arguments, _ := schema.Properties.Get("arguments")
 			arguments.AnyOf = schemas
