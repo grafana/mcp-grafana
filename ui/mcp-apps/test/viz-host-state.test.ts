@@ -172,10 +172,30 @@ describe('saved view state (#1845)', () => {
 
   /** A mount of the App: the host gives the tool call and its result, with the view id of the server. */
   function mount(viewUUID: string | undefined, callServerTool: Mock = vi.fn(async () => ok(refreshed))) {
-    const h = host(callServerTool);
-    h.app.ontoolinput?.(vizCall);
-    h.app.ontoolresult?.({ ...ok(fixture('result.json')), ...(viewUUID && { _meta: { viewUUID } }) });
-    return h;
+    const updateModelContext: Mock = vi.fn(async () => ({}));
+    const app = {
+      connect: () => Promise.resolve(),
+      getHostContext: () => undefined,
+      getHostCapabilities: () => ({ serverTools: {}, updateModelContext: {} }),
+      callServerTool,
+      updateModelContext,
+    } as unknown as App & Handlers;
+    const state = createAppHostState(app);
+    app.ontoolinput?.(vizCall);
+    app.ontoolresult?.({ ...ok(fixture('result.json')), ...(viewUUID && { _meta: { viewUUID } }) });
+    return { app, state, callServerTool, updateModelContext };
+  }
+
+  /** A store that is full while it has a saved view other than the one to write. */
+  function fullWithOtherViews() {
+    const setItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      const keys = Array.from({ length: this.length }, (_, i) => this.key(i));
+      if (keys.some((other) => other?.startsWith('grafana-viz-view:') && other !== key)) {
+        throw new DOMException('full', 'QuotaExceededError');
+      }
+      setItem.call(this, key, value);
+    });
   }
 
   async function changed(viewUUID: string | undefined) {
@@ -205,37 +225,31 @@ describe('saved view state (#1845)', () => {
     expect(snapshot.viz).toEqual(fixture('result.json'));
   });
 
-  it('saves the settings only when the store is full, and queries again after a remount', async () => {
-    const setItem = Storage.prototype.setItem;
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
-      if (value.includes('"viz":')) throw new DOMException('full', 'QuotaExceededError');
-      setItem.call(this, key, value);
-    });
-    await changed('view-1');
-
-    const { state, callServerTool } = mount('view-1');
-    expect(state.getSnapshot().vizChart).toBe('barchart');
-    await vi.waitFor(() => expect(state.getSnapshot().viz).toEqual(refreshed));
-    expect(callServerTool.mock.calls[0][0].arguments.arguments).toEqual({
-      ...fixture('args.json'),
-      from: 'now-6h',
-      to: 'now',
-      type: 'barchart',
-    });
+  it('tells the model of a restored view at its first draw, which is not what the model asked for (state.16)', async () => {
+    // A range only: a picked chart sends the model context with no saved view too.
+    await mount('view-1').state.refreshViz({ id: 'r1', cause: 'timeRange', from: 'now-6h', to: 'now' });
+    const { state, updateModelContext } = mount('view-1');
+    state.reportVizState({ state: 'ready', notices: [] }, state.getSnapshot().generation);
+    expect(updateModelContext).toHaveBeenCalledTimes(1);
+    expect(updateModelContext.mock.calls[0][0].content[0].text).toContain('Time range of the arguments: now-6h to now.');
   });
 
-  it('ignores a record with another data source or other queries', () => {
-    const args = fixture('args.json');
-    for (const vizArgs of [
-      { ...args, datasourceUid: 'other' },
-      { ...args, queries: [{ refId: 'A', expr: 'other' }] },
-    ]) {
-      localStorage.setItem('grafana-viz-view:view-1', JSON.stringify({ vizArgs, vizChart: 'barchart' }));
-      const { state, callServerTool } = mount('view-1');
-      expect(state.getSnapshot().vizArgs).toEqual(args);
-      expect(state.getSnapshot().vizChart).toBeUndefined();
-      expect(callServerTool).not.toHaveBeenCalled();
-    }
+  it('removes the other saved views when the store is full, and saves this view', async () => {
+    await changed('view-1');
+    fullWithOtherViews();
+    await changed('view-2');
+
+    expect(localStorage.getItem('grafana-viz-view:view-1')).toBeNull();
+    expect(mount('view-2').state.getSnapshot().vizChart).toBe('barchart');
+    expect(mount('view-1').state.getSnapshot().vizArgs).toEqual(fixture('args.json'));
+  });
+
+  it('saves nothing, with no error, when the store takes no record', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError');
+    });
+    await changed('view-1');
+    expect(mount('view-1').state.getSnapshot().viz).toEqual(fixture('result.json'));
   });
 
   it('ignores a record that is not JSON', () => {

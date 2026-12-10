@@ -141,6 +141,8 @@ const UNAVAILABLE = 'Interactive view unavailable; data remains available in the
 /** The most dashboards that a search of the form gives. */
 const SEARCH_LIMIT = 20;
 const SEARCH_UNAVAILABLE = 'Search is not available on this server.';
+/** The start of the localStorage key of each saved view (#1845). */
+const VIEW_PREFIX = 'grafana-viz-view:';
 
 /** The fields that hold a view. A new call or a failure clears all of them, so no old view stays under the new one. */
 const NO_VIEW = {
@@ -232,6 +234,8 @@ export function createAppHostState(app: App): AppHostState {
   // went to the model. Once one did, each new state replaces it, so the model never keeps an old one.
   let vizState: RenderState | undefined;
   let contextSent = false;
+  // The view came from a saved record (#1845), so it is not what the model asked for (state.16).
+  let restored = false;
   // The id of the last message to the chat. Only its answer counts (state.26, state.27).
   let lastMessage = 0;
   // The newest save started, and the save whose panel vizSave shows.
@@ -265,14 +269,18 @@ export function createAppHostState(app: App): AppHostState {
   const saveView = () => {
     const { vizArgs, vizChart, viz } = snapshot;
     if (!viewKey || !vizArgs || !viz) return;
+    const record = JSON.stringify({ vizArgs, vizChart, viz });
     try {
-      localStorage.setItem(viewKey, JSON.stringify({ vizArgs, vizChart, viz }));
+      localStorage.setItem(viewKey, record);
     } catch {
-      // A full store keeps the settings only; the restore then runs the query again.
+      // A full store, or none. All saved views go, also the older record of this view, and this view is saved again.
+      // A view with no record starts from its tool call after a remount.
       try {
-        localStorage.setItem(viewKey, JSON.stringify({ vizArgs, vizChart }));
+        const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '');
+        for (const key of keys) if (key.startsWith(VIEW_PREFIX)) localStorage.removeItem(key);
+        localStorage.setItem(viewKey, record);
       } catch {
-        // The host gives no store. The view starts from the tool call after a remount.
+        // The host gives no store, or the record does not fit in an empty one.
       }
     }
   };
@@ -286,14 +294,10 @@ export function createAppHostState(app: App): AppHostState {
       return;
     }
     const vizArgs = parseVizArgs(saved?.vizArgs);
-    const call = snapshot.vizArgs;
-    // The user cannot change the data source or the queries, so a record with others is not of this view.
-    if (!vizArgs || !call || vizArgs.datasourceUid !== call.datasourceUid) return;
-    if (JSON.stringify(vizArgs.queries) !== JSON.stringify(call.queries)) return;
     const viz = parseVizResult(saved?.viz);
-    set({ vizArgs, vizChart: typeof saved?.vizChart === 'string' ? saved.vizChart : undefined, ...(viz && { viz }) });
-    // A failed query leaves the replayed result on screen, and Refresh runs the saved arguments again.
-    if (!viz) void connected.then(() => refreshViz({ id: 'restore', cause: 'refresh' })).catch(() => {});
+    if (!vizArgs || !viz) return;
+    set({ vizArgs, viz, vizChart: typeof saved?.vizChart === 'string' ? saved.vizChart : undefined });
+    restored = true;
   };
 
   // The old Renderer stays mounted until React commits the new call, so it can still report.
@@ -319,10 +323,11 @@ export function createAppHostState(app: App): AppHostState {
   const reportVizState = (state: RenderState, generation: number) => {
     if (isStale(generation)) return;
     vizState = state;
-    // Skip a first ready draw with no notices (state.16), unless the user picked another chart while it loaded.
+    // Skip a first ready draw with no notices (state.16), unless the user picked another chart while it loaded, or
+    // the view is a restored one: the old App cleared its model context when the host closed it.
     const { viz, vizChart } = snapshot;
     const picked = !!viz && shownChart(viz, vizChart) !== viz.chart;
-    if (state.state !== 'ready' || state.notices.length > 0 || contextSent || picked) sendVizContext();
+    if (state.state !== 'ready' || state.notices.length > 0 || contextSent || picked || restored) sendVizContext();
   };
 
   /** A new tool call from the host supersedes any refresh still in flight, and starts a new model context. */
@@ -331,6 +336,7 @@ export function createAppHostState(app: App): AppHostState {
     if (contextSent) void app.updateModelContext({ content: [] }).catch(() => {});
     vizState = undefined;
     contextSent = false;
+    restored = false;
     viewKey = undefined;
     // The answer to a message about the last chart changes nothing.
     lastMessage++;
@@ -378,7 +384,7 @@ export function createAppHostState(app: App): AppHostState {
     const shown = applyResult(response, { ...nextCall(), ...NO_VIEW });
     const viewUUID = response._meta?.viewUUID;
     if (shown && snapshot.viz && typeof viewUUID === 'string') {
-      viewKey = `grafana-viz-view:${viewUUID}`;
+      viewKey = VIEW_PREFIX + viewUUID;
       restoreView(viewKey);
     }
   };
