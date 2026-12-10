@@ -30,7 +30,7 @@ type AlertGroupFilterParams struct {
 	Receiver  string   `json:"receiver,omitempty" jsonschema:"description=Receiver name regular expression to filter groups by."`
 	// GroupLimit caps the number of groups in the response. Zero means the
 	// default; the result is capped at maxNotificationGroupsLimit.
-	GroupLimit int `json:"group_limit,omitempty" jsonschema:"default=200,description=Maximum number of notification groups to return (default 200\\, max 200)."`
+	GroupLimit int `json:"group_limit,omitempty" jsonschema:"description=Maximum number of notification groups to return (default 200\\, max 200)."`
 	// LimitAlerts caps the alert instances kept per group. Zero omits alerts.
 	LimitAlerts int `json:"limit_alerts,omitempty" jsonschema:"description=Maximum alert instances to keep per group (max 200). Zero omits alerts."`
 }

@@ -311,4 +311,11 @@ func TestAlertSilencesReadToolSchemaExposesNotificationGroupFilters(t *testing.T
 	}
 	require.NoError(t, json.Unmarshal(schema.Properties["operation"], &operation))
 	require.Contains(t, operation.Enum, "list_notification_groups")
+
+	// group_limit applies only to list_notification_groups, so the schema must
+	// not advertise a default: a client that filled it in would send a non-zero
+	// value to 'list' or 'get', which reject it.
+	var groupLimit map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(schema.Properties["group_limit"], &groupLimit))
+	require.NotContains(t, groupLimit, "default")
 }

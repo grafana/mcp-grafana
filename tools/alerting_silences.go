@@ -76,7 +76,7 @@ func (p ManageSilencesParams) validate() error {
 		// A POST that carries an id is treated as an update by the
 		// Alertmanager API, so an accidental silence_id here could
 		// silently overwrite an existing silence.
-		if p.SilenceID != nil && *p.SilenceID != "" {
+		if hasSilenceID(p.SilenceID) {
 			return fmt.Errorf("silence_id must not be set for 'create' (use 'update' to modify an existing silence)")
 		}
 		return p.validateWritePayload()
@@ -109,7 +109,7 @@ func (p ManageSilencesReadParams) validate() error {
 	case "list_notification_groups":
 		// Silently ignoring these would return an unfiltered, wider result
 		// than the caller asked for.
-		if p.SilenceID != nil || (p.RuleUID != nil && *p.RuleUID != "") || len(p.Matchers) > 0 {
+		if hasSilenceID(p.SilenceID) || (p.RuleUID != nil && *p.RuleUID != "") || len(p.Matchers) > 0 {
 			return fmt.Errorf("silence_id, rule_uid and matchers only apply to the silence operations")
 		}
 		if _, err := p.validateGroupLimit(); err != nil {
@@ -118,7 +118,7 @@ func (p ManageSilencesReadParams) validate() error {
 		_, err := p.validateLimitAlerts()
 		return err
 	case "list":
-		if p.SilenceID != nil {
+		if hasSilenceID(p.SilenceID) {
 			return fmt.Errorf("silence_id only applies to the 'get' operation")
 		}
 		return p.validateUnusedGroupFilters()
@@ -142,6 +142,12 @@ func (p ManageSilencesReadParams) validateUnusedGroupFilters() error {
 		return fmt.Errorf("active, silenced, inhibited, filter, receiver, group_limit and limit_alerts only apply to 'list_notification_groups'")
 	}
 	return nil
+}
+
+// hasSilenceID reports whether a non-empty silence id was supplied. An empty
+// string is treated as unset, matching how 'create' reads silence_id.
+func hasSilenceID(id *string) bool {
+	return id != nil && *id != ""
 }
 
 func requireSilenceID(id *string, operation string) error {

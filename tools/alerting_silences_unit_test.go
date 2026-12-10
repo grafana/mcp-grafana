@@ -63,6 +63,17 @@ func TestManageSilencesParams_Validate(t *testing.T) {
 			wantErr: "silence_id must not be set for 'create'",
 		},
 		{
+			name: "create with an empty silence_id is valid",
+			params: ManageSilencesParams{
+				Operation: "create",
+				SilenceID: strPtr(""),
+				Matchers:  validMatchers,
+				StartsAt:  &start,
+				EndsAt:    &end,
+				Comment:   &comment,
+			},
+		},
+		{
 			name: "create without matchers",
 			params: ManageSilencesParams{
 				Operation: "create",
@@ -340,6 +351,13 @@ func TestManageSilencesReadParams_Validate(t *testing.T) {
 			wantErr: "only apply to the silence operations",
 		},
 		{
+			name: "list_notification_groups accepts an empty silence_id",
+			params: ManageSilencesReadParams{
+				Operation: "list_notification_groups",
+				SilenceID: strPtr(""),
+			},
+		},
+		{
 			name: "list_notification_groups rejects a negative group_limit",
 			params: ManageSilencesReadParams{
 				Operation:              "list_notification_groups",
@@ -384,6 +402,13 @@ func TestManageSilencesReadParams_Validate(t *testing.T) {
 			wantErr: "only apply to 'list_notification_groups'",
 		},
 		{
+			name: "list accepts an empty silence_id",
+			params: ManageSilencesReadParams{
+				Operation: "list",
+				SilenceID: strPtr(""),
+			},
+		},
+		{
 			name: "list rejects silence_id",
 			params: ManageSilencesReadParams{
 				Operation: "list",
@@ -399,6 +424,14 @@ func TestManageSilencesReadParams_Validate(t *testing.T) {
 				RuleUID:   strPtr("rule-1"),
 			},
 			wantErr: "only apply to the 'list' operation",
+		},
+		{
+			name: "get accepts an empty rule_uid",
+			params: ManageSilencesReadParams{
+				Operation: "get",
+				SilenceID: strPtr("sil-1"),
+				RuleUID:   strPtr(""),
+			},
 		},
 		{
 			name: "get rejects group filters",
