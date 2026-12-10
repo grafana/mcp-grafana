@@ -1091,7 +1091,7 @@ func TestSubstituteGrafanaMacrosPrometheusExecutionStep(t *testing.T) {
 		{"10m range", 10 * time.Minute, "sum(rate(http_requests_total[1m])) 60000 1m"},
 		{"30m range", 30 * time.Minute, "sum(rate(http_requests_total[1m])) 60000 1m"},
 		{"1h range", time.Hour, "sum(rate(http_requests_total[1m])) 60000 1m"},
-		{"30d range", 30 * 24 * time.Hour, "sum(rate(http_requests_total[3m56s])) 236000 1m"},
+		{"30d range", 30 * 24 * time.Hour, "sum(rate(http_requests_total[5m])) 300000 1m"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
