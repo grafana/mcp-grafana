@@ -216,6 +216,24 @@ func TestExtractPanelInfoMinStep(t *testing.T) {
 	assert.Equal(t, "2m", info.Interval.minStep)
 }
 
+// get_dashboard_panel_queries takes the $__rate_interval scrape from the query's Min
+// step too: a 30s Min step gives four 30s scrapes, as run_panel_query and Grafana do.
+func TestPanelQueriesMinStep(t *testing.T) {
+	v1 := map[string]interface{}{"targets": []interface{}{map[string]interface{}{
+		"refId": "A", "expr": "rate(x[$__rate_interval])", "interval": "30s",
+		"datasource": map[string]interface{}{"uid": "prom-uid", "type": "prometheus"},
+	}}}
+	v2 := v2PanelWithQuery("prometheus", map[string]interface{}{"expr": "rate(x[$__rate_interval])", "interval": "30s"})
+	for name, queries := range map[string][]panelQuery{"v1": extractPanelQueries(v1), "v2": extractPanelQueriesV2(v2)} {
+		t.Run(name, func(t *testing.T) {
+			got, err := preparePanelQueries(nil, DashboardPanelQueriesParams{Start: "2024-01-15T00:00:00Z", End: "2024-01-15T01:00:00Z"}, queries, nil)
+			require.NoError(t, err)
+			require.Len(t, got, 1)
+			assert.Equal(t, "rate(x[2m])", got[0].ProcessedQuery)
+		})
+	}
+}
+
 func TestExtractPanelInfoV2(t *testing.T) {
 	_, spec := loadV2Dashboard(t)
 	panel, err := findPanelByIDV2(spec, 1)

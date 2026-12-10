@@ -237,6 +237,7 @@ func extractPanelQueriesV2(panel map[string]interface{}) []panelQuery {
 			RefID:      safeString(pqSpec, "refId"),
 			interval:   panelIntervalOptionsV2(panel),
 		}
+		result.interval.minStep = safeString(body, "interval")
 
 		// As in v1, a target built in a visual editor has no string expression;
 		// hand back the query body rather than dropping the panel.
