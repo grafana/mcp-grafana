@@ -309,17 +309,51 @@ func TestManageSilencesReadParams_Validate(t *testing.T) {
 			params: ManageSilencesReadParams{Operation: "list_notification_groups"},
 		},
 		{
-			name: "list_notification_groups with filters is valid",
+			name: "list_notification_groups with filters and limits is valid",
 			params: ManageSilencesReadParams{
 				Operation: "list_notification_groups",
-				alertGroupFilterParams: alertGroupFilterParams{
-					Active:    boolPtr(true),
-					Silenced:  boolPtr(false),
-					Inhibited: boolPtr(false),
-					Filter:    []string{"severity=critical"},
-					Receiver:  "slack-ops",
+				AlertGroupFilterParams: AlertGroupFilterParams{
+					Active:      boolPtr(true),
+					Silenced:    boolPtr(false),
+					Inhibited:   boolPtr(false),
+					Filter:      []string{"severity=critical"},
+					Receiver:    "slack-ops",
+					GroupLimit:  10,
+					LimitAlerts: 5,
 				},
 			},
+		},
+		{
+			name: "list_notification_groups rejects silence fields",
+			params: ManageSilencesReadParams{
+				Operation: "list_notification_groups",
+				Matchers:  []SilenceMatcherParam{{Name: "severity", Value: "critical"}},
+			},
+			wantErr: "only apply to the silence operations",
+		},
+		{
+			name: "list_notification_groups rejects silence_id",
+			params: ManageSilencesReadParams{
+				Operation: "list_notification_groups",
+				SilenceID: strPtr("sil-1"),
+			},
+			wantErr: "only apply to the silence operations",
+		},
+		{
+			name: "list_notification_groups rejects a negative group_limit",
+			params: ManageSilencesReadParams{
+				Operation:              "list_notification_groups",
+				AlertGroupFilterParams: AlertGroupFilterParams{GroupLimit: -1},
+			},
+			wantErr: "invalid group_limit",
+		},
+		{
+			name: "list_notification_groups rejects a negative limit_alerts",
+			params: ManageSilencesReadParams{
+				Operation:              "list_notification_groups",
+				AlertGroupFilterParams: AlertGroupFilterParams{LimitAlerts: -1},
+			},
+			wantErr: "invalid limit_alerts",
 		},
 		{
 			name: "list with filters is valid",
@@ -340,6 +374,40 @@ func TestManageSilencesReadParams_Validate(t *testing.T) {
 			name:    "get without silence_id",
 			params:  ManageSilencesReadParams{Operation: "get"},
 			wantErr: "silence_id is required",
+		},
+		{
+			name: "list rejects group filters",
+			params: ManageSilencesReadParams{
+				Operation:              "list",
+				AlertGroupFilterParams: AlertGroupFilterParams{Receiver: "slack-ops"},
+			},
+			wantErr: "only apply to 'list_notification_groups'",
+		},
+		{
+			name: "list rejects silence_id",
+			params: ManageSilencesReadParams{
+				Operation: "list",
+				SilenceID: strPtr("sil-1"),
+			},
+			wantErr: "only applies to the 'get' operation",
+		},
+		{
+			name: "get rejects rule_uid",
+			params: ManageSilencesReadParams{
+				Operation: "get",
+				SilenceID: strPtr("sil-1"),
+				RuleUID:   strPtr("rule-1"),
+			},
+			wantErr: "only apply to the 'list' operation",
+		},
+		{
+			name: "get rejects group filters",
+			params: ManageSilencesReadParams{
+				Operation:              "get",
+				SilenceID:              strPtr("sil-1"),
+				AlertGroupFilterParams: AlertGroupFilterParams{Active: boolPtr(true)},
+			},
+			wantErr: "only apply to 'list_notification_groups'",
 		},
 		{
 			name:    "create is rejected by read-only variant",

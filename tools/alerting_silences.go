@@ -28,18 +28,18 @@ When to use:
 
 Does not list or inspect silences, change alert rules, or manage notification routing.`
 
-const alertSilencesReadDescription = `List and inspect Grafana alerting silences and notification groups. A silence temporarily suppresses notifications for alerts whose labels match a set of matchers.
+const alertSilencesReadDescription = `List and inspect Grafana alerting silences and notification groups from the built-in Alertmanager. A silence temporarily suppresses notifications for alerts whose labels match a set of matchers.
 
 Operations:
-- 'list_notification_groups': list notification groups from the built-in Grafana Alertmanager (the /alerting/groups view). Optionally filter by alert state, label matchers, or receiver name.
+- 'list_notification_groups': list notification groups (the /alerting/groups view). Supports filtering by alert state, label matchers, and receiver name; the state, filter, receiver, group_limit and limit_alerts parameters apply only to this operation.
 - 'list': list existing silences. Optionally filter by rule_uid (matches the __alert_rule_uid__ label) or by matchers.
 - 'get': retrieve a single silence by silence_id.
 
 When to use:
 - Inspecting which alerts are currently silenced and why
-- Seeing which notification groups are firing and how they are routed to receivers
+- Seeing which notification groups are firing and how they reach their receivers
 
-Read-only: does not create, update, or delete silences, and does not show alert rules or notification routing.`
+Read-only: does not create, update, or delete silences, and does not change alert rule configuration or notification routing.`
 
 const (
 	// alertmanagerBasePath is the Grafana-managed Alertmanager v2 base path,
@@ -97,24 +97,51 @@ func (p ManageSilencesParams) validate() error {
 type ManageSilencesReadParams struct {
 	Operation string `json:"operation" jsonschema:"required,enum=list_notification_groups,enum=list,enum=get,description=The operation to perform: 'list_notification_groups' to list notification groups\\, 'list' to list silences\\, 'get' to retrieve a silence by id"`
 
-	alertGroupFilterParams
+	AlertGroupFilterParams
 
 	SilenceID *string               `json:"silence_id,omitempty" jsonschema:"description=The silence id (required for 'get')"`
-	RuleUID   *string               `json:"rule_uid,omitempty" jsonschema:"description=Optional: filter listed silences to those scoped to this alert rule UID (matches the __alert_rule_uid__ label). Only used with 'list'."`
-	Matchers  []SilenceMatcherParam `json:"matchers,omitempty" jsonschema:"description=Optional label matchers used to filter listed silences. Only used with 'list'."`
+	RuleUID   *string               `json:"rule_uid,omitempty" jsonschema:"description=Optional: filter listed silences to those scoped to this alert rule UID (matches the __alert_rule_uid__ label). For 'list' only."`
+	Matchers  []SilenceMatcherParam `json:"matchers,omitempty" jsonschema:"description=Optional label matchers used to filter listed silences. For 'list' only."`
 }
 
 func (p ManageSilencesReadParams) validate() error {
 	switch p.Operation {
 	case "list_notification_groups":
-		return nil
+		// Silently ignoring these would return an unfiltered, wider result
+		// than the caller asked for.
+		if p.SilenceID != nil || (p.RuleUID != nil && *p.RuleUID != "") || len(p.Matchers) > 0 {
+			return fmt.Errorf("silence_id, rule_uid and matchers only apply to the silence operations")
+		}
+		if _, err := p.validateGroupLimit(); err != nil {
+			return err
+		}
+		_, err := p.validateLimitAlerts()
+		return err
 	case "list":
-		return nil
+		if p.SilenceID != nil {
+			return fmt.Errorf("silence_id only applies to the 'get' operation")
+		}
+		return p.validateUnusedGroupFilters()
 	case "get":
+		if p.RuleUID != nil && *p.RuleUID != "" || len(p.Matchers) > 0 {
+			return fmt.Errorf("rule_uid and matchers only apply to the 'list' operation")
+		}
+		if err := p.validateUnusedGroupFilters(); err != nil {
+			return err
+		}
 		return requireSilenceID(p.SilenceID, "get")
 	default:
 		return fmt.Errorf("unknown operation %q, must be one of: list_notification_groups, list, get", p.Operation)
 	}
+}
+
+// validateUnusedGroupFilters rejects group-specific fields for the silence
+// operations.
+func (p ManageSilencesReadParams) validateUnusedGroupFilters() error {
+	if p.isSet() {
+		return fmt.Errorf("active, silenced, inhibited, filter, receiver, group_limit and limit_alerts only apply to 'list_notification_groups'")
+	}
+	return nil
 }
 
 func requireSilenceID(id *string, operation string) error {
@@ -275,7 +302,19 @@ func manageSilencesRead(ctx context.Context, args ManageSilencesReadParams) (any
 
 	switch args.Operation {
 	case "list_notification_groups":
-		return c.GetAlertGroups(ctx, args.alertGroupFilterParams.toGetAlertGroupsOpts())
+		groupLimit, err := args.validateGroupLimit()
+		if err != nil {
+			return nil, fmt.Errorf("alerting_silences_read: %w", err)
+		}
+		limitAlerts, err := args.validateLimitAlerts()
+		if err != nil {
+			return nil, fmt.Errorf("alerting_silences_read: %w", err)
+		}
+		groups, err := c.GetAlertGroups(ctx, args.toGetAlertGroupsOpts())
+		if err != nil {
+			return nil, err
+		}
+		return listNotificationGroups(groups, groupLimit, limitAlerts), nil
 	case "list":
 		return c.listSilences(ctx, buildSilenceFilters(args.RuleUID, args.Matchers))
 	case "get":

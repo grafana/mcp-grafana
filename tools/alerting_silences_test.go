@@ -346,9 +346,9 @@ func TestManageSilencesListNotificationGroups(t *testing.T) {
 		Operation: "list_notification_groups",
 	})
 	require.NoError(t, err)
-	groups, ok := result.([]*models.AlertGroup)
+	groups, ok := result.(*NotificationGroupsResult)
 	require.True(t, ok, "unexpected list_notification_groups result type %T", result)
-	for _, group := range groups {
+	for _, group := range groups.Groups {
 		require.NotNil(t, group.Labels)
 	}
 }

@@ -10,6 +10,8 @@ import (
 
 	"github.com/prometheus/alertmanager/api/v2/models"
 	"github.com/stretchr/testify/require"
+
+	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 )
 
 // newTestAlertingClient returns an alerting client pointed at serverURL.
@@ -82,12 +84,14 @@ func TestGetAlertGroupsOpts_queryValues(t *testing.T) {
 }
 
 func TestAlertGroupFilterParams_toGetAlertGroupsOpts(t *testing.T) {
-	filters := alertGroupFilterParams{
-		Active:    boolPtr(true),
-		Silenced:  boolPtr(false),
-		Inhibited: boolPtr(false),
-		Filter:    []string{"severity=critical"},
-		Receiver:  "slack-ops",
+	filters := AlertGroupFilterParams{
+		Active:      boolPtr(true),
+		Silenced:    boolPtr(false),
+		Inhibited:   boolPtr(false),
+		Filter:      []string{"severity=critical"},
+		Receiver:    "slack-ops",
+		GroupLimit:  10,
+		LimitAlerts: 5,
 	}
 
 	require.Equal(t, &GetAlertGroupsOpts{
@@ -184,6 +188,106 @@ func TestAlertingClient_GetAlertGroups(t *testing.T) {
 	})
 }
 
+func TestListNotificationGroups(t *testing.T) {
+	groupWithAlerts := func(alertCount int) *models.AlertGroup {
+		alerts := make([]*models.GettableAlert, alertCount)
+		for i := range alerts {
+			alerts[i] = &models.GettableAlert{}
+		}
+		return &models.AlertGroup{Labels: models.LabelSet{"alertname": "HighCPU"}, Alerts: alerts}
+	}
+	groups := func(n int) []*models.AlertGroup {
+		out := make([]*models.AlertGroup, n)
+		for i := range out {
+			out[i] = groupWithAlerts(1)
+		}
+		return out
+	}
+
+	t.Run("group_limit truncates and marks the result", func(t *testing.T) {
+		result := listNotificationGroups(groups(3), 2, 0)
+		require.Len(t, result.Groups, 2)
+		require.True(t, result.Truncated)
+		require.Nil(t, result.Groups[0].Alerts, "limit_alerts 0 omits alerts")
+	})
+
+	t.Run("limit_alerts truncates each group", func(t *testing.T) {
+		result := listNotificationGroups([]*models.AlertGroup{groupWithAlerts(3)}, 10, 2)
+		require.Len(t, result.Groups, 1)
+		require.Len(t, result.Groups[0].Alerts, 2)
+		require.True(t, result.Truncated)
+	})
+
+	t.Run("omitting alerts is not truncation", func(t *testing.T) {
+		result := listNotificationGroups([]*models.AlertGroup{groupWithAlerts(3)}, 10, 0)
+		require.Nil(t, result.Groups[0].Alerts)
+		require.False(t, result.Truncated)
+	})
+
+	t.Run("under the limits is not truncated", func(t *testing.T) {
+		result := listNotificationGroups(groups(2), 10, 5)
+		require.Len(t, result.Groups, 2)
+		require.Len(t, result.Groups[0].Alerts, 1)
+		require.False(t, result.Truncated)
+	})
+
+	t.Run("zero group_limit falls back to the default", func(t *testing.T) {
+		result := listNotificationGroups(groups(DefaultListNotificationGroupsLimit+1), 0, 0)
+		require.Len(t, result.Groups, DefaultListNotificationGroupsLimit)
+		require.True(t, result.Truncated)
+	})
+}
+
+// TestManageSilencesRead_ListNotificationGroupsSendsFilters covers the dispatch
+// path from the read handler through to the filters sent to the API and the
+// limits applied to the result.
+func TestManageSilencesRead_ListNotificationGroupsSendsFilters(t *testing.T) {
+	var gotQuery url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/api/alertmanager/grafana/api/v2/alerts/groups", r.URL.Path)
+		gotQuery = r.URL.Query()
+
+		w.Header().Set("Content-Type", "application/json")
+		_, err := w.Write([]byte(`[{
+			"labels": {"alertname": "HighCPU"},
+			"receiver": {"name": "slack-ops"},
+			"alerts": [
+				{"labels": {"instance": "a"}, "annotations": {}, "status": {"state": "active"}},
+				{"labels": {"instance": "b"}, "annotations": {}, "status": {"state": "active"}}
+			]
+		}]`))
+		require.NoError(t, err)
+	}))
+	t.Cleanup(server.Close)
+
+	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: server.URL})
+	result, err := manageSilencesRead(ctx, ManageSilencesReadParams{
+		Operation: "list_notification_groups",
+		AlertGroupFilterParams: AlertGroupFilterParams{
+			Active:      boolPtr(true),
+			Silenced:    boolPtr(false),
+			Inhibited:   boolPtr(false),
+			Filter:      []string{"severity=critical"},
+			Receiver:    "slack-ops",
+			GroupLimit:  10,
+			LimitAlerts: 1,
+		},
+	})
+	require.NoError(t, err)
+
+	require.Equal(t, "true", gotQuery.Get("active"))
+	require.Equal(t, "false", gotQuery.Get("silenced"))
+	require.Equal(t, "false", gotQuery.Get("inhibited"))
+	require.Equal(t, []string{"severity=critical"}, gotQuery["filter"])
+	require.Equal(t, "slack-ops", gotQuery.Get("receiver"))
+
+	groups, ok := result.(*NotificationGroupsResult)
+	require.True(t, ok, "unexpected result type %T", result)
+	require.Len(t, groups.Groups, 1)
+	require.Len(t, groups.Groups[0].Alerts, 1)
+	require.True(t, groups.Truncated)
+}
+
 // TestAlertSilencesReadToolSchemaExposesNotificationGroupFilters guards the
 // embedded filter struct: if its fields stopped being flattened into the tool
 // schema, the operation would accept no filters at all.
@@ -197,7 +301,7 @@ func TestAlertSilencesReadToolSchemaExposesNotificationGroupFilters(t *testing.T
 	require.NoError(t, json.Unmarshal(raw, &schema))
 	for _, name := range []string{
 		"operation", "active", "silenced", "inhibited", "filter", "receiver",
-		"silence_id", "rule_uid", "matchers",
+		"group_limit", "limit_alerts", "silence_id", "rule_uid", "matchers",
 	} {
 		require.Contains(t, schema.Properties, name)
 	}
