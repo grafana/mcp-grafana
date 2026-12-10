@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/grafana/grafana-plugin-sdk-go/backend"
 	"github.com/grafana/grafana-plugin-sdk-go/data"
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
@@ -245,7 +246,9 @@ func assertAppDisplayResult(t *testing.T, source string, query, view *mcp.CallTo
 	require.False(t, view.IsError)
 	require.NotNil(t, query.StructuredContent)
 	assert.Equal(t, query.StructuredContent, view.StructuredContent)
-	assert.Equal(t, query.Meta, view.Meta)
+	// The view adds only the id of the saved view state.
+	assert.NoError(t, uuid.Validate(fmt.Sprint(view.Meta["viewUUID"])))
+	assert.Len(t, view.Meta, len(query.Meta)+1)
 	require.Len(t, query.Content, 1)
 	assert.True(t, json.Valid([]byte(query.Content[0].(*mcp.TextContent).Text)))
 	require.Len(t, view.Content, 1)

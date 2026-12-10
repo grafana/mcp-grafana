@@ -258,6 +258,44 @@ export function createAppHostState(app: App): AppHostState {
     if (vizArgs && viz && state) sendModelContext(() => vizModelContext(vizArgs, viz, state, vizChart));
   };
 
+  // The localStorage key of this view: the viewUUID of the result, which the host replays when it remounts the App
+  // (#1845). A host that strips _meta gives none, and then the view is not saved.
+  let viewKey: string | undefined;
+
+  const saveView = () => {
+    const { vizArgs, vizChart, viz } = snapshot;
+    if (!viewKey || !vizArgs || !viz) return;
+    try {
+      localStorage.setItem(viewKey, JSON.stringify({ vizArgs, vizChart, viz }));
+    } catch {
+      // A full store keeps the settings only; the restore then runs the query again.
+      try {
+        localStorage.setItem(viewKey, JSON.stringify({ vizArgs, vizChart }));
+      } catch {
+        // The host gives no store. The view starts from the tool call after a remount.
+      }
+    }
+  };
+
+  /** Puts the saved range, chart and result over the result that the host replayed. */
+  const restoreView = (key: string) => {
+    let saved: { vizArgs?: unknown; vizChart?: unknown; viz?: unknown } | null;
+    try {
+      saved = JSON.parse(localStorage.getItem(key) ?? 'null');
+    } catch {
+      return;
+    }
+    const vizArgs = parseVizArgs(saved?.vizArgs);
+    const call = snapshot.vizArgs;
+    // The user cannot change the data source or the queries, so a record with others is not of this view.
+    if (!vizArgs || !call || vizArgs.datasourceUid !== call.datasourceUid) return;
+    if (JSON.stringify(vizArgs.queries) !== JSON.stringify(call.queries)) return;
+    const viz = parseVizResult(saved?.viz);
+    set({ vizArgs, vizChart: typeof saved?.vizChart === 'string' ? saved.vizChart : undefined, ...(viz && { viz }) });
+    // A failed query leaves the replayed result on screen, and Refresh runs the saved arguments again.
+    if (!viz) void connected.then(() => refreshViz({ id: 'restore', cause: 'refresh' })).catch(() => {});
+  };
+
   // The old Renderer stays mounted until React commits the new call, so it can still report.
   const isStale = (generation: number) => generation !== snapshot.generation;
 
@@ -273,6 +311,7 @@ export function createAppHostState(app: App): AppHostState {
     if (!viz || !vizCharts(viz).includes(chart) || chart === shownChart(viz, vizChart)) return;
     // App notices belong to one refresh (spec.8).
     set({ vizChart: chart, vizNotices: undefined });
+    saveView();
     // Uses the last state; the Renderer reports again only on a change (state.12).
     sendVizContext();
   };
@@ -292,6 +331,7 @@ export function createAppHostState(app: App): AppHostState {
     if (contextSent) void app.updateModelContext({ content: [] }).catch(() => {});
     vizState = undefined;
     contextSent = false;
+    viewKey = undefined;
     // The answer to a message about the last chart changes nothing.
     lastMessage++;
     return { generation: snapshot.generation + 1, notice: undefined, refreshing: false };
@@ -335,7 +375,12 @@ export function createAppHostState(app: App): AppHostState {
       return;
     }
     // An unreadable result replaces the previous chart rather than sitting under it.
-    applyResult(response, { ...nextCall(), ...NO_VIEW });
+    const shown = applyResult(response, { ...nextCall(), ...NO_VIEW });
+    const viewUUID = response._meta?.viewUUID;
+    if (shown && snapshot.viz && typeof viewUUID === 'string') {
+      viewKey = `grafana-viz-view:${viewUUID}`;
+      restoreView(viewKey);
+    }
   };
 
   app.ontoolcancelled = () => {
@@ -435,6 +480,7 @@ export function createAppHostState(app: App): AppHostState {
         vizNotices: outcome.notices,
         vizChart: keptLater ? later : keptPick ? vizChart : undefined,
       });
+      saveView();
       // Tell the model of a new range (state.14), or of a new chart once it has a context. Uses the last state.
       const changed = contextSent && shownChart(outcome.viz, snapshot.vizChart) !== before;
       if (request.cause === 'timeRange' || changed) sendVizContext();

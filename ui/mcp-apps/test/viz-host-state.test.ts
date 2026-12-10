@@ -1,5 +1,5 @@
 import type { App } from '@modelcontextprotocol/ext-apps';
-import { describe, expect, it, type Mock, vi } from 'vitest';
+import { afterEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { createAppHostState } from '../app/appHostState';
 import { vectorSingleUnbounded } from './metricsFixtures';
@@ -162,6 +162,85 @@ describe('refreshViz', () => {
 
     expect(await pending).toBeUndefined();
     expect(state.getSnapshot().viz).toBeUndefined();
+  });
+});
+
+describe('saved view state (#1845)', () => {
+  afterEach(() => localStorage.clear());
+
+  const refreshed = { ...fixture('result.json'), grafanaUrl: 'https://refreshed.example' };
+
+  /** A mount of the App: the host gives the tool call and its result, with the view id of the server. */
+  function mount(viewUUID: string | undefined, callServerTool: Mock = vi.fn(async () => ok(refreshed))) {
+    const h = host(callServerTool);
+    h.app.ontoolinput?.(vizCall);
+    h.app.ontoolresult?.({ ...ok(fixture('result.json')), ...(viewUUID && { _meta: { viewUUID } }) });
+    return h;
+  }
+
+  async function changed(viewUUID: string | undefined) {
+    const { state } = mount(viewUUID);
+    await state.refreshViz({ id: 'r1', cause: 'timeRange', from: 'now-6h', to: 'now' });
+    state.pickVizChart('barchart');
+  }
+
+  it('restores the range, the pick and the result after a remount, with no query', async () => {
+    await changed('view-1');
+    const { state, callServerTool } = mount('view-1');
+    const snapshot = state.getSnapshot();
+    expect(snapshot.vizArgs).toEqual({ ...fixture('args.json'), from: 'now-6h', to: 'now' });
+    expect(snapshot.vizChart).toBe('barchart');
+    expect(snapshot.viz).toEqual(refreshed);
+    expect(callServerTool).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['another view', 'view-1', 'view-2'],
+    ['a host that gives no view id', undefined, undefined],
+  ])('starts from the tool call for %s', async (_name, saved, mounted) => {
+    await changed(saved);
+    const snapshot = mount(mounted).state.getSnapshot();
+    expect(snapshot.vizArgs).toEqual(fixture('args.json'));
+    expect(snapshot.vizChart).toBeUndefined();
+    expect(snapshot.viz).toEqual(fixture('result.json'));
+  });
+
+  it('saves the settings only when the store is full, and queries again after a remount', async () => {
+    const setItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      if (value.includes('"viz":')) throw new DOMException('full', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    });
+    await changed('view-1');
+
+    const { state, callServerTool } = mount('view-1');
+    expect(state.getSnapshot().vizChart).toBe('barchart');
+    await vi.waitFor(() => expect(state.getSnapshot().viz).toEqual(refreshed));
+    expect(callServerTool.mock.calls[0][0].arguments.arguments).toEqual({
+      ...fixture('args.json'),
+      from: 'now-6h',
+      to: 'now',
+      type: 'barchart',
+    });
+  });
+
+  it('ignores a record with another data source or other queries', () => {
+    const args = fixture('args.json');
+    for (const vizArgs of [
+      { ...args, datasourceUid: 'other' },
+      { ...args, queries: [{ refId: 'A', expr: 'other' }] },
+    ]) {
+      localStorage.setItem('grafana-viz-view:view-1', JSON.stringify({ vizArgs, vizChart: 'barchart' }));
+      const { state, callServerTool } = mount('view-1');
+      expect(state.getSnapshot().vizArgs).toEqual(args);
+      expect(state.getSnapshot().vizChart).toBeUndefined();
+      expect(callServerTool).not.toHaveBeenCalled();
+    }
+  });
+
+  it('ignores a record that is not JSON', () => {
+    localStorage.setItem('grafana-viz-view:view-1', '{');
+    expect(mount('view-1').state.getSnapshot().viz).toEqual(fixture('result.json'));
   });
 });
 
