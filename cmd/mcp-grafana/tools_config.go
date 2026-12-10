@@ -71,10 +71,28 @@ func loadConfigFile(path string) (configFile, error) {
 	if err := dec.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
 		return cfg, fmt.Errorf("%s: only one YAML document is allowed", path)
 	}
+	cfg.Tools.Allow = renameTools(cfg.Tools.Allow)
+	cfg.Tools.Deny = renameTools(cfg.Tools.Deny)
 	if err := cfg.Tools.policy().Validate(); err != nil {
 		return cfg, fmt.Errorf("%s: tools: %w", path, err)
 	}
 	return cfg, nil
+}
+
+// renamedTools maps the old name of a renamed tool to its current one, so a
+// file written for an earlier release still loads.
+var renamedTools = map[string]string{
+	"get_query_examples": "get_query_schema",
+}
+
+func renameTools(names []string) []string {
+	out := slices.Clone(names)
+	for i, name := range out {
+		if to, ok := renamedTools[name]; ok {
+			out[i] = to
+		}
+	}
+	return out
 }
 
 // policy is the selection the file makes on its own, before any flag.
