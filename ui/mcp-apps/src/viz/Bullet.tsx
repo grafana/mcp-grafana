@@ -92,7 +92,7 @@ export function Bullet({
   // the series differ in kind, when a bullet group compares like against like on
   // a shared scale — position already tells them apart. Semantics come from the
   // threshold colour, or from the bands behind the measure.
-  const measureColor = bands.length ? 'var(--mcp-foreground)' : (shown.color ?? 'var(--mcp-primary)');
+  const measureColor = bands.length ? 'var(--mcp-foreground)' : (shown.color ?? 'var(--mcp-info)');
 
   const vars = {
     '--viz-measure': `${measurePct}%`,

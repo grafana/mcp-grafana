@@ -12,7 +12,8 @@ wheels/
 .cursor/
 
 # UI app build artifacts
-ui/*/node_modules/
+node_modules/
+.pnpm-store/
 ui/**/coverage/
 
 # Virtual environments

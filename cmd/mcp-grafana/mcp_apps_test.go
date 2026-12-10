@@ -155,3 +155,35 @@ func TestVizRendererToolFollowsQueryDatasource(t *testing.T) {
 		})
 	}
 }
+
+// dsquery is on by default (Grafana Beyond): render_grafana_app names query_datasource without its schema, and the
+// server lists save_chart for the model and the App (save.25).
+func TestDsqueryIsOnByDefaultWithoutTheSchema(t *testing.T) {
+	listed := toolsWithConfig(t, "", disabledTools{})
+	schema, err := json.Marshal(listed["render_grafana_app"].InputSchema)
+	require.NoError(t, err)
+	require.Contains(t, string(schema), `"query_datasource"`)
+	require.NotContains(t, string(schema), "/api/ds/query", "the schema of query_datasource is not in the tool list")
+	require.Contains(t, listed, "save_chart")
+	require.NotContains(t, listed["save_chart"].Meta, "ui", "the model can call save_chart")
+}
+
+// query_datasource sends PromQL unfiltered, so the default set has no dsquery with --prometheus-enforced-matchers.
+func TestPrometheusEnforcementTurnsDefaultDsqueryOff(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		matchers      string
+		categoriesSet bool
+		listed        bool
+	}{
+		{"no matchers", "", false, true},
+		{"matchers, default categories", `namespace="a"`, false, false},
+		{"matchers, categories named", `namespace="a"`, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dt := withConfig(t, "", disabledTools{})
+			dt.keepPrometheusEnforcement(tc.matchers, tc.categoriesSet)
+			require.Equal(t, tc.listed, listTools(t, dt)["save_chart"] != nil)
+		})
+	}
+}

@@ -141,6 +141,21 @@ signs:
       - "${artifact}"
       - "--yes"
 
+release:
+  # release-please creates the GitHub Release as a draft before this runs: a
+  # published release in this repo is immutable and accepts no assets. Find that
+  # draft by its name (the tag) and leave it a draft, so release.yml can attach
+  # the MCP Bundle and then publish.
+  use_existing_draft: true
+  draft: true
+  # So a re-run of release.yml works after a later step fails: without this, the
+  # upload stops at the first asset that the draft already has.
+  replace_existing_artifacts: true
+  # Replace the notes of the draft with the CHANGELOG.md section passed via
+  # --release-notes, so a hand edit of CHANGELOG.md on the release PR reaches
+  # the release.
+  mode: replace
+
 changelog:
   # In CI, release notes are extracted from CHANGELOG.md and passed via
   # --release-notes, which overrides auto-generation entirely.

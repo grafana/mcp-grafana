@@ -65,8 +65,8 @@
             "groupName": "go"
         },
         {
-            "description": "Patch only for Go in go.mod, mise.toml and the Dockerfile builder images. A minor in go.mod raises the minimum Go for module consumers. mise.toml and the Dockerfiles build the release binaries and images, which stay on 1.26 until golang/go#81199 is fixed (see mise.toml).",
-            "matchManagers": ["gomod", "mise", "dockerfile"],
+            "description": "Patch only for the go directive in go.mod: a minor raises the minimum Go for module consumers.",
+            "matchManagers": ["gomod"],
             "matchDepNames": ["go", "golang"],
             "matchUpdateTypes": ["major", "minor"],
             "enabled": false
@@ -91,6 +91,15 @@
             "groupName": "viz-contract",
             "reviewers": ["team:dataviz-squad"],
             "automerge": false
+        },
+        {
+            "description": "Dependency updates are chore commits: release-please does not release for them or list them in the changelog. Kept last so it overrides the fix type that config:best-practices gives to dependencies.",
+            "matchPackageNames": ["*"],
+            "semanticCommitType": "chore"
         }
-    ]
+    ],
+    "vulnerabilityAlerts": {
+        "description": "A security update is a fix commit, so release-please opens a patch release for it.",
+        "semanticCommitType": "fix"
+    }
 }

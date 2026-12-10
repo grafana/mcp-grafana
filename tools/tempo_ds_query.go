@@ -517,6 +517,7 @@ func tempoTraceFromFrames(traceID string, frames data.Frames) (*tempoTrace, []Tr
 			Status:      traceStatus(&tracepb.Status{Code: code}, events),
 			Attributes:  displayAttrs,
 			Events:      events,
+			Links:       span.Links,
 		}
 		if addTraceSpanSize(&displaySize, d) != nil {
 			displayOK = false

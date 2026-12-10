@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { chartChanged, runVizRefresh, toolError, withType } from '../app/vizRefresh';
+import { chartChanged, forChart, optionsDropped, runVizRefresh, toolError, withType } from '../app/vizRefresh';
+import { saveChartArgs } from '../app/vizSave';
 import type { VizArgs } from '../app/vizSpec';
 import { readVizFixture } from './vizFixtures';
 
@@ -45,6 +46,43 @@ describe('runVizRefresh', () => {
     const { type: _type, ...untyped } = args;
     expect(call).toHaveBeenLastCalledWith(untyped);
     expect(outcome).toMatchObject({ args: untyped, notices: [chartChanged('timeseries', 'barchart')], mismatch: true });
+  });
+
+  // fixtures.19: the set options-stale.
+  it('calls again with no options after invalid-options, and says they are dropped (refresh.19)', async () => {
+    const stale = readVizFixture('options-stale', 'args.json');
+    const retry = readVizFixture('options-stale', 'retry-args.json');
+    const call = vi
+      .fn()
+      .mockResolvedValueOnce(readVizFixture('options-stale', 'result.json'))
+      .mockResolvedValueOnce(ok());
+    const outcome = await runVizRefresh(call, stale, 'timeseries', refresh, never);
+
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(call).toHaveBeenLastCalledWith(retry);
+    expect(outcome).toMatchObject({ args: retry, notices: [optionsDropped()], mismatch: false });
+    expect(optionsDropped().message).toBe(
+      'The options of this chart are not valid now. The chart shows with its default options.',
+    );
+  });
+
+  it('sends no options when the Source picks the chart after type-mismatch (refresh.18)', async () => {
+    const call = vi.fn().mockResolvedValueOnce(failed('type-mismatch: …')).mockResolvedValueOnce(ok());
+    await runVizRefresh(call, { ...args, options: { lineWidth: 2 }, fieldConfig: {} }, 'timeseries', refresh, never);
+
+    const { type: _type, ...untyped } = args;
+    expect(call).toHaveBeenLastCalledWith(untyped);
+  });
+
+  it('keeps the options for the chart of type only (tool.36)', () => {
+    const withOptions = { ...args, options: { lineWidth: 2 }, fieldConfig: {} };
+    expect(forChart(withOptions, 'timeseries')).toEqual(withOptions);
+    expect(forChart(withOptions, 'barchart')).toEqual({ ...args, type: 'barchart' });
+    expect(saveChartArgs(withOptions, 'timeseries', { title: 'T' })).toEqual({ title: 'T', chart: withOptions });
+    expect(saveChartArgs(withOptions, 'barchart', { title: 'T' })).toEqual({
+      title: 'T',
+      chart: { ...args, type: 'barchart' },
+    });
   });
 
   it('adds no notice when the picked chart is the old one', async () => {

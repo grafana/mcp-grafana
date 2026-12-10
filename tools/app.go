@@ -28,10 +28,19 @@ type appNoter interface {
 	AppNotes() []string
 }
 
-// appText is the text line of the tool result, then the notes of the source (tool.28, tool.30). The view draws after
-// the result, so the line does not say that it drew (#1655).
+// appChartLiner is implemented by a source's structured content to tell the model the chart that the source drew
+// (tool.46). The chart line is not a note: it is not cut, and maxAppNotes does not count it.
+type appChartLiner interface {
+	AppChartLine() string
+}
+
+// appText is the text line of the tool result, then the chart line and the notes of the source (tool.28, tool.30,
+// tool.46). The view draws after the result, so the line does not say that it drew (#1655).
 func appText(toolName string, content any) string {
 	text := fmt.Sprintf("Sent the %s result to the Grafana App. The view draws after this result.", toolName)
+	if liner, ok := content.(appChartLiner); ok {
+		text += "\n" + liner.AppChartLine()
+	}
 	noter, ok := content.(appNoter)
 	if !ok {
 		return text
@@ -63,6 +72,7 @@ func AddAppTool(s *mcp.Server, sources ...mcpgrafana.Tool) {
 	tool.Register(s)
 	if readsVizRenderer(sources) {
 		mcpgrafana.RegisterVizRendererTool(s)
+		GetChartOptions.Register(s)
 	}
 }
 
@@ -75,6 +85,21 @@ func readsVizRenderer(sources []mcpgrafana.Tool) bool {
 }
 
 const appToolName = "render_grafana_app"
+
+// grafanaBeyondHint stands in the tool list for the schema of query_datasource, so a user who does not ask for
+// Grafana Beyond does not pay for that schema in each conversation.
+// It is in the description of toolName: some hosts drop the anyOf of arguments from the schema that the model gets.
+const grafanaBeyondHint = ". Grafana Beyond is query_datasource: it charts a query of any data source. Call it once with empty arguments to get its schema."
+
+// schemaAnswerMarker is in the text of the schema answer. The App reads it to tell that answer from a failed query
+// (SCHEMA_ANSWER in ui/mcp-apps/app/appHostState.ts), so the two must stay the same.
+const schemaAnswerMarker = "Schema of arguments:"
+
+// schemaOnRequest reports whether render_grafana_app lists source by name only, and gives its schema as the answer
+// to a call with no arguments.
+func schemaOnRequest(source mcpgrafana.Tool) bool {
+	return source.Tool.Name == QueryDatasource.Tool.Name
+}
 
 func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 	var names []any
@@ -94,6 +119,9 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 		// The source is not in tools/list, so its branch carries its name and description.
 		schema.Title = source.Tool.Name
 		schema.Description = source.Tool.Description
+		if schemaOnRequest(source) {
+			schema = &jsonschema.Schema{Type: "object", Title: source.Tool.Name}
+		}
 		schemas = append(schemas, schema)
 		required, _ := mcpgrafana.ToolRequiredPermissions(source.Tool)
 		for _, permission := range required {
@@ -112,6 +140,12 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 				}
 				if _, nested := args.Arguments["orgId"]; nested {
 					return nil, fmt.Errorf("orgId belongs on render_grafana_app, outside arguments")
+				}
+				// Only a call with no arguments asks for the schema. Any other call gets the short error of the source.
+				if schemaOnRequest(source) && len(args.Arguments) == 0 {
+					return mcpgrafana.NewToolResultError(fmt.Sprintf(
+						"%s\n%s %s\nCall render_grafana_app again with toolName %q and arguments of this schema.",
+						source.Tool.Description, schemaAnswerMarker, source.Tool.InputSchema, source.Tool.Name)), nil
 				}
 				body, err := json.Marshal(args.Arguments)
 				if err != nil {
@@ -139,6 +173,9 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 			}
 			toolName, _ := schema.Properties.Get("toolName")
 			toolName.Enum = names
+			if slices.ContainsFunc(sources, schemaOnRequest) {
+				toolName.Description += grafanaBeyondHint
+			}
 			arguments, _ := schema.Properties.Get("arguments")
 			arguments.AnyOf = schemas
 			body, err := json.Marshal(schema)

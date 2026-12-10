@@ -12,25 +12,24 @@
 min_version = "2026.9.5"
 
 [tools]
-# Release binaries build with this Go. Pinned to 1.26 until golang/go#81199 is
-# resolved: Go 1.27's crypto/tls adds ML-DSA signature schemes to the
-# ClientHello that cause F5 BIG-IP and Palo Alto Prisma Access TLS terminators
-# to RST the connection. Renovate is limited to patch bumps here for the same reason.
-go = "1.26.11"
+# Release binaries build with this Go. 1.27.4+ is required: earlier 1.27 releases
+# advertise ML-DSA in signature_algorithms_cert, which F5 BIG-IP and Palo Alto
+# Prisma Access TLS terminators reject (golang/go#81199).
+go = "1.27.4"
 golangci-lint = "2.15.0"
-goreleaser = "2.20.2"
+goreleaser = "2.20.4"
 # Used by goreleaser in release.yml: cosign signs the checksums, syft writes SBOMs.
-cosign = "3.1.4"
-syft = "1.57.1"
-node = "26.13.1"
-uv = "0.13.8"
+cosign = "3.1.6"
+syft = "1.57.2"
+node = "26.14.0"
+pnpm = "12.26.0"
+uv = "0.13.13"
 "github:sd2k/mcp-tokens" = "0.2.5"
 
 [vars]
 enabled_tools = "search,datasource,incident,prometheus,loki,elasticsearch,influxdb,alerting,dashboard,folder,oncall,asserts,sift,pyroscope,navigation,tempo,annotations,rendering,admin,clickhouse,cloudwatch,athena,dsquery"
 # Note: influxdb is opt-in for end users (like clickhouse/cloudwatch/elasticsearch)
 # but included in the run tasks so local development exercises the code.
-# dsquery is opt-in too. It adds the query_datasource source of render_grafana_app.
 
 # =============================================================================
 # BUILD
@@ -46,16 +45,7 @@ run = "docker build -t mcp-grafana:latest ."
 
 [tasks.build-ui]
 description = "Rebuild MCP App UI bundles under ui/. The built artifacts are committed for `go:embed`, so this only needs to run when ui/*/src changes"
-run = """
-#!/usr/bin/env bash
-set -euo pipefail
-for dir in ui/*/; do
-  if [ -f "$dir/package.json" ]; then
-    echo "Building $dir..."
-    (cd "$dir" && npm ci --ignore-scripts && npm run build)
-  fi
-done
-"""
+run = ["pnpm install --frozen-lockfile", "pnpm -r run build"]
 
 # =============================================================================
 # LINT

@@ -18,29 +18,42 @@ func RequireBearerToken(expected string, logger *slog.Logger) func(http.Handler)
 	return RequireCallerToken(DefaultCallerAuthHeader, expected, logger)
 }
 
-// RequireCallerToken returns middleware that authenticates the *caller* of the
+// RequireCallerToken is RequireCallerTokens with a single expected token.
+func RequireCallerToken(header, expected string, logger *slog.Logger) func(http.Handler) http.Handler {
+	return RequireCallerTokens(header, []string{expected}, logger)
+}
+
+// RequireCallerTokens returns middleware that authenticates the *caller* of the
 // MCP server (not the credentials the server uses to reach Grafana). Requests
-// must carry the token expected in header, or they are rejected with 401 before
-// reaching the MCP handler. Authorization takes "Bearer <token>" only. Any other
-// header takes the raw token or "Bearer <token>", so a proxy can keep
-// Authorization for the user's own credential.
+// must carry one of the expected tokens in header, or they are rejected with
+// 401 before reaching the MCP handler. Accepting more than one token lets an
+// operator rotate it without an outage. Authorization takes "Bearer <token>"
+// only. Any other header takes the raw token or "Bearer <token>", so a proxy
+// can keep Authorization for the user's own credential.
 //
-// Both sides are SHA-256 hashed and compared in constant time, so neither the
-// token's value nor its length leaks via timing. A custom header that is sent
-// more than once is rejected; Authorization uses its first value, as before.
-// On success the header is stripped so the caller token can
-// never be forwarded to Grafana or folded into a cache key (Grafana auth uses
-// its own X-Grafana-* headers).
+// Both sides are SHA-256 hashed and the presented token is compared in
+// constant time against every expected token, so neither a token's value, its
+// length, nor which token matched leaks via timing. A custom header that is
+// sent more than once is rejected; Authorization uses its first value, as
+// before. On success the header is stripped so the caller token can never be
+// forwarded to Grafana or folded into a cache key (Grafana auth uses its own
+// X-Grafana-* headers).
 //
 // CORS preflight (OPTIONS) passes through unauthenticated (no credentials, no
-// MCP operation). If expected or header is empty the middleware fails closed and
-// rejects every request. Rejections are logged at WARN with request metadata
-// only, never the token. A nil logger falls back to slog.Default().
-func RequireCallerToken(header, expected string, logger *slog.Logger) func(http.Handler) http.Handler {
+// MCP operation). Empty expected tokens are ignored. If none is left or header
+// is empty the middleware fails closed and rejects every request. Rejections
+// are logged at WARN with request metadata only, never the token. A nil logger
+// falls back to slog.Default().
+func RequireCallerTokens(header string, expected []string, logger *slog.Logger) func(http.Handler) http.Handler {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	expectedHash := sha256.Sum256([]byte(expected))
+	var expectedHashes [][sha256.Size]byte
+	for _, t := range expected {
+		if t != "" {
+			expectedHashes = append(expectedHashes, sha256.Sum256([]byte(t)))
+		}
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Let CORS preflight through unauthenticated — it carries no bearer
@@ -49,7 +62,7 @@ func RequireCallerToken(header, expected string, logger *slog.Logger) func(http.
 				next.ServeHTTP(w, r)
 				return
 			}
-			if expected == "" || header == "" {
+			if len(expectedHashes) == 0 || header == "" {
 				rejectUnauthorized(w, r, header, logger, "server misconfigured: empty auth token")
 				return
 			}
@@ -59,7 +72,11 @@ func RequireCallerToken(header, expected string, logger *slog.Logger) func(http.
 				return
 			}
 			presentedHash := sha256.Sum256([]byte(token))
-			if subtle.ConstantTimeCompare(presentedHash[:], expectedHash[:]) != 1 {
+			match := 0
+			for _, h := range expectedHashes {
+				match |= subtle.ConstantTimeCompare(presentedHash[:], h[:])
+			}
+			if match != 1 {
 				rejectUnauthorized(w, r, header, logger, "invalid bearer token")
 				return
 			}

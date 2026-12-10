@@ -46,6 +46,32 @@ describe('createAppHostState with query_datasource', () => {
     expect(state.getSnapshot().isError).toBe(true);
   });
 
+  it('shows a neutral line for the schema answer of a call with no arguments (#1826)', () => {
+    const { app, state } = host();
+    const schemaAnswer = { isError: true, content: [{ type: 'text', text: 'Schema of arguments: {}' }] };
+    app.ontoolinput?.({ arguments: { toolName: 'query_datasource', arguments: {} } });
+    app.ontoolresult?.(schemaAnswer);
+    expect(state.getSnapshot().isError).toBe(false);
+    expect(state.getSnapshot().status).toMatch(/Preparing the data source query/);
+
+  });
+
+  it('knows the schema answer when the call has no arguments field', () => {
+    const { app, state } = host();
+    app.ontoolinput?.({ arguments: { toolName: 'query_datasource' } });
+    app.ontoolresult?.({ isError: true, content: [{ type: 'text', text: 'Schema of arguments: {}' }] });
+    expect(state.getSnapshot().isError).toBe(false);
+    expect(state.getSnapshot().status).toMatch(/Preparing the data source query/);
+  });
+
+  it('shows another error of a call with no arguments as an error', () => {
+    const { app, state } = host();
+    app.ontoolinput?.({ arguments: { toolName: 'query_datasource', arguments: {}, orgId: 2 } });
+    app.ontoolresult?.({ isError: true, content: [{ type: 'text', text: 'orgId belongs on render_grafana_app, outside arguments' }] });
+    expect(state.getSnapshot().isError).toBe(true);
+    expect(state.getSnapshot().status).toMatch(/The query failed/);
+  });
+
   it('clears the viz view when the next call is another tool', () => {
     const { app, state } = host();
     app.ontoolinput?.(vizCall);
@@ -156,6 +182,38 @@ describe('pickVizChart', () => {
     state.pickVizChart('barchart');
     expect(state.getSnapshot().vizChart).toBe('barchart');
     expect(state.getSnapshot().vizArgs).toEqual(fixture('args.json'));
+  });
+
+  describe('with options of the chart of the model (refresh.18)', () => {
+    const typed = { ...fixture('args.json'), type: 'timeseries' };
+    const withOptions = { ...typed, options: { lineWidth: 2 }, fieldConfig: {} };
+
+    function shownWithOptions() {
+      const h = shown();
+      h.app.ontoolinput?.({ arguments: { toolName: 'query_datasource', arguments: withOptions } });
+      h.app.ontoolresult?.(ok(fixture('result.json')));
+      return h;
+    }
+    const refreshed = (h: ReturnType<typeof shown>) => h.callServerTool.mock.calls.at(-1)![0].arguments.arguments;
+
+    it('sends no options for another chart, and then does not keep them', async () => {
+      const h = shownWithOptions();
+      h.state.pickVizChart('barchart');
+      expect(h.state.getSnapshot().vizArgs).toEqual(withOptions);
+      await h.state.refreshViz({ id: 'r1', cause: 'refresh' });
+      expect(refreshed(h)).toEqual({ ...typed, type: 'barchart' });
+      // The new result has no options for a chart, so the kept arguments have none.
+      expect(h.state.getSnapshot().vizArgs).toEqual(typed);
+    });
+
+    it('sends the options again after a switch back to the chart of the model, which still shows them', async () => {
+      const h = shownWithOptions();
+      h.state.pickVizChart('barchart');
+      h.state.pickVizChart('timeseries');
+      await h.state.refreshViz({ id: 'r1', cause: 'refresh' });
+      expect(refreshed(h)).toEqual(withOptions);
+      expect(h.state.getSnapshot().vizArgs).toEqual(withOptions);
+    });
   });
 
   it('refreshes with the picked chart as type, apart from the last arguments (refresh.8, refresh.9)', async () => {

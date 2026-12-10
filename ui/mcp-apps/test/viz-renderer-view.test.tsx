@@ -1,10 +1,10 @@
 import type { App } from '@modelcontextprotocol/ext-apps';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { GrafanaApplication } from '../app/GrafanaApplication';
 import { createAppHostState } from '../app/appHostState';
-import { vizMessageText } from '../app/vizMessage';
+import { vizMessageText, vizQueryMessageText } from '../app/vizMessage';
 import { readVizFixture } from './vizFixtures';
 
 const renderer = vi.hoisted(() => ({
@@ -349,10 +349,17 @@ describe('Ask in chat', () => {
 
 describe('chart picker', () => {
   const result = readVizFixture('prometheus-line', 'result.json');
+  /** Puts the slot in the page, as the Renderer does (renderer.84); the mock Renderer does not. */
+  const mountSlot = () => {
+    const start = (renderer.render.mock.calls[0][2] as { toolbarStart?: HTMLElement }).toolbarStart!;
+    document.body.appendChild(start);
+    onTestFinished(() => start.remove());
+  };
 
   it('draws the picked alternative with update, and names it on the picker (spec.2)', async () => {
     view();
     await waitFor(() => expect(renderer.render).toHaveBeenCalledTimes(1));
+    mountSlot();
 
     fireEvent.click(screen.getByRole('button', { name: 'Chart: Time series' }));
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
@@ -380,6 +387,15 @@ describe('chart picker', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
   });
 
+  it('gives the Renderer the picker at the start of its toolbar, not in the header (renderer.81)', async () => {
+    view();
+    await waitFor(() => expect(renderer.render).toHaveBeenCalledTimes(1));
+    const start = (renderer.render.mock.calls[0][2] as { toolbarStart?: HTMLElement }).toolbarStart;
+    expect(start).toBeInstanceOf(HTMLElement);
+    expect(within(start!).getByRole('button', { name: 'Chart: Time series' })).toBeTruthy();
+    expect(document.querySelector('header')?.contains(start!)).toBe(false);
+  });
+
   it('shows no picker for a result with no alternatives', async () => {
     const { app } = view();
     act(() => {
@@ -387,6 +403,29 @@ describe('chart picker', () => {
     });
     await waitFor(() => expect(renderer.render).toHaveBeenCalled());
     expect(screen.queryByRole('button', { name: /^Chart:/ })).toBeNull();
+    // The slot goes empty, so it takes no height (renderer.82), and a refresh with alternatives can fill it.
+    const start = (renderer.render.mock.calls[0][2] as { toolbarStart?: HTMLElement }).toolbarStart;
+    expect(start?.childNodes).toHaveLength(0);
+  });
+
+  it('fills the slot when a refresh brings alternatives to a result that had none (renderer.82)', async () => {
+    const refreshed = vi.fn(async () => ({ structuredContent: result, content: [] }));
+    const { app } = view(refreshed);
+    act(() => {
+      app.ontoolresult?.({ structuredContent: { ...result, alternatives: [] }, content: [] } as never);
+    });
+    await waitFor(() => expect(renderer.render).toHaveBeenCalled());
+    const options = renderer.render.mock.calls.at(-1)![2] as {
+      toolbarStart?: HTMLElement;
+      onRefresh: (request: { id: string; cause: 'refresh' }) => void;
+    };
+    expect(options.toolbarStart?.childNodes).toHaveLength(0);
+
+    act(() => options.onRefresh({ id: 'r1', cause: 'refresh' }));
+    await waitFor(() => expect(refreshed).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(within(options.toolbarStart!).getByRole('button', { name: 'Chart: Time series' })).toBeTruthy(),
+    );
   });
 });
 
@@ -414,5 +453,57 @@ describe('query block', () => {
     expect(screen.getByRole('region', { name: 'Query' }).textContent).toContain(expr);
     expect(screen.getByText('Waiting for query results…')).toBeTruthy();
     expect(renderer.render).not.toHaveBeenCalled();
+  });
+});
+
+describe('Ask in chat for the queries (state.38 to state.41)', () => {
+  const button = () => screen.queryByRole<HTMLButtonElement>('button', { name: 'Explain' });
+  // The state that the Renderer reports for the drawn spec.
+  const report = (state: 'ready' | 'no-data' | 'error') =>
+    act(() => renderer.render.mock.calls[0][2].onState({ state, notices: [] }));
+
+  it('sends the query text of the drawn spec as a user message (state.39)', async () => {
+    const sendMessage = vi.fn(async () => ({}));
+    view(vi.fn(), true, true, { sendMessage });
+    await waitFor(() => expect(renderer.render).toHaveBeenCalledTimes(1));
+    report('ready');
+    fireEvent.click(button()!);
+    const text = vizQueryMessageText(renderer.render.mock.calls[0][1]);
+    expect(text).toMatch(/^Explain the queries \[\{"refId":"A",.*\] of the data source ".+" in the chart /);
+    expect(sendMessage).toHaveBeenCalledExactlyOnceWith({ role: 'user', content: [{ type: 'text', text }] });
+  });
+
+  it('shows no control when the host takes messages with no text (state.38)', async () => {
+    view(vi.fn(), true, true, { message: { image: {} } });
+    await waitFor(() => expect(renderer.render).toHaveBeenCalledTimes(1));
+    report('ready');
+    expect(button()).toBeNull();
+  });
+
+  it('shows the control only while the state is ready or no-data (state.38)', async () => {
+    view(vi.fn(), true, true, { message: { text: {} } });
+    await waitFor(() => expect(renderer.render).toHaveBeenCalledTimes(1));
+    expect(button()).toBeNull();
+    report('no-data');
+    expect(button()).not.toBeNull();
+    report('error');
+    expect(button()).toBeNull();
+  });
+
+  it('waits while a message is on its way, and shows the text to copy if the host refuses it (state.41)', async () => {
+    let resolve!: (value: unknown) => void;
+    const sendMessage = vi.fn(() => new Promise((r) => (resolve = r)));
+    view(vi.fn(), true, true, { sendMessage });
+    await waitFor(() => expect(renderer.render).toHaveBeenCalledTimes(1));
+    report('ready');
+    fireEvent.click(button()!);
+    expect(button()!.disabled).toBe(true);
+    fireEvent.click(button()!);
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+
+    await act(async () => resolve({ isError: true }));
+    const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Message text' });
+    expect(box.value).toBe(vizQueryMessageText(renderer.render.mock.calls[0][1]));
+    expect(button()!.disabled).toBe(false);
   });
 });
