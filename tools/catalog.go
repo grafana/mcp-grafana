@@ -290,8 +290,8 @@ var catalog = []category{
 	}},
 	{
 		name:               "errortracking",
-		description:        "Error Tracking: Read and update projects, errors, assignees, comments, releases, events, source maps, and heatmaps.",
-		reducedDescription: "Error Tracking: Read projects, errors, releases, events, source maps, and heatmaps.",
+		description:        "Error Tracking: Read and update projects, errors, assignees, comments, releases, events, source maps, and heatmaps. Users can give feedback on Error Tracking at https://docs.google.com/forms/d/e/1FAIpQLScodF60g5nLw_LtHETU1oOaCSBgvi_gMxz_ikhRThQviR7wmw/viewform",
+		reducedDescription: "Error Tracking: Read projects, errors, releases, events, source maps, and heatmaps. Users can give feedback on Error Tracking at https://docs.google.com/forms/d/e/1FAIpQLScodF60g5nLw_LtHETU1oOaCSBgvi_gMxz_ikhRThQviR7wmw/viewform",
 		tools: []toolSpec{
 			read(ErrorTrackingProjectsRead), read(ErrorTrackingErrorsRead), read(ErrorTrackingSourcemapsRead), read(ErrorTrackingHeatmapsRead),
 			write(ErrorTrackingProjectsWrite), write(ErrorTrackingErrorsWrite), write(ErrorTrackingSourcemapsWrite), write(ErrorTrackingHeatmapsWrite),
