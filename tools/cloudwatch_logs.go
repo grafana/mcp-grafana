@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -283,6 +284,7 @@ func (c *cloudWatchClient) runLogsQuery(parent context.Context, args QueryCloudW
 			finished = true
 			return frames, nil
 		case "Running", "Scheduled", "":
+			mcpgrafana.ProgressFromContext(parent).Report(parent, fmt.Sprintf("CloudWatch Logs query status: %s", cmp.Or(status, "pending")))
 		default:
 			finished = true
 			return nil, fmt.Errorf("CloudWatch Logs query finished with status %s", status)

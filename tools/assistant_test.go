@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -356,4 +358,32 @@ func TestAssistantIsRetryable(t *testing.T) {
 	assert.False(t, assistantIsRetryable(&assistantHTTPError{code: http.StatusInternalServerError}))
 	assert.False(t, assistantIsRetryable(&assistantHTTPError{code: http.StatusBadRequest}))
 	assert.False(t, assistantIsRetryable(fmt.Errorf("some other error")))
+}
+
+func TestDrainAssistantStream_ReportsProgress(t *testing.T) {
+	body := sseFrame(t, map[string]any{
+		"kind":      "status-update",
+		"taskId":    "task-1",
+		"contextId": "ctx-abc",
+		"status":    map[string]any{"state": "working"},
+	}) + sseFrame(t, map[string]any{
+		"kind":      "status-update",
+		"taskId":    "task-1",
+		"contextId": "ctx-abc",
+		"status":    map[string]any{"state": "completed"},
+	})
+
+	var sent []*mcp.ProgressNotificationParams
+	ctx := mcpgrafana.WithProgressNotifier(context.Background(), "tok",
+		func(_ context.Context, p *mcp.ProgressNotificationParams) error {
+			sent = append(sent, p)
+			return nil
+		})
+
+	_, err := drainAssistantStream(ctx, io.NopCloser(strings.NewReader(body)))
+	require.NoError(t, err)
+
+	require.Len(t, sent, 1)
+	assert.Equal(t, "tok", sent[0].ProgressToken)
+	assert.Equal(t, "Grafana Assistant is working (1 updates)", sent[0].Message)
 }

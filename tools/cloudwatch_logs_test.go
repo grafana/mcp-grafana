@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/grafana/grafana-plugin-sdk-go/data"
+	mcpgrafana "github.com/grafana/mcp-grafana/v2"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -162,6 +164,22 @@ func TestRunLogsQuery(t *testing.T) {
 		Limit:         100,
 	}
 	now := time.Now()
+
+	t.Run("reports progress while the query runs", func(t *testing.T) {
+		server, _ := fakeLogsServer(t, "Running", "Complete")
+		client := &cloudWatchClient{httpClient: server.Client(), baseURL: server.URL}
+
+		var messages []string
+		ctx := mcpgrafana.WithProgressNotifier(context.Background(), "tok",
+			func(_ context.Context, p *mcp.ProgressNotificationParams) error {
+				messages = append(messages, p.Message)
+				return nil
+			})
+
+		_, err := client.runLogsQuery(ctx, args, now.Add(-time.Hour), now, 5*time.Second)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"CloudWatch Logs query status: Running"}, messages)
+	})
 
 	t.Run("polls until complete", func(t *testing.T) {
 		server, queries := fakeLogsServer(t, "Running", "Complete")
