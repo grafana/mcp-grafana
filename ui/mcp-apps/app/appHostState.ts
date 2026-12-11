@@ -141,6 +141,28 @@ const UNAVAILABLE = 'Interactive view unavailable; data remains available in the
 /** The most dashboards that a search of the form gives. */
 const SEARCH_LIMIT = 20;
 const SEARCH_UNAVAILABLE = 'Search is not available on this server.';
+/** The start of the localStorage key of each saved view (#1845). */
+const VIEW_PREFIX = 'grafana-viz-view:';
+/**
+ * The most saved views in the store. A save removes the views that the user changed or opened least recently. There
+ * is no time limit: a limit that removes the other views runs before those views load their records (#1854).
+ */
+const VIEW_MAX_COUNT = 10;
+/** The most characters of one saved view, less than half of the smallest store (about 5 million characters). */
+const VIEW_MAX_CHARS = 2 << 20;
+
+/** The keys of the saved views in the store. Throws with no store. */
+const viewKeys = (): string[] =>
+  Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '').filter((key) =>
+    key.startsWith(VIEW_PREFIX),
+  );
+
+/** The saved views in the store, the oldest first. A record with no time is the oldest. Throws with no store. */
+function savedViews(): Array<{ key: string; savedAt: number }> {
+  return viewKeys()
+    .map((key) => ({ key, savedAt: Number(/^\{"savedAt":(\d+)/.exec(localStorage.getItem(key) ?? '')?.[1] ?? 0) }))
+    .sort((a, b) => a.savedAt - b.savedAt);
+}
 
 /** The fields that hold a view. A new call or a failure clears all of them, so no old view stays under the new one. */
 const NO_VIEW = {
@@ -174,9 +196,14 @@ export function createAppHostState(app: App): AppHostState {
 
   /**
    * Parse a tool result onto the snapshot. Shared by the first render and refresh.
-   * `patch` rides along in the same update, so listeners see one change.
+   * `patch` rides along in the same update, so listeners see one change. `saved` is the saved view of a
+   * query_datasource result (#1845): it replaces the result and the arguments in that update.
    */
-  const applyResult = (response: unknown, patch: Partial<AppHostSnapshot> = {}): boolean => {
+  const applyResult = (
+    response: unknown,
+    patch: Partial<AppHostSnapshot> = {},
+    saved?: Pick<AppHostSnapshot, 'vizArgs' | 'viz' | 'vizChart'>,
+  ): boolean => {
     const { payload, channel } = extractToolPayload(response);
 
     if (channel === 'oversized') {
@@ -201,7 +228,7 @@ export function createAppHostState(app: App): AppHostState {
     if (snapshot.toolName === 'query_datasource') {
       const viz = parseVizResult(payload);
       if (viz && snapshot.vizArgs) {
-        set({ ...patch, ...NO_VIEW, viz, isError: false });
+        set({ ...patch, ...NO_VIEW, viz, isError: false, ...saved });
         return true;
       }
       set({ ...patch, isError: true, status: UNAVAILABLE });
@@ -232,6 +259,8 @@ export function createAppHostState(app: App): AppHostState {
   // went to the model. Once one did, each new state replaces it, so the model never keeps an old one.
   let vizState: RenderState | undefined;
   let contextSent = false;
+  // The view came from a saved record (#1845), so it is not what the model asked for (state.16).
+  let restored = false;
   // The id of the last message to the chat. Only its answer counts (state.26, state.27).
   let lastMessage = 0;
   // The newest save started, and the save whose panel vizSave shows.
@@ -258,6 +287,56 @@ export function createAppHostState(app: App): AppHostState {
     if (vizArgs && viz && state) sendModelContext(() => vizModelContext(vizArgs, viz, state, vizChart));
   };
 
+  // The localStorage key of this view: the viewUUID of the result, which the host replays when it remounts the App
+  // (#1845). A host that strips _meta gives none, and then the view is not saved.
+  let viewKey: string | undefined;
+
+  const saveView = () => {
+    const { vizArgs, vizChart, viz } = snapshot;
+    if (!viewKey || !vizArgs || !viz) return;
+    // savedAt comes first, so savedViews reads it with no parse of the result.
+    const record = JSON.stringify({ savedAt: Date.now(), vizArgs, vizChart, viz });
+    // A view over the limit keeps its older record, and removes no other view.
+    if (record.length > VIEW_MAX_CHARS) return;
+    try {
+      for (;;) {
+        try {
+          localStorage.setItem(viewKey, record);
+          // The store keeps the views of the last saves only, so the results of old views do not stay in it. The
+          // records are read only when there are too many.
+          if (viewKeys().length > VIEW_MAX_COUNT) {
+            const others = savedViews().filter(({ key }) => key !== viewKey);
+            for (const { key } of others.slice(0, others.length + 1 - VIEW_MAX_COUNT)) localStorage.removeItem(key);
+          }
+          return;
+        } catch (cause) {
+          // Only a full store frees space: the oldest other view goes, and the save runs again. With no other view
+          // to remove, the older record of this view stays.
+          const full = (cause as { name?: string } | null)?.name === 'QuotaExceededError';
+          const oldest = full ? savedViews().find(({ key }) => key !== viewKey) : undefined;
+          if (!oldest) return;
+          localStorage.removeItem(oldest.key);
+        }
+      }
+    } catch {
+      // The host gives no store.
+    }
+  };
+
+  /** The saved range, chart and result of a view, to draw in place of the result that the host replayed. */
+  const loadView = (key: string): Pick<AppHostSnapshot, 'vizArgs' | 'viz' | 'vizChart'> | undefined => {
+    let saved: { vizArgs?: unknown; vizChart?: unknown; viz?: unknown } | null;
+    try {
+      saved = JSON.parse(localStorage.getItem(key) ?? 'null');
+    } catch {
+      return undefined;
+    }
+    const vizArgs = parseVizArgs(saved?.vizArgs);
+    const viz = parseVizResult(saved?.viz);
+    if (!vizArgs || !viz) return undefined;
+    return { vizArgs, viz, vizChart: typeof saved?.vizChart === 'string' ? saved.vizChart : undefined };
+  };
+
   // The old Renderer stays mounted until React commits the new call, so it can still report.
   const isStale = (generation: number) => generation !== snapshot.generation;
 
@@ -273,6 +352,7 @@ export function createAppHostState(app: App): AppHostState {
     if (!viz || !vizCharts(viz).includes(chart) || chart === shownChart(viz, vizChart)) return;
     // App notices belong to one refresh (spec.8).
     set({ vizChart: chart, vizNotices: undefined });
+    saveView();
     // Uses the last state; the Renderer reports again only on a change (state.12).
     sendVizContext();
   };
@@ -280,10 +360,11 @@ export function createAppHostState(app: App): AppHostState {
   const reportVizState = (state: RenderState, generation: number) => {
     if (isStale(generation)) return;
     vizState = state;
-    // Skip a first ready draw with no notices (state.16), unless the user picked another chart while it loaded.
+    // Skip a first ready draw with no notices (state.16), unless the user picked another chart while it loaded, or
+    // the view is a restored one: the old App cleared its model context when the host closed it.
     const { viz, vizChart } = snapshot;
     const picked = !!viz && shownChart(viz, vizChart) !== viz.chart;
-    if (state.state !== 'ready' || state.notices.length > 0 || contextSent || picked) sendVizContext();
+    if (state.state !== 'ready' || state.notices.length > 0 || contextSent || picked || restored) sendVizContext();
   };
 
   /** A new tool call from the host supersedes any refresh still in flight, and starts a new model context. */
@@ -292,6 +373,8 @@ export function createAppHostState(app: App): AppHostState {
     if (contextSent) void app.updateModelContext({ content: [] }).catch(() => {});
     vizState = undefined;
     contextSent = false;
+    restored = false;
+    viewKey = undefined;
     // The answer to a message about the last chart changes nothing.
     lastMessage++;
     return { generation: snapshot.generation + 1, notice: undefined, refreshing: false };
@@ -335,7 +418,17 @@ export function createAppHostState(app: App): AppHostState {
       return;
     }
     // An unreadable result replaces the previous chart rather than sitting under it.
-    applyResult(response, { ...nextCall(), ...NO_VIEW });
+    const patch = { ...nextCall(), ...NO_VIEW };
+    const viewUUID = response._meta?.viewUUID;
+    const key = typeof viewUUID === 'string' ? VIEW_PREFIX + viewUUID : undefined;
+    const saved = key ? loadView(key) : undefined;
+    // The saved view goes in the same update as the result, so no listener gets the replayed result first.
+    if (applyResult(response, patch, saved) && snapshot.viz) {
+      viewKey = key;
+      restored = !!saved;
+      // A restored view is in use, so it is saved again as the newest view.
+      if (saved) saveView();
+    }
   };
 
   app.ontoolcancelled = () => {
@@ -435,6 +528,7 @@ export function createAppHostState(app: App): AppHostState {
         vizNotices: outcome.notices,
         vizChart: keptLater ? later : keptPick ? vizChart : undefined,
       });
+      saveView();
       // Tell the model of a new range (state.14), or of a new chart once it has a context. Uses the last state.
       const changed = contextSent && shownChart(outcome.viz, snapshot.vizChart) !== before;
       if (request.cause === 'timeRange' || changed) sendVizContext();

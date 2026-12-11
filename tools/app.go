@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
+	"github.com/google/uuid"
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 	"github.com/invopop/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -166,6 +168,9 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 				}
 				view := *result
 				view.Content = []mcp.Content{&mcp.TextContent{Text: appText(args.ToolName, result.StructuredContent)}}
+				// The host replays this result when it remounts the App, so the id is the key of the saved view state.
+				view.Meta = mcp.Meta{"viewUUID": uuid.NewString()}
+				maps.Copy(view.Meta, result.Meta)
 				return &view, nil
 			}
 			return nil, fmt.Errorf("tool %q is not an enabled app source", args.ToolName)

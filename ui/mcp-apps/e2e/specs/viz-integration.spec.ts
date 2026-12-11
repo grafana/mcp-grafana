@@ -87,6 +87,34 @@ test('time picker sends range through bridge and updates model context (refresh.
   }] });
 });
 
+test('a saved view returns after a remount with no tool call, and the model learns its range (#1845)', async ({ page }) => {
+  await page.goto('/?view=remount');
+  const app = appFrame(page);
+  await rendered(app);
+  await app.getByTestId('data-testid TimePicker Open Button').click();
+  await app.getByText('6 hours', { exact: true }).click();
+  await expect(app.getByText('Refreshed request rate')).toBeVisible();
+  await rendered(app);
+
+  // A reload is a remount: the host gives the tool call and its first result again, with the same view id.
+  await page.reload();
+  await rendered(app);
+  await expect(app.getByText('Refreshed request rate')).toBeVisible();
+  await expect.poll(() => events(page, 'model-context')).toContainEqual({ content: [{ type: 'text', text:
+    expect.stringContaining('Time range of the arguments: now-6h to now.'),
+  }] });
+  expect(await events(page, 'tool-call')).toEqual([]);
+
+  // A picked chart returns too.
+  await app.getByRole('button', { name: 'Chart: Time series' }).click();
+  await app.getByRole('option', { name: 'Bar chart' }).click();
+  await expect(app.getByRole('button', { name: 'Chart: Bar chart' })).toBeVisible();
+  await page.reload();
+  await rendered(app);
+  await expect(app.getByRole('button', { name: 'Chart: Bar chart' })).toBeVisible();
+  expect(await events(page, 'tool-call')).toEqual([]);
+});
+
 test('chart picker is at the start of the Renderer toolbar, on the row of Refresh (renderer.81)', async ({ page }, info) => {
   await page.goto('/');
   const app = appFrame(page);

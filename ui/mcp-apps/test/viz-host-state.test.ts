@@ -1,5 +1,5 @@
 import type { App } from '@modelcontextprotocol/ext-apps';
-import { describe, expect, it, type Mock, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { createAppHostState } from '../app/appHostState';
 import { vectorSingleUnbounded } from './metricsFixtures';
@@ -162,6 +162,178 @@ describe('refreshViz', () => {
 
     expect(await pending).toBeUndefined();
     expect(state.getSnapshot().viz).toBeUndefined();
+  });
+});
+
+describe('saved view state (#1845)', () => {
+  afterEach(() => localStorage.clear());
+
+  const refreshed = { ...fixture('result.json'), grafanaUrl: 'https://refreshed.example' };
+
+  /** A mount of the App: the host gives the tool call and its result, with the view id of the server. */
+  function mount(viewUUID: string | undefined, callServerTool: Mock = vi.fn(async () => ok(refreshed))) {
+    const updateModelContext: Mock = vi.fn(async () => ({}));
+    const app = {
+      connect: () => Promise.resolve(),
+      getHostContext: () => undefined,
+      getHostCapabilities: () => ({ serverTools: {}, updateModelContext: {} }),
+      callServerTool,
+      updateModelContext,
+    } as unknown as App & Handlers;
+    const state = createAppHostState(app);
+    // The result of each update that the listeners get.
+    const seen: unknown[] = [];
+    state.subscribe(() => seen.push(state.getSnapshot().viz));
+    app.ontoolinput?.(vizCall);
+    app.ontoolresult?.({ ...ok(fixture('result.json')), ...(viewUUID && { _meta: { viewUUID } }) });
+    return { app, state, callServerTool, updateModelContext, seen };
+  }
+
+  /** A store with space for `most` saved views: one more view gives the quota error. */
+  function storeOf(most: number) {
+    const setItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+      const views = Array.from({ length: this.length }, (_, i) => this.key(i)).filter((k) => k?.startsWith(VIEW));
+      if (!views.includes(key) && views.length >= most) throw new DOMException('full', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    });
+  }
+
+  const VIEW = 'grafana-viz-view:';
+  /** Sets the clock to a number of hours after the start of the test. */
+  let now: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    now = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000);
+  });
+  const at = (hours: number) => now.mockReturnValue(1_800_000_000_000 + hours * 3_600_000);
+
+  async function changed(viewUUID: string | undefined) {
+    const { state } = mount(viewUUID);
+    await state.refreshViz({ id: 'r1', cause: 'timeRange', from: 'now-6h', to: 'now' });
+    state.pickVizChart('barchart');
+  }
+
+  it('restores the range, the pick and the result after a remount, with no query', async () => {
+    await changed('view-1');
+    const { state, callServerTool } = mount('view-1');
+    const snapshot = state.getSnapshot();
+    expect(snapshot.vizArgs).toEqual({ ...fixture('args.json'), from: 'now-6h', to: 'now' });
+    expect(snapshot.vizChart).toBe('barchart');
+    expect(snapshot.viz).toEqual(refreshed);
+    expect(callServerTool).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['another view', 'view-1', 'view-2'],
+    ['a host that gives no view id', undefined, undefined],
+  ])('starts from the tool call for %s', async (_name, saved, mounted) => {
+    await changed(saved);
+    const snapshot = mount(mounted).state.getSnapshot();
+    expect(snapshot.vizArgs).toEqual(fixture('args.json'));
+    expect(snapshot.vizChart).toBeUndefined();
+    expect(snapshot.viz).toEqual(fixture('result.json'));
+  });
+
+  it('tells the model of a restored view at its first draw, which is not what the model asked for (state.16)', async () => {
+    // A range only: a picked chart sends the model context with no saved view too.
+    await mount('view-1').state.refreshViz({ id: 'r1', cause: 'timeRange', from: 'now-6h', to: 'now' });
+    const { state, updateModelContext } = mount('view-1');
+    state.reportVizState({ state: 'ready', notices: [] }, state.getSnapshot().generation);
+    expect(updateModelContext).toHaveBeenCalledTimes(1);
+    expect(updateModelContext.mock.calls[0][0].content[0].text).toContain('Time range of the arguments: now-6h to now.');
+  });
+
+  it('gives the saved view in the same update as the result, never the replayed result first', async () => {
+    await changed('view-1');
+    expect(mount('view-1').seen).toEqual([undefined, refreshed]);
+  });
+
+  it('removes only the oldest other view when the store is full', async () => {
+    await changed('view-1');
+    at(1);
+    await changed('view-2');
+    storeOf(2);
+    at(2);
+    await changed('view-3');
+
+    expect(localStorage.getItem(`${VIEW}view-1`)).toBeNull();
+    expect(mount('view-2').state.getSnapshot().vizChart).toBe('barchart');
+    expect(mount('view-3').state.getSnapshot().vizChart).toBe('barchart');
+  });
+
+  it('keeps the older record of the view when the store is full with no other view to remove', async () => {
+    const { state } = mount('view-1');
+    await state.refreshViz({ id: 'r1', cause: 'timeRange', from: 'now-6h', to: 'now' });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    state.pickVizChart('barchart');
+
+    const restored = mount('view-1').state.getSnapshot();
+    expect(restored.vizArgs).toMatchObject({ from: 'now-6h' });
+    expect(restored.vizChart).toBeUndefined();
+  });
+
+  it('removes no view for an error that is not a full store', async () => {
+    await changed('view-1');
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError');
+    });
+    await changed('view-2');
+
+    expect(localStorage.getItem(`${VIEW}view-1`)).not.toBeNull();
+    expect(mount('view-2').state.getSnapshot().viz).toEqual(fixture('result.json'));
+  });
+
+  it('does not save a view over the size limit, and keeps its older record and the other views', async () => {
+    await changed('view-1');
+    const large = { ...refreshed, grafanaUrl: 'x'.repeat(2 << 20) };
+    const { state } = mount('view-2', vi.fn().mockResolvedValueOnce(ok(refreshed)).mockResolvedValueOnce(ok(large)));
+    await state.refreshViz({ id: 'r1', cause: 'timeRange', from: 'now-6h', to: 'now' });
+    await state.refreshViz({ id: 'r2', cause: 'timeRange', from: 'now-12h', to: 'now' });
+    expect(state.getSnapshot().viz).toEqual(large);
+
+    expect(mount('view-2').state.getSnapshot().vizArgs).toMatchObject({ from: 'now-6h' });
+    expect(localStorage.getItem(`${VIEW}view-1`)).not.toBeNull();
+  });
+
+  /** The view ids of the records in the store. */
+  const savedIds = () =>
+    Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!.slice(VIEW.length)).sort();
+
+  it('keeps the 10 views that the user changed last, and removes the older ones', async () => {
+    for (let i = 0; i < 12; i++) {
+      at(i);
+      await changed(`view-${String(i).padStart(2, '0')}`);
+    }
+    expect(savedIds()).toEqual(['02', '03', '04', '05', '06', '07', '08', '09', '10', '11'].map((n) => `view-${n}`));
+  });
+
+  it('counts a restored view as the newest, so a later save removes another view', async () => {
+    for (let i = 0; i < 10; i++) {
+      at(i);
+      await changed(`view-${String(i).padStart(2, '0')}`);
+    }
+    at(100);
+    expect(mount('view-00').state.getSnapshot().vizChart).toBe('barchart');
+    at(101);
+    await changed('view-10');
+    expect(savedIds()).toEqual(['00', '02', '03', '04', '05', '06', '07', '08', '09', '10'].map((n) => `view-${n}`));
+  });
+
+  it('removes no view when the Apps of many old views start, whatever their age (#1854)', async () => {
+    for (let i = 0; i < 5; i++) {
+      at(i);
+      await changed(`view-0${i}`);
+    }
+    // A session with five charts, opened again after a long time: each App starts before the next one loads.
+    at(1000);
+    for (let i = 0; i < 5; i++) expect(mount(`view-0${i}`).state.getSnapshot().vizChart).toBe('barchart');
+  });
+
+  it('ignores a record that is not JSON', () => {
+    localStorage.setItem(`${VIEW}view-1`, '{');
+    expect(mount('view-1').state.getSnapshot().viz).toEqual(fixture('result.json'));
   });
 });
 
