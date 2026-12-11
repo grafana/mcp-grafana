@@ -10,7 +10,7 @@ const MAX_VALUE_CHARS = constants.maxMessageValueChars.value;
 const PATTERNS = new Map(registry.messages.map((m) => [m.code, m.message]));
 
 // state.23 step 1: the characters that do not show and the control characters, but not the joiners of step 2.
-const HIDDEN = new RegExp(
+export const HIDDEN = new RegExp(
   '(?![\\u200C\\u200D])[' +
     '\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}' + // control, format, line and paragraph separator characters
     '\\uFE00-\\uFE0F\\u{E0100}-\\u{E01EF}' + // variation selectors
@@ -24,13 +24,13 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 const isJoiner = (char: string) => char === '\u200C' || char === '\u200D';
 
 /** state.23 step 2: a joiner stays only between two characters that are not joiners. A missing neighbor counts as one. */
-const dropJoiners = (chars: string[]) =>
+export const dropJoiners = (chars: string[]) =>
   chars.filter(
     (char, i) => !isJoiner(char) || !(isJoiner(chars[i - 1] ?? '\u200D') || isJoiner(chars[i + 1] ?? '\u200D')),
   );
 
 /** state.23 steps 1 to 3: a value of the data source with no hidden characters, and cut to maxMessageValueChars. */
-function clean(value: string): string {
+export function clean(value: string): string {
   const kept = dropJoiners([...value.replace(HIDDEN, '')]);
   return kept.length > MAX_VALUE_CHARS ? kept.slice(0, MAX_VALUE_CHARS - 1).join('') + '…' : kept.join('');
 }

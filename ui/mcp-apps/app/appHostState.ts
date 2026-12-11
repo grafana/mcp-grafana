@@ -10,6 +10,7 @@ import { applyHostContext } from './hostContext';
 import { loadRenderer, type Renderer } from './loadRenderer';
 import { extractToolPayload, parsePrometheusResult } from './parsePrometheusResult';
 import { parseTraceResult } from './parseTraceResult';
+import { createVizLog, debugContextLines, type LogEntry, type LogLevel, vizLogLevel } from './vizLog';
 import { vizMessageText, vizQueryMessageText } from './vizMessage';
 import { vizFailureContext, vizModelContext } from './vizModelContext';
 import { forChart, runVizRefresh, toolError, withType } from './vizRefresh';
@@ -128,6 +129,12 @@ export type AppHostState = {
   openInGrafana: (target: { url: string }) => void;
   /** Load the viz Renderer from its resource on the server, once. */
   loadRenderer: () => Promise<Renderer>;
+  /** Takes an entry of onLog of the Renderer (state.43). */
+  logViz: (entry: LogEntry) => void;
+  /** The logLevel of render: debug with debug true in the last tool arguments, else warn (state.42). */
+  vizLogLevel: () => LogLevel;
+  /** The entries of the log, oldest first (state.43). */
+  vizLogEntries: () => string[];
   close: () => void;
 };
 
@@ -188,6 +195,30 @@ export function createAppHostState(app: App): AppHostState {
     generation: 0,
   };
   const listeners = new Set<() => void>();
+
+  // The log of the viz view (state.43). debug of the last tool arguments gives its level (state.44).
+  const vizDebug = () => snapshot.vizArgs?.debug === true;
+  const log = createVizLog(vizDebug);
+  // Each call to the Host, and its answer if it is an error (state.44). The method and the tool name only: the
+  // arguments and the answer can have values of the data (tool.62).
+  const logged = <T>(method: string, call: Promise<T>): Promise<T> => {
+    log.app('debug', 'host call', { method });
+    return call.then(
+      (result) => {
+        if ((result as { isError?: boolean } | undefined)?.isError) log.app('warn', 'host answer is an error', { method });
+        return result;
+      },
+      (cause: unknown) => {
+        log.app('warn', 'host call failed', { method, error: cause instanceof Error ? cause.name : 'unknown' });
+        throw cause;
+      },
+    );
+  };
+  const callServerTool = (params: Parameters<App['callServerTool']>[0]) =>
+    logged(`tools/call ${params.name}`, app.callServerTool(params));
+  const sendMessage = (params: Parameters<App['sendMessage']>[0]) => logged('ui/message', app.sendMessage(params));
+  const updateModelContext = (params: Parameters<App['updateModelContext']>[0]) =>
+    logged('ui/update-model-context', app.updateModelContext(params));
 
   const set = (patch: Partial<AppHostSnapshot>) => {
     snapshot = { ...snapshot, ...patch };
@@ -277,8 +308,10 @@ export function createAppHostState(app: App): AppHostState {
       return;
     }
     contextSent = true;
+    // With debug true, the entries of the log follow the text (state.45).
+    if (vizDebug()) text = [text, ...debugContextLines(log.entries())].join('\n');
     // The context only helps a later turn; a host that refuses it leaves the view as it is.
-    void app.updateModelContext({ content: [{ type: 'text', text }] }).catch(() => {});
+    void updateModelContext({ content: [{ type: 'text', text }] }).catch(() => {});
   };
 
   const sendVizContext = () => {
@@ -360,17 +393,24 @@ export function createAppHostState(app: App): AppHostState {
   const reportVizState = (state: RenderState, generation: number) => {
     if (isStale(generation)) return;
     vizState = state;
-    // Skip a first ready draw with no notices (state.16), unless the user picked another chart while it loaded, or
-    // the view is a restored one: the old App cleared its model context when the host closed it.
+    log.app(state.state === 'error' ? 'error' : 'info', 'final state', {
+      state: state.state,
+      notices: state.notices.length,
+    });
+    // Skip a first ready draw with no notices (state.16), unless the user picked another chart while it loaded, the
+    // view is a restored one (the old App cleared its model context when the host closed it), or the arguments have
+    // debug true (state.45).
     const { viz, vizChart } = snapshot;
     const picked = !!viz && shownChart(viz, vizChart) !== viz.chart;
-    if (state.state !== 'ready' || state.notices.length > 0 || contextSent || picked || restored) sendVizContext();
+    if (state.state !== 'ready' || state.notices.length > 0 || contextSent || picked || restored || vizDebug()) {
+      sendVizContext();
+    }
   };
 
   /** A new tool call from the host supersedes any refresh still in flight, and starts a new model context. */
   const nextCall = (): Partial<AppHostSnapshot> => {
     // The host keeps the last context until the next one; the context of the last call describes a chart that is gone.
-    if (contextSent) void app.updateModelContext({ content: [] }).catch(() => {});
+    if (contextSent) void updateModelContext({ content: [] }).catch(() => {});
     vizState = undefined;
     contextSent = false;
     restored = false;
@@ -396,6 +436,9 @@ export function createAppHostState(app: App): AppHostState {
       isError: false,
       status: WAITING,
     });
+    // The capabilities of the Host, by name only (state.44).
+    const capabilities = Object.keys(app.getHostCapabilities() ?? {}).sort().join(',');
+    log.app('debug', 'host capabilities', { capabilities });
   };
 
   app.ontoolresult = (response) => {
@@ -474,7 +517,7 @@ export function createAppHostState(app: App): AppHostState {
     const superseded = () => snapshot.generation !== generation;
     set({ refreshing: true, notice: undefined });
     try {
-      const response = await app.callServerTool({ name: snapshot.toolName, arguments: { ...args } });
+      const response = await callServerTool({ name: snapshot.toolName, arguments: { ...args } });
       if (superseded()) return;
       if (response.isError) {
         set({ notice: error('The refresh query failed. The chart still shows the previous result.') });
@@ -508,7 +551,7 @@ export function createAppHostState(app: App): AppHostState {
     lastRefresh = request.id;
     const stale = () => lastRefresh !== request.id || snapshot.generation !== generation;
     const call = (args: VizArgs) =>
-      app.callServerTool({
+      callServerTool({
         name: 'render_grafana_app',
         arguments: withOrg({ toolName: 'query_datasource', arguments: args }),
       });
@@ -554,7 +597,7 @@ export function createAppHostState(app: App): AppHostState {
     // With no answer, the Host can still have the message, so the App shows no error (state.27).
     const timeout = setTimeout(() => answer(false), constants.messageTimeoutMs.value);
     set({ vizMessage: { sending: true } });
-    app.sendMessage({ role: 'user', content: [{ type: 'text', text }] }).then(
+    sendMessage({ role: 'user', content: [{ type: 'text', text }] }).then(
       (result) => answer(!!result.isError),
       () => answer(true),
     );
@@ -594,7 +637,7 @@ export function createAppHostState(app: App): AppHostState {
     // A new save keeps the saved panel on screen until it has one of its own.
     set({ vizSave: { saving: true, saved: vizSave?.saved, defaults: vizSave?.defaults } });
     const outcome = await runVizSave(
-      (args) => app.callServerTool({ name: 'save_chart', arguments: withOrg(args) }),
+      (args) => callServerTool({ name: 'save_chart', arguments: withOrg(args) }),
       saveChartArgs(vizArgs, shownChart(viz, vizChart), target),
       {
         timeoutMs: constants.saveTimeoutMs.value,
@@ -620,8 +663,7 @@ export function createAppHostState(app: App): AppHostState {
   };
 
   const searchVizSave = async (kind: SaveSearchKind, query: string) => {
-    const result = await app
-      .callServerTool(
+    const result = await callServerTool(
         kind === 'dashboard'
           ? { name: 'search_dashboards', arguments: withOrg({ ...(query ? { query } : {}), limit: SEARCH_LIMIT }) }
           : kind === 'folder'
@@ -649,8 +691,7 @@ export function createAppHostState(app: App): AppHostState {
     const expr = snapshot.args?.expr ?? 'this query';
     const from = new Date(fromMs).toISOString();
     const to = new Date(toMs).toISOString();
-    void app
-      .sendMessage({
+    void sendMessage({
         role: 'user',
         content: [
           {
@@ -696,6 +737,9 @@ export function createAppHostState(app: App): AppHostState {
     openInGrafana,
     // A host may deliver the result before the handshake ends; a failed handshake already shows its own error.
     loadRenderer: () => connected.then(() => loadRenderer(app)),
+    logViz: (entry) => log.renderer(entry),
+    vizLogLevel: () => vizLogLevel(vizDebug()),
+    vizLogEntries: () => log.entries(),
     close: () => void app.close(),
   };
 }
