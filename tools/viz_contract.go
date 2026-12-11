@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -160,6 +162,7 @@ func vizSummary(results map[string]vizResult) map[string]any {
 			}
 		}
 	}
+	s["isClassicHistogram"] = classicHistogram(results)
 	s["isInstant"] = hasTime && first != nil && instant
 	for _, t := range vizFieldTypes {
 		s["fieldCountByType."+t] = counts[t]
@@ -168,20 +171,56 @@ func vizSummary(results map[string]vizResult) map[string]any {
 	return s
 }
 
+// classicHistogram recognizes a single family of cumulative Prometheus buckets.
+func classicHistogram(results map[string]vizResult) bool {
+	var family map[string]string
+	var resultID, frameID string
+	bounds := map[float64]bool{}
+	for ref, result := range results {
+		for _, frame := range result.Frames {
+			schema := frame.Schema
+			if schema.Meta.DataTopic == "annotations" {
+				continue
+			}
+			if schema.Meta.Type != "timeseries-multi" || len(schema.Fields) != 2 || schema.Fields[0].Type != "time" || schema.Fields[1].Type != "number" {
+				return false
+			}
+			labels := schema.Fields[1].Labels
+			if !strings.HasSuffix(labels["__name__"], "_bucket") {
+				return false
+			}
+			bound, err := strconv.ParseFloat(labels["le"], 64)
+			if err != nil || math.IsNaN(bound) || (math.IsInf(bound, 0) && labels["le"] != "+Inf") || bounds[bound] {
+				return false
+			}
+			identity := maps.Clone(labels)
+			delete(identity, "le")
+			if family != nil && (resultID != ref || frameID != schema.RefID || !maps.Equal(family, identity)) {
+				return false
+			}
+			family, resultID, frameID = identity, ref, schema.RefID
+			bounds[bound] = true
+		}
+	}
+	return len(bounds) >= 2 && bounds[math.Inf(1)]
+}
+
 // vizResult is the part of an entry of the results object that the summary and the notes read. The columns stay raw,
 // so a large response is not decoded value by value.
 type vizResult struct {
 	Error  string `json:"error"`
 	Frames []struct {
 		Schema struct {
-			Meta struct {
+			RefID string `json:"refId"`
+			Meta  struct {
 				Type                       string `json:"type"`
 				PreferredVisualisationType string `json:"preferredVisualisationType"`
 				DataTopic                  string `json:"dataTopic"`
 			} `json:"meta"`
 			Fields []struct {
-				Name string `json:"name"`
-				Type string `json:"type"`
+				Labels map[string]string `json:"labels"`
+				Name   string            `json:"name"`
+				Type   string            `json:"type"`
 			} `json:"fields"`
 		} `json:"schema"`
 		Data struct {

@@ -4,6 +4,7 @@ package tools
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"testing"
 
@@ -11,6 +12,27 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestClassicHistogramFamily(t *testing.T) {
+	bucket := func(bound, instance string) string {
+		return fmt.Sprintf(`{"schema":{"meta":{"type":"timeseries-multi"},"fields":[{"type":"time"},{"type":"number","labels":{"__name__":"duration_seconds_bucket","le":%q,"instance":%q}}]}}`, bound, instance)
+	}
+	for _, tc := range []struct {
+		name, first, last string
+		want              bool
+	}{
+		{"complete", bucket("0.1", "a"), bucket("+Inf", "a"), true},
+		{"missing infinity", bucket("0.1", "a"), bucket("1", "a"), false},
+		{"two instances", bucket("1", "a"), bucket("+Inf", "b"), false},
+		{"repeated bound", bucket("+Inf", "a"), bucket("+Inf", "a"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var results map[string]vizResult
+			require.NoError(t, json.Unmarshal([]byte(`{"A":{"frames":[`+tc.first+","+tc.last+`]}}`), &results))
+			assert.Equal(t, tc.want, classicHistogram(results))
+		})
+	}
+}
 
 func TestJSONArrayEach(t *testing.T) {
 	for raw, want := range map[string][]string{
