@@ -150,7 +150,16 @@ export function DebugReport({ onDownload }: { onDownload: (dataValues: boolean) 
         host, a namespace or a customer. Check the file before you attach it to a public issue.
       </p>
       <label className={styles.check}>
-        <input type="checkbox" checked={dataValues} onChange={(event) => setDataValues(event.target.checked)} />
+        <input
+          type="checkbox"
+          checked={dataValues}
+          disabled={busy}
+          onChange={(event) => {
+            // The shown text was built with the old choice.
+            setDataValues(event.target.checked);
+            setText(undefined);
+          }}
+        />
         Include data values
       </label>
       {dataValues && <p className={styles.text}>The file also has the values of the data.</p>}

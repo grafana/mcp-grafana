@@ -155,6 +155,18 @@ describe('Download debug report (fixtures.44)', () => {
     expect([box.selectionStart, box.selectionEnd]).toEqual([0, box.value.length]);
   });
 
+  it('drops the shown text when the user changes Include data values', async () => {
+    const downloadFile = vi.fn(async (_params: Download) => ({ isError: true }));
+    await view(downloadFile);
+    fireEvent.click(trigger());
+    const check = within(dialog()).getByRole('checkbox', { name: 'Include data values' });
+    fireEvent.click(check);
+    download();
+    await within(dialog()).findByRole('textbox', { name: 'Debug report text' });
+    fireEvent.click(check);
+    expect(within(dialog()).queryByRole('textbox', { name: 'Debug report text' })).toBeNull();
+  });
+
   it('shows the report in the text box with no call when the Host has no downloadFile (state.51)', async () => {
     const downloadFile = vi.fn(async (_params: Download) => ({}));
     await view(downloadFile, {});
