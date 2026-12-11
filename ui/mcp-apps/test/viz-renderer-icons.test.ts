@@ -20,6 +20,9 @@ const NOT_IN_JSDOM = ['unicons/times', 'unicons/link', 'unicons/comment-alt'];
 // clipboard controls. Remove an entry when a Renderer release drops it from icons.json.
 const UNUSED = ['unicons/angle-double-left', 'unicons/angle-double-right', 'unicons/clipboard-alt', 'unicons/copy'];
 
+// Icons that the Renderer shows in states no fixture set reaches: an info notice and loading.
+const NOT_IN_FIXTURES = ['unicons/info-circle', 'unicons/spinner'];
+
 const global = globalThis as Record<string, unknown>;
 
 afterAll(() => {
@@ -93,7 +96,7 @@ describe('dist/viz-renderer.js', () => {
     await draw('prometheus-line', true, true);
 
     const names = (keys: string[]) => keys.map((key) => key.slice(key.indexOf('/') + 1)).sort();
-    const skipped = [...NOT_IN_JSDOM, ...UNUSED];
+    const skipped = [...NOT_IN_JSDOM, ...UNUSED, ...NOT_IN_FIXTURES];
     expect([...drawn].sort()).toEqual(names(Object.keys(icons).filter((key) => !skipped.includes(key))));
     // Each icon comes from icons.json, so Icon requests none.
     expect(requests).toEqual([]);
