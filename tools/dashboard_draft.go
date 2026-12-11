@@ -174,6 +174,11 @@ func replaceV1Draft(ctx context.Context, uid string, stored *dashboardResult, ar
 // its resourceVersion. args.Dashboard, when set, replaces the spec; folderUid
 // moves the dashboard and message notes the version.
 func updateV1ViaK8s(ctx context.Context, uid string, obj map[string]interface{}, args UpdateDashboardParams) (*models.PostDashboardOKBody, error) {
+	// The legacy save refuses a provisioned dashboard and the Kubernetes API
+	// doesn't, so refuse it here the same way.
+	if dashboardMetaFromK8s(safeObject(obj, "metadata")).Provisioned {
+		return nil, fmt.Errorf("unable to save dashboard %q: Cannot save provisioned dashboard", uid)
+	}
 	k8s := mcpgrafana.KubernetesClientFromContext(ctx)
 	if k8s == nil {
 		return nil, fmt.Errorf("a Kubernetes-capable Grafana is required to update a draft dashboard, but no k8s client is available")

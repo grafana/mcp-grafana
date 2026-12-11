@@ -514,3 +514,24 @@ func TestPatchV1(t *testing.T) {
 		assert.Zero(t, g.reads)
 	})
 }
+
+func TestSaveV1_ProvisionedDraftRefused(t *testing.T) {
+	stored := storedV1(draftLabels)
+	safeObject(safeObject(stored, "metadata"), "annotations")["grafana.app/managedBy"] = "classic-file-provisioning"
+	ops := []PatchOperation{{Op: "replace", Path: "$.title", Value: "x"}}
+	for name, args := range map[string]UpdateDashboardParams{
+		"full JSON": {Dashboard: map[string]interface{}{"uid": "u1", "title": "x", "panels": []interface{}{}}, Overwrite: true},
+		"patch":     {UID: "u1", Operations: ops},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := &v1Grafana{settings: draftModeOn, stored: stored}
+			ctx := g.start(t)
+
+			_, err := updateDashboardContent(ctx, args)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "Cannot save provisioned dashboard")
+			assert.Empty(t, g.k8sWrites)
+			assert.Empty(t, g.legacySaves)
+		})
+	}
+}
