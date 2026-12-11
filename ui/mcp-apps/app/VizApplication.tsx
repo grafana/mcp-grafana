@@ -9,6 +9,7 @@ import { QueryBlock, type QueryBlockQuery } from '../src/QueryBlock';
 import '../styles.css';
 import type { AppHostState } from './appHostState';
 import { ChartPicker } from './ChartPicker';
+import { DebugReport } from './DebugReport';
 import { SaveChart } from './SaveChart';
 import { VizMessageError } from './VizMessageError';
 import { vizQueryMessageText } from './vizMessage';
@@ -16,6 +17,7 @@ import { queryMeta } from './queryMeta';
 import { type SaveResult, saveKinds, savedTarget } from './vizSave';
 import type { Renderer } from './loadRenderer';
 import { buildVizSpec, shownChart, type VizArgs, type VizSpec, vizCharts, vizDatasourceLabel } from './vizSpec';
+import type { LogEntry, LogLevel } from './vizLog';
 
 /** The controls of the App in the Renderer toolbar: one row that gives up width first (renderer.81, renderer.89). */
 const toolbarStartClass = css({ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 });
@@ -204,6 +206,8 @@ export function VizApplication({ host }: { host: AppHostState }) {
             setRenderState(next.state);
             host.reportVizState(next, state.generation);
           }}
+          onLog={host.logViz}
+          logLevel={host.vizLogLevel()}
           onFailure={(message) => host.reportVizFailure(message, state.generation)}
         />
       ) : null}
@@ -225,6 +229,8 @@ export function VizApplication({ host }: { host: AppHostState }) {
               onSendToChat={sendSaveToChat}
               search={host.searchVizSave}
             />
+            {/* In each final state, also with no debug (state.46). */}
+            {renderState && <DebugReport onDownload={(dataValues) => host.downloadVizReport(spec, dataValues)} />}
           </>,
           toolbarStart,
         )}
@@ -246,6 +252,8 @@ function RendererView({
   message,
   toolbarStart,
   onState,
+  onLog,
+  logLevel,
   onFailure,
 }: {
   spec: VizSpec;
@@ -257,6 +265,9 @@ function RendererView({
   /** The element that the Renderer shows at the start of its toolbar (renderer.81). */
   toolbarStart: HTMLElement;
   onState: (state: RenderState) => void;
+  /** The log of the Renderer, and its lowest level (state.42). */
+  onLog: (entry: LogEntry) => void;
+  logLevel: LogLevel;
   /** A failed load, render or update, for the model; the banner and AppErrorBoundary show it to the user. */
   onFailure: (message: string) => void;
 }) {
@@ -281,7 +292,10 @@ function RendererView({
           const onRefresh = refresh();
           const onMessage = message();
           try {
+            // The pinned Renderer has no onLog yet; a Renderer of contract 1.31 or later reads it (state.42).
+            const log = { onLog, logLevel } as Record<string, unknown>;
             handle.current = render(el.current, latest.current, {
+              ...log,
               onState,
               ...(onRefresh && {
                 onRefresh: (request: RefreshRequest) => {
