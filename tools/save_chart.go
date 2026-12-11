@@ -353,6 +353,14 @@ func addSavedPanel(ctx context.Context, uid string, chart QueryDatasourceParams,
 	res.Spec["panels"] = append(safeArray(res.Spec, "panels"), savedV1Panel(chart, core, id, bottom))
 	// The write goes by the uid of the body. With none, Grafana would create a second dashboard.
 	res.Spec["uid"] = uid
+	// The legacy save drops labels, so it would publish a draft. A draft is written back from its stored object, which
+	// keeps its labels and folder and carries the resourceVersion of the read (save.37).
+	if res.Object != nil && isDraft(res.Object) {
+		if _, err := updateV1ViaK8s(ctx, uid, res.Object, UpdateDashboardParams{Dashboard: res.Spec, Message: saveMessage}); err != nil {
+			return dash, 0, saveRefusal(err, "dashboard")
+		}
+		return dash, id, nil
+	}
 	folderUID := ""
 	if res.Meta != nil {
 		folderUID = res.Meta.FolderUID
