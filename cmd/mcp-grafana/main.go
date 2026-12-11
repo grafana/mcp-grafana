@@ -133,7 +133,7 @@ func (dt *disabledTools) flagAllow() []string {
 	return allow
 }
 
-const defaultEnabledTools = "search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,dsquery,snapshot,plugin,api,config,provisioning,docs,user"
+const defaultEnabledTools = "search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,dsquery,examples,snapshot,plugin,api,config,provisioning,docs,user"
 
 type disabledTools struct {
 	enabledTools string
@@ -226,7 +226,7 @@ func (dt *disabledTools) addFlags() {
 	flag.BoolVar(&dt.xray, "disable-xray", false, "Disable AWS X-Ray tools")
 	flag.BoolVar(&dt.cloudlogging, "disable-cloudlogging", false, "Disable Google Cloud Logging tools")
 	flag.BoolVar(&dt.azuremonitor, "disable-azuremonitor", false, "Disable Azure Monitor tools")
-	flag.BoolVar(&dt.examples, "disable-examples", false, "Disable query examples tools")
+	flag.BoolVar(&dt.examples, "disable-examples", false, "Disable the query schema tool")
 	flag.BoolVar(&dt.sql, "disable-sql", false, "Disable SQL tools (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery)")
 	flag.BoolVar(&dt.sql, "disable-clickhouse", false, "Deprecated: use --disable-sql instead")
 	flag.BoolVar(&dt.sql, "disable-snowflake", false, "Deprecated: use --disable-sql instead")

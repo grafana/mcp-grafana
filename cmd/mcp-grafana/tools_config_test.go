@@ -122,6 +122,11 @@ func TestConfig_DenyRemovesToolAndItsVariants(t *testing.T) {
 	assert.Contains(t, listed, "get_dashboard_by_uid")
 }
 
+func TestConfig_RenamedToolKeepsItsOldName(t *testing.T) {
+	listed := toolsWithConfig(t, "tools:\n  deny: [get_query_examples]\n", disabledTools{})
+	assert.NotContains(t, listed, "get_query_schema", "a file written for get_query_examples still loads and denies its successor")
+}
+
 func TestConfig_DenyRemovesAppTool(t *testing.T) {
 	require.Contains(t, toolsWithConfig(t, "", disabledTools{}), "render_grafana_app")
 

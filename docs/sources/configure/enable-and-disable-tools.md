@@ -29,7 +29,6 @@ You enable only the tool categories you need, or disable write operations global
 Some tool categories are disabled by default:
 
 - **runpanelquery** – Run dashboard panel queries.
-- **examples** – Query examples for datasource types.
 - **sql** – SQL datasource tools (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery). Back-compat aliases `clickhouse`, `snowflake`, `athena` also work.
 - **cloudwatch** – CloudWatch tools.
 - **xray** – AWS X-Ray trace search and trace tools (requires the `grafana-x-ray-datasource` plugin).
@@ -44,10 +43,10 @@ Some tool categories are disabled by default:
 - **errortracking** – Error Tracking tools for projects, errors, releases, events, assignees, comments, source maps, and heatmaps (requires a stack with Grafana Error Tracking).
 - **admin** – Admin tools (teams, users, roles, permissions).
 
-`--enabled-tools` **replaces** the default list, so to add an optional category you must pass the full set. For example, to keep the defaults and also enable `runpanelquery` and `examples`:
+`--enabled-tools` **replaces** the default list, so to add an optional category you must pass the full set. For example, to keep the defaults and also enable `runpanelquery` and `sql`:
 
 ```bash
-mcp-grafana --enabled-tools search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,snapshot,runpanelquery,examples
+mcp-grafana --enabled-tools search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,dsquery,examples,snapshot,plugin,api,config,provisioning,docs,user,runpanelquery,sql
 ```
 
 Refer to [Command-line flags](../command-line-flags/) for the default list.
