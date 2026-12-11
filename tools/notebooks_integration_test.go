@@ -1,16 +1,15 @@
 // Requires a Grafana instance that serves the notebooks API (Grafana 13.3 or
-// later with the dashboard.notebooks feature toggle enabled). The docker-compose
-// images do not, so these tests skip there. Run with `go test -tags integration`.
+// later with the dashboard.notebooks feature toggle enabled) and an image
+// renderer, as the docker-compose stack provides. Run with
+// `go test -tags integration`.
 //go:build integration
 
 package tools
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -19,21 +18,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// requireNotebooksAPI skips the test when the Grafana under test does not serve
-// the notebooks API, which is still behind a feature toggle.
-func requireNotebooksAPI(t *testing.T, ctx context.Context) {
-	t.Helper()
-	_, err := listNotebooks(ctx, ListNotebooksParams{})
-	if err != nil && (strings.Contains(err.Error(), "notebooks feature is not enabled") ||
-		strings.Contains(err.Error(), "HTTP 404")) {
-		t.Skipf("notebooks API is not available on this Grafana instance: %v", err)
-	}
-	require.NoError(t, err)
-}
-
 func TestNotebookTools(t *testing.T) {
 	ctx := newTestContext()
-	requireNotebooksAPI(t, ctx)
 
 	title := fmt.Sprintf("Integration Test Notebook %d", time.Now().UnixNano())
 
@@ -132,8 +118,11 @@ func TestNotebookTools(t *testing.T) {
 		require.NoError(t, json.Unmarshal(updatedResource.Spec, &updatedSpec))
 		assert.Equal(t, updatedTitle, updatedSpec.Title)
 
+		// Grafana stamps grafana.app/updatedTimestamp on every write, so compare
+		// the annotation a lost metadata block would drop: the creator.
+		require.NotEmpty(t, nb.Metadata.Annotations["grafana.app/createdBy"])
 		assert.Equal(t, nb.Metadata.Labels, updatedResource.Metadata.Labels)
-		assert.Equal(t, nb.Metadata.Annotations, updatedResource.Metadata.Annotations)
+		assert.Equal(t, nb.Metadata.Annotations["grafana.app/createdBy"], updatedResource.Metadata.Annotations["grafana.app/createdBy"])
 	})
 
 	t.Run("update applies patch operations and keeps metadata", func(t *testing.T) {
@@ -183,18 +172,13 @@ func TestNotebookTools(t *testing.T) {
 
 		// Grafana stamps grafana.app/updatedTimestamp on every write, so compare
 		// the annotation a lost metadata block would drop: the creator.
+		require.NotEmpty(t, nb.Metadata.Annotations["grafana.app/createdBy"])
 		assert.Equal(t, nb.Metadata.Labels, updatedResource.Metadata.Labels)
 		assert.Equal(t, nb.Metadata.Annotations["grafana.app/createdBy"], updatedResource.Metadata.Annotations["grafana.app/createdBy"])
 	})
 
-	// The PDF export runs through Grafana's image renderer, which is optional and
-	// absent from the docker-compose images, so it skips when rendering is not
-	// configured rather than failing the suite.
 	t.Run("render exports a PDF", func(t *testing.T) {
 		result, err := renderNotebookPDF(ctx, RenderNotebookPDFParams{UID: uid, Theme: "light"})
-		if err != nil && strings.Contains(err.Error(), "image renderer not available") {
-			t.Skipf("no image renderer configured on this Grafana: %v", err)
-		}
 		require.NoError(t, err)
 
 		require.Len(t, result.Content, 2)
