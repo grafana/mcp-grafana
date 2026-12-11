@@ -371,8 +371,6 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 }
 
 type grafanaBatchResult struct {
-	status      int
-	body        []byte
 	source      *models.DataSource
 	capturedAt  int64
 	raw         json.RawMessage
@@ -398,28 +396,38 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 		for _, q := range queries {
 			expr, ok := q["expr"].(string)
 			if !ok {
-				return nil, fmt.Errorf("Prometheus query %v needs expr", q["refId"])
+				return nil, fmt.Errorf("query %v needs a Prometheus expression", q["refId"])
 			}
 			stepMs, _ := json.Marshal(q["intervalMs"])
 			ms, err := strconv.ParseInt(string(stepMs), 10, 64)
 			if err != nil || ms <= 0 {
 				return nil, fmt.Errorf("invalid intervalMs for query %v", q["refId"])
 			}
-			start := from
 			kind := "range"
 			if q["instant"] == true && q["range"] != true {
 				kind = "instant"
-				start = time.Time{}
 			}
-			q["expr"], err = preparePrometheusExpression(ctx, expr, kind, start, to, max(1, int(ms/1000)), func() (*prometheusBackend, error) { return newPrometheusBackend(ctx, uid, ds) })
+			q["expr"], err = preparePrometheusExpression(ctx, expr, kind, from, to, max(1, int(ms/1000)), func() (*prometheusBackend, error) { return newPrometheusBackend(ctx, uid, ds) })
 			if err != nil {
 				return nil, err
 			}
 		}
 	}
-	batch, err := executeDatasourceBatch(ctx, client, baseURL, uid, queries, string(cmp.Or(fromExpr, defaultDSFrom)), string(cmp.Or(toExpr, defaultDSTo)), maxDSResultBytes)
+	status, body, err := doDSQueryRaw(ctx, client, baseURL, map[string]any{
+		"queries": queries,
+		"from":    string(cmp.Or(fromExpr, defaultDSFrom)),
+		"to":      string(cmp.Or(toExpr, defaultDSTo)),
+	}, maxDSResultBytes)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("querying data source %s: %w", uid, err)
+	}
+	batch := &grafanaBatchResult{capturedAt: dsNow().UnixMilli()}
+	batch.results, batch.raw, err = decodeDSResults(body)
+	if status != http.StatusOK && (err != nil || len(batch.results) == 0) {
+		return nil, fmt.Errorf("querying data source %s: %w", uid, dsQueryStatusError(status, body))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading the response of data source %s: %w", uid, err)
 	}
 	if len(batch.results) == 0 {
 		return nil, fmt.Errorf("the data source %s returned no results", uid)
@@ -427,24 +435,6 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 	batch.source = ds
 	if ds != nil {
 		batch.suggestions = emptyResultSuggestions(ctx, ds, queries, batch.results, from, to)
-	}
-	return batch, nil
-}
-
-// executeDatasourceBatch preserves the response for clients needing the SDK representation and
-// decodes the same frames for generic callers, including partial batch failures.
-func executeDatasourceBatch(ctx context.Context, client *http.Client, baseURL, uid string, queries []map[string]any, from, to string, limit int64) (*grafanaBatchResult, error) {
-	status, body, err := doDSQueryRaw(ctx, client, baseURL, map[string]any{"queries": queries, "from": from, "to": to}, limit)
-	if err != nil {
-		return nil, fmt.Errorf("querying data source %s: %w", uid, err)
-	}
-	batch := &grafanaBatchResult{status: status, body: body, capturedAt: dsNow().UnixMilli()}
-	batch.results, batch.raw, err = decodeDSResults(body)
-	if status != http.StatusOK && (err != nil || len(batch.results) == 0) {
-		return nil, fmt.Errorf("querying data source %s: %w", uid, dsQueryStatusError(status, body))
-	}
-	if err != nil {
-		return nil, fmt.Errorf("reading the response of data source %s: %w", uid, err)
 	}
 	return batch, nil
 }

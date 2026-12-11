@@ -29,7 +29,7 @@ func runQueryDatasource(t *testing.T, arguments, response string) (*mcp.CallTool
 	return runDatasourceTool(t, QueryDatasource, arguments, response)
 }
 
-func runDatasourceTool(t *testing.T, tool mcpgrafana.Tool, arguments, response string) (*mcp.CallToolResult, map[string]any, error) {
+func runDatasourceTool(t *testing.T, tool mcpgrafana.Tool, arguments, response string, configs ...mcpgrafana.GrafanaConfig) (*mcp.CallToolResult, map[string]any, error) {
 	t.Helper()
 	var posted map[string]any
 	grafana := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +51,12 @@ func runDatasourceTool(t *testing.T, tool mcpgrafana.Tool, arguments, response s
 		_, _ = w.Write([]byte(response))
 	}))
 	t.Cleanup(grafana.Close)
-	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: grafana.URL})
+	config := mcpgrafana.GrafanaConfig{}
+	if len(configs) > 0 {
+		config = configs[0]
+	}
+	config.URL = grafana.URL
+	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), config)
 	ctx = mcpgrafana.WithGrafanaClient(ctx, mcpgrafana.NewGrafanaClient(ctx, grafana.URL, "", nil))
 	result, err := tool.Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
 		Name: tool.Tool.Name, Arguments: json.RawMessage(arguments),
@@ -491,4 +496,16 @@ func TestDatasourceExecutionParity(t *testing.T) {
 			require.Contains(t, string(actual.StructuredContent.(*QueryDatasourceResult).Data.Results), "1.5")
 		})
 	}
+}
+
+func TestInstantDatasourceQueryPreservesRangeMacro(t *testing.T) {
+	matchers, err := ParseEnforcedMatchers(`tenant="example"`)
+	require.NoError(t, err)
+	result, posted, err := runDatasourceTool(t, QueryDatasource,
+		`{"datasourceUid":"prom","from":"now-1h","to":"now","queries":[{"refId":"A","expr":"increase(requests_total[$__range])","instant":true}]}`,
+		dsQueryResponse, mcpgrafana.GrafanaConfig{PrometheusEnforcedMatchers: matchers})
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	expr := posted["queries"].([]any)[0].(map[string]any)["expr"]
+	require.Equal(t, `increase(requests_total{tenant="example"}[1h])`, expr)
 }
