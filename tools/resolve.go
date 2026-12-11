@@ -1,7 +1,10 @@
 package tools
 
 import (
+	"errors"
+	"fmt"
 	"slices"
+	"sync"
 
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -20,6 +23,52 @@ type Policy struct {
 	// Allow names the tools ReadOnly keeps. For a tool with read-only
 	// variants, naming it keeps the variant that writes.
 	Allow []string
+	// Deny names tools to remove, with all their variants.
+	Deny []string
+}
+
+// Validate reports every name in p that would have no effect: an unknown
+// category, an unknown tool in Allow or Deny, a tool in Allow that no
+// enabled category can register, and a tool in both Allow and Deny. A tool
+// in Allow must be in an enabled category itself, even when it also lifts a
+// variant of a tool in another category.
+// Resolve itself ignores such names, so only callers that want strict
+// input call this.
+func (p Policy) Validate() error {
+	home := map[string]string{}
+	for _, c := range catalog {
+		for _, spec := range c.tools {
+			if spec.kind == appViewer {
+				home[appToolName] = c.name
+			}
+			for _, v := range spec.variants {
+				home[v.tool.Tool.Name] = c.name
+			}
+		}
+	}
+
+	var errs []error
+	for _, name := range p.Categories {
+		if !slices.Contains(CategoryNames(), name) {
+			errs = append(errs, fmt.Errorf("unknown category %q", name))
+		}
+	}
+	for _, name := range p.Allow {
+		switch {
+		case home[name] == "":
+			errs = append(errs, fmt.Errorf("allow: unknown tool %q", name))
+		case !slices.Contains(p.Categories, home[name]):
+			errs = append(errs, fmt.Errorf("allow: tool %q is in a category that is not enabled (%s)", name, home[name]))
+		case slices.Contains(p.Deny, name):
+			errs = append(errs, fmt.Errorf("tool %q is in both allow and deny", name))
+		}
+	}
+	for _, name := range p.Deny {
+		if home[name] == "" {
+			errs = append(errs, fmt.Errorf("deny: unknown tool %q", name))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // ActiveCategory is an enabled category that registers at least one tool.
@@ -52,19 +101,34 @@ type resolvedCategory struct {
 func Resolve(p Policy) Selection {
 	var sel Selection
 	var sources []mcpgrafana.Tool
+	saveListed := false
+	var companions []mcpgrafana.Tool
 	var resolved []resolvedCategory
 	for i := range catalog {
 		if !slices.Contains(p.Categories, catalog[i].name) {
 			continue
 		}
+		// With a chart-options.json that is not correct, the server does as with no dsquery (tool.48, tool.49).
+		if catalog[i].name == "dsquery" && vizChartOptionsErr != nil {
+			continue
+		}
 		r := resolvedCategory{category: &catalog[i]}
+		// A denied tool shortens the description only once no tool behind
+		// a gate is left, as when the gate itself removes them.
+		deniedGated, keptGated := false, false
 		for _, spec := range r.tools {
 			if spec.kind == appViewer {
 				r.hostsViewer = true
 				continue
 			}
+			gated := spec.variants[0].gate != 0
+			if slices.Contains(p.Deny, spec.variants[0].tool.Tool.Name) {
+				deniedGated = deniedGated || gated
+				continue
+			}
 			picked := slices.IndexFunc(spec.variants, p.allows)
 			r.reduced = r.reduced || picked != 0
+			keptGated = keptGated || gated && picked == 0
 			if picked < 0 {
 				continue
 			}
@@ -76,16 +140,32 @@ func Resolve(p Policy) Selection {
 				r.appSourceOnly = true
 				continue
 			}
+			if spec.kind == appCompanion {
+				if tool.Tool.Name == SaveChart.Tool.Name {
+					saveListed = true
+				} else {
+					companions = append(companions, tool)
+				}
+				continue
+			}
 			sel.Tools = append(sel.Tools, tool)
 			r.listed = true
 		}
+		r.reduced = r.reduced || deniedGated && !keptGated
 		resolved = append(resolved, r)
 	}
 
-	viewerBuilt := len(sources) > 0 && slices.ContainsFunc(resolved, func(r resolvedCategory) bool { return r.hostsViewer })
+	viewerBuilt := !slices.Contains(p.Deny, appToolName) && len(sources) > 0 && slices.ContainsFunc(resolved, func(r resolvedCategory) bool { return r.hostsViewer })
+	save := saveListed && viewerBuilt
+	sel.Tools, sources = withListing(sel.Tools, sources, saveListing{
+		dashboard: save, notebook: save && notebookSaveListed(sel.Tools), noChartOptions: len(companions) == 0,
+	})
 	if viewerBuilt {
 		sel.Tools = append(sel.Tools, newAppTool(sources...))
 		sel.vizRenderer = readsVizRenderer(sources)
+		if sel.vizRenderer {
+			sel.Tools = append(sel.Tools, companions...)
+		}
 	}
 	for _, r := range resolved {
 		exposed := r.listed || viewerBuilt && (r.hostsViewer || r.appSourceOnly)
@@ -119,4 +199,46 @@ func (s Selection) Register(srv *mcp.Server) {
 	if s.vizRenderer {
 		mcpgrafana.RegisterVizRendererTool(srv)
 	}
+}
+
+// withListing gives query_datasource the tools that the server lists next to it, so its texts name only tools that
+// the model can call. It lists save_chart only next to a render_grafana_app that draws query_datasource (save.26).
+// Then query_datasource tells the App that the user can save (tool.51).
+func withListing(tools, sources []mcpgrafana.Tool, listed saveListing) ([]mcpgrafana.Tool, []mcpgrafana.Tool) {
+	i := slices.IndexFunc(sources, func(t mcpgrafana.Tool) bool { return t.Tool.Name == QueryDatasource.Tool.Name })
+	if i < 0 {
+		return tools, sources
+	}
+	sources = slices.Clone(sources)
+	sources[i] = listedTool(QueryDatasource.Tool.Name, listed, newQueryDatasource)
+	if listed.dashboard {
+		tools = append(tools, listedTool(SaveChart.Tool.Name, listed, newSaveChart))
+	}
+	return tools, sources
+}
+
+// listedTools keeps one tool for each listing, so Resolve reflects each schema one time.
+var listedTools sync.Map
+
+type listedKey struct {
+	name   string
+	listed saveListing
+}
+
+func listedTool(name string, listed saveListing, build func(saveListing) mcpgrafana.Tool) mcpgrafana.Tool {
+	key := listedKey{name, listed}
+	if tool, ok := listedTools.Load(key); ok {
+		return tool.(mcpgrafana.Tool)
+	}
+	tool := build(listed)
+	listedTools.Store(key, tool)
+	return tool
+}
+
+// notebookSaveListed is true when the server lists the notebook tools a save to a notebook stands in for.
+func notebookSaveListed(tools []mcpgrafana.Tool) bool {
+	has := func(name string) bool {
+		return slices.ContainsFunc(tools, func(t mcpgrafana.Tool) bool { return t.Tool.Name == name })
+	}
+	return has(CreateNotebook.Tool.Name) && has(UpdateNotebook.Tool.Name)
 }

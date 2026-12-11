@@ -48,6 +48,14 @@ jobs:
           docker compose up -d --wait --wait-timeout 300 grafana
           curl -sf --retry 60 --retry-delay 1 --retry-all-errors http://localhost:9090/-/ready
 
+      # The compose action cuts off its error output, so the service that
+      # failed to start is visible only here.
+      - name: Show docker-compose status and logs
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color --tail 200
+
       - name: Build mcp-grafana
         run: go build -o dist/mcp-grafana ./cmd/mcp-grafana
 
@@ -63,7 +71,8 @@ jobs:
           MCP_TRANSPORT: ${{ matrix.transport }}
         run: |
           cd tests
-          uv run pytest
+          # Keep node IDs relative to the repository for CODEOWNERS attribution.
+          uv run pytest --rootdir=.. -v -ra .
 
       - if: failure() && matrix.transport != 'stdio'
         name: Print MCP logs

@@ -199,6 +199,45 @@ func TestBuildInstructions_ReflectsEnabledCategories(t *testing.T) {
 			},
 		},
 		{
+			name:         "dbo11y excluded unless opted in",
+			enabledTools: "search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,plugin,api,config,provisioning",
+			wantContains: []string{
+				"Search:",
+			},
+			wantNotContains: []string{
+				"Database Observability:",
+			},
+		},
+		{
+			name:         "dbo11y included when opted in",
+			enabledTools: "search,dbo11y",
+			wantContains: []string{
+				"Database Observability:",
+			},
+		},
+		{
+			name:         "dbo11y disable flag overrides enabled list",
+			enabledTools: "search,dbo11y",
+			disableFlags: map[string]bool{"dbo11y": true},
+			wantContains: []string{
+				"Search:",
+			},
+			wantNotContains: []string{
+				"Database Observability:",
+			},
+		},
+		{
+			name:         "dbo11y excluded when query disabled",
+			enabledTools: "search,dbo11y",
+			disableFlags: map[string]bool{"query": true},
+			wantContains: []string{
+				"Search:",
+			},
+			wantNotContains: []string{
+				"Database Observability:",
+			},
+		},
+		{
 			name:         "query-only categories excluded when query disabled",
 			enabledTools: "search,elasticsearch,quickwit,influxdb,runpanelquery",
 			disableFlags: map[string]bool{"query": true},
@@ -314,6 +353,9 @@ func TestBuildInstructions_ReflectsEnabledCategories(t *testing.T) {
 				}
 				if tc.disableFlags["assistant"] {
 					dt.assistant = true
+				}
+				if tc.disableFlags["dbo11y"] {
+					dt.dbo11y = true
 				}
 				if tc.disableFlags["write"] {
 					dt.write = true
@@ -954,6 +996,39 @@ func TestWarnPrometheusEnforcementDatasourceApp(t *testing.T) {
 	}
 }
 
+func TestWarnEnforcementBypassesDbo11y(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		dt   disabledTools
+		want bool
+	}{
+		{name: "dbo11y enabled", dt: disabledTools{enabledTools: "prometheus,loki,dbo11y"}, want: true},
+		{name: "dbo11y disabled", dt: disabledTools{enabledTools: "prometheus,loki,dbo11y", dbo11y: true}},
+		{name: "dbo11y not opted in", dt: disabledTools{enabledTools: "prometheus,loki"}},
+		{name: "query tools disabled", dt: disabledTools{enabledTools: "prometheus,loki,dbo11y", query: true}},
+	} {
+		for name, warn := range map[string]func(disabledTools){
+			"prometheus": warnPrometheusEnforcementBypasses,
+			"loki":       warnLokiEnforcementBypasses,
+		} {
+			t.Run(tc.name+"/"+name, func(t *testing.T) {
+				var buf bytes.Buffer
+				orig := slog.Default()
+				slog.SetDefault(slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo})))
+				defer slog.SetDefault(orig)
+
+				warn(tc.dt)
+				if tc.want {
+					assert.Contains(t, buf.String(), "--disable-dbo11y")
+					assert.Contains(t, buf.String(), "Database Observability API")
+				} else {
+					assert.NotContains(t, buf.String(), "--disable-dbo11y")
+				}
+			})
+		}
+	}
+}
+
 func TestApplyDashboardSchemaEnv(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -1453,53 +1528,196 @@ func TestValidateServerName_ErrorMessages(t *testing.T) {
 	}
 }
 
-func TestCallerAuthConfigResolveToken(t *testing.T) {
+func TestCallerAuthConfigResolveTokens(t *testing.T) {
+	newFlags := func(ca *callerAuthConfig) *flag.FlagSet {
+		fs := flag.NewFlagSet("test", flag.ContinueOnError)
+		fs.Var(&ca.tokens, "server-auth-token", "")
+		return fs
+	}
+	parse := func(t *testing.T, args ...string) callerAuthConfig {
+		t.Helper()
+		var ca callerAuthConfig
+		require.NoError(t, newFlags(&ca).Parse(args))
+		return ca
+	}
+	resolve := func(t *testing.T, ca callerAuthConfig) []string {
+		t.Helper()
+		tokens, err := ca.resolveTokens()
+		require.NoError(t, err)
+		return tokens
+	}
+
 	t.Run("flag takes precedence and is trimmed", func(t *testing.T) {
 		t.Setenv(serverAuthTokenEnvVar, "from-env")
-		ca := callerAuthConfig{token: "  from-flag  "}
-		assert.Equal(t, "from-flag", ca.resolveToken())
+		ca := parse(t, "--server-auth-token", "  from-flag  ")
+		assert.Equal(t, []string{"from-flag"}, resolve(t, ca))
 	})
 
-	t.Run("falls back to env when flag empty", func(t *testing.T) {
+	t.Run("flag repeats and splits on commas", func(t *testing.T) {
+		t.Setenv(serverAuthTokenEnvVar, "from-env")
+		ca := parse(t, "--server-auth-token", "old", "--server-auth-token", " new , , next ")
+		assert.Equal(t, []string{"old", "new", "next"}, resolve(t, ca))
+	})
+
+	t.Run("empty flag falls back to env", func(t *testing.T) {
+		t.Setenv(serverAuthTokenEnvVar, "from-env")
+		ca := parse(t, "--server-auth-token", "  ")
+		assert.Equal(t, []string{"from-env"}, resolve(t, ca))
+	})
+
+	t.Run("trailing empty flag clears earlier ones", func(t *testing.T) {
+		t.Setenv(serverAuthTokenEnvVar, "from-env")
+		ca := parse(t, "--server-auth-token", "old", "--server-auth-token=")
+		assert.Equal(t, []string{"from-env"}, resolve(t, ca))
+	})
+
+	t.Run("separator-only flag is rejected", func(t *testing.T) {
+		var ca callerAuthConfig
+		assert.Error(t, newFlags(&ca).Parse([]string{"--server-auth-token", " , "}))
+	})
+
+	t.Run("falls back to env when flag unset", func(t *testing.T) {
 		t.Setenv(serverAuthTokenEnvVar, "  from-env  ")
-		ca := callerAuthConfig{}
-		assert.Equal(t, "from-env", ca.resolveToken())
+		assert.Equal(t, []string{"from-env"}, resolve(t, parse(t)))
+	})
+
+	t.Run("env takes a comma-separated list", func(t *testing.T) {
+		t.Setenv(serverAuthTokenEnvVar, " old, ,new ,")
+		assert.Equal(t, []string{"old", "new"}, resolve(t, parse(t)))
+	})
+
+	t.Run("separator-only env is rejected", func(t *testing.T) {
+		t.Setenv(serverAuthTokenEnvVar, " , ")
+		_, err := parse(t).resolveTokens()
+		assert.Error(t, err)
 	})
 
 	t.Run("empty when neither set", func(t *testing.T) {
 		t.Setenv(serverAuthTokenEnvVar, "")
-		ca := callerAuthConfig{}
-		assert.Empty(t, ca.resolveToken())
+		assert.Empty(t, resolve(t, parse(t)))
 	})
+}
+
+func TestCallerAuthConfigResolveHeader(t *testing.T) {
+	t.Run("defaults to Authorization", func(t *testing.T) {
+		t.Setenv(serverAuthHeaderEnvVar, "")
+		assert.Equal(t, "Authorization", callerAuthConfig{}.resolveHeader())
+	})
+
+	t.Run("blank flag and env fall back to the default", func(t *testing.T) {
+		t.Setenv(serverAuthHeaderEnvVar, "  ")
+		assert.Equal(t, "Authorization", callerAuthConfig{header: "  "}.resolveHeader())
+	})
+
+	t.Run("env is used when the flag is empty", func(t *testing.T) {
+		t.Setenv(serverAuthHeaderEnvVar, " X-From-Env ")
+		assert.Equal(t, "X-From-Env", callerAuthConfig{}.resolveHeader())
+	})
+
+	t.Run("flag takes precedence over env and is trimmed", func(t *testing.T) {
+		t.Setenv(serverAuthHeaderEnvVar, "X-From-Env")
+		assert.Equal(t, "X-From-Flag", callerAuthConfig{header: " X-From-Flag "}.resolveHeader())
+	})
+}
+
+func TestValidateCallerAuthHeader(t *testing.T) {
+	t.Run("custom header listed in GRAFANA_FORWARD_HEADERS is refused, ignoring case", func(t *testing.T) {
+		t.Setenv("GRAFANA_FORWARD_HEADERS", "X-Tenant, x-mcp-token")
+		err := validateCallerAuthHeader(callerCredential{tokens: []string{"t"}, header: "X-Mcp-Token"})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "refusing to start")
+		assert.Contains(t, err.Error(), "X-Mcp-Token")
+	})
+
+	t.Run("Authorization is still refused by default", func(t *testing.T) {
+		t.Setenv("GRAFANA_FORWARD_HEADERS", "authorization")
+		err := validateCallerAuthHeader(callerCredential{tokens: []string{"t"}, header: "Authorization"})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "refusing to start")
+	})
+
+	t.Run("Authorization may be forwarded when the token uses another header", func(t *testing.T) {
+		t.Setenv("GRAFANA_FORWARD_HEADERS", "Authorization")
+		assert.NoError(t, validateCallerAuthHeader(callerCredential{tokens: []string{"t"}, header: "X-Mcp-Token"}))
+	})
+
+	t.Run("no token is proxy-forwarding mode", func(t *testing.T) {
+		t.Setenv("GRAFANA_FORWARD_HEADERS", "Authorization,X-Mcp-Token")
+		assert.NoError(t, validateCallerAuthHeader(callerCredential{header: "X-Mcp-Token"}))
+	})
+
+	t.Run("invalid header name is refused", func(t *testing.T) {
+		t.Setenv("GRAFANA_FORWARD_HEADERS", "")
+		for _, name := range []string{"", "X Bad", "X-Bad:", "X-Bad\n"} {
+			assert.Error(t, validateCallerAuthHeader(callerCredential{tokens: []string{"t"}, header: name}), "%q", name)
+		}
+	})
+}
+
+func TestCallerAuthHeaderOverHTTP(t *testing.T) {
+	const token = "s3cret-caller-token"
+	reached := 0
+	mcp := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reached++
+		assert.Empty(t, r.Header.Get("X-Mcp-Token"))
+		w.WriteHeader(http.StatusOK)
+	})
+	mux := newStreamableHTTPMux(mcp, "/mcp", callerCredential{tokens: []string{token}, header: "X-Mcp-Token"}, nil)
+
+	for _, tc := range []struct {
+		name       string
+		set        func(*http.Request)
+		wantStatus int
+	}{
+		{"custom header", func(r *http.Request) { r.Header.Set("X-Mcp-Token", token) }, http.StatusOK},
+		{"custom header with Bearer", func(r *http.Request) { r.Header.Set("X-Mcp-Token", "Bearer "+token) }, http.StatusOK},
+		{"wrong token", func(r *http.Request) { r.Header.Set("X-Mcp-Token", "nope") }, http.StatusUnauthorized},
+		{"no header", func(*http.Request) {}, http.StatusUnauthorized},
+		{"token on Authorization only", func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+token) }, http.StatusUnauthorized},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := reached
+			req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+			tc.set(req)
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			assert.Equal(t, tc.wantStatus, rec.Code)
+			if tc.wantStatus == http.StatusOK {
+				assert.Equal(t, before+1, reached)
+			} else {
+				assert.Equal(t, before, reached)
+			}
+		})
+	}
 }
 
 func TestCheckCallerAuthPolicy(t *testing.T) {
 	cases := []struct {
 		name      string
 		address   string
-		token     string
+		tokens    []string
 		wantLevel string // "INFO" or "WARN"
 		wantMsg   string // substring expected in the emitted log line
 	}{
 		// A caller token authenticates every request, so any bind is fine.
-		{"token set, public bind", "0.0.0.0:8000", "tok", "INFO", "Caller authentication enabled"},
-		{"token set, loopback bind", "localhost:8000", "tok", "INFO", "Caller authentication enabled"},
+		{"token set, public bind", "0.0.0.0:8000", []string{"tok"}, "INFO", "Caller authentication enabled"},
+		{"token set, loopback bind", "localhost:8000", []string{"tok"}, "INFO", "Caller authentication enabled"},
 
 		// No token on a loopback bind: only local processes can connect, so this
 		// warns about the missing token rather than about public exposure.
-		{"no token, loopback", "127.0.0.1:8000", "", "WARN", "bound to a loopback address"},
+		{"no token, loopback", "127.0.0.1:8000", nil, "WARN", "bound to a loopback address"},
 
 		// No token on a reachable bind: logged at ERROR (highest --log-level, so
 		// the exposure can't be filtered out); starts today (backward compatible).
-		{"no token, public bind", "0.0.0.0:8000", "", "ERROR", "startup error in a future release"},
-		{"no token, wildcard port", ":8000", "", "ERROR", "startup error in a future release"},
-		{"no token, routable IP", "192.168.1.5:8000", "", "ERROR", "startup error in a future release"},
+		{"no token, public bind", "0.0.0.0:8000", nil, "ERROR", "startup error in a future release"},
+		{"no token, wildcard port", ":8000", nil, "ERROR", "startup error in a future release"},
+		{"no token, routable IP", "192.168.1.5:8000", nil, "ERROR", "startup error in a future release"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			var buf bytes.Buffer
 			logger := slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo}))
-			checkCallerAuthPolicy("streamable-http", tc.address, tc.token, logger)
+			checkCallerAuthPolicy("streamable-http", tc.address, tc.tokens, logger)
 			out := buf.String()
 			assert.Contains(t, out, tc.wantMsg)
 			assert.Contains(t, out, `"level":"`+tc.wantLevel+`"`)
@@ -1554,8 +1772,15 @@ var safeQueryToolNames = []string{
 	"query_cloud_logging",
 	"query_azure_log_analytics",
 	"query_azure_resource_graph",
+	"query_azure_monitor_metrics",
 	"query_pyroscope",
 	"run_panel_query",
+	"list_dbo11y_instances",
+	"get_dbo11y_instance",
+	"get_dbo11y_instance_detail",
+	"list_dbo11y_top_queries",
+	"get_dbo11y_query_detail",
+	"list_dbo11y_recommendations",
 }
 
 // mutatingQueryToolNames pass raw SQL or InfluxQL through unfiltered, so they
@@ -1719,12 +1944,13 @@ func TestProcessTools_EnableWriteToolsAloneChangesNothing(t *testing.T) {
 }
 
 // --enable-query is documented as a shorthand for naming the four raw-SQL
-// query tools in --enable-write-tools; this pins that equivalence.
+// query tools in --enable-write-tools; this pins that equivalence. It also
+// keeps query_datasource, which get_chart_options is listed with.
 func TestProcessTools_EnableQueryIsAliasForEnableWriteTools(t *testing.T) {
 	viaEnableQuery := registerAllCategories(t, disabledTools{write: true, enableQuery: true})
 	viaWriteTools := registerAllCategories(t, disabledTools{
 		write:              true,
-		writeToolOverrides: "query_sql,query_influxdb",
+		writeToolOverrides: "query_sql,query_influxdb,query_datasource",
 	})
 	assert.Equal(t, viaEnableQuery, viaWriteTools)
 }
@@ -1975,7 +2201,7 @@ func TestCategoryReportHonoursWriteAndQueryGates(t *testing.T) {
 	})
 
 	t.Run("query-only categories are empty without query tools", func(t *testing.T) {
-		queryOnlyCategories := []string{"elasticsearch", "quickwit", "influxdb", "runpanelquery", "tempo", "azuremonitor", "xray"}
+		queryOnlyCategories := []string{"elasticsearch", "quickwit", "influxdb", "runpanelquery", "tempo", "azuremonitor", "xray", "dbo11y"}
 		dt := disabledTools{enabledTools: strings.Join(queryOnlyCategories, ",") + ",search", query: true}
 		enabled, _ := dt.categoryReport()
 
@@ -2191,7 +2417,7 @@ func TestHTTPMuxHonoursBasePath(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				mux := newSSEMux(mcpHandler, normalizeBasePath(tc.basePath), "", nil)
+				mux := newSSEMux(mcpHandler, normalizeBasePath(tc.basePath), callerCredential{}, nil)
 				require.Empty(t, registerOps(mux, obs, "", metricsCfg),
 					"ops share the MCP listener when no ops address is set")
 				for _, p := range tc.mcpPaths {
@@ -2240,7 +2466,7 @@ func TestHTTPMuxHonoursBasePath(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				mux := newStreamableHTTPMux(mcpHandler, streamableEndpointPath(tc.basePath, tc.endpointPath), "", nil)
+				mux := newStreamableHTTPMux(mcpHandler, streamableEndpointPath(tc.basePath, tc.endpointPath), callerCredential{}, nil)
 				require.Empty(t, registerOps(mux, obs, "", metricsCfg),
 					"ops share the MCP listener when no ops address is set")
 				assertBody(t, mux, tc.mcpPath, mcpBody)
@@ -2260,7 +2486,7 @@ func TestHTTPMuxHonoursBasePath(t *testing.T) {
 	})
 
 	t.Run("metrics are absent when disabled", func(t *testing.T) {
-		mux := newSSEMux(mcpHandler, normalizeBasePath("/my-custom-base"), "", nil)
+		mux := newSSEMux(mcpHandler, normalizeBasePath("/my-custom-base"), callerCredential{}, nil)
 		require.Empty(t, registerOps(mux, newTestObservability(t), "", observability.Config{}))
 		code, _ := get(t, mux, "/metrics")
 		assert.Equal(t, http.StatusNotFound, code, "GET /metrics with metrics disabled")
@@ -2338,7 +2564,7 @@ func TestValidateMountFlags(t *testing.T) {
 			require.NoError(t, setupErr)
 			t.Cleanup(func() { _ = o.Shutdown(context.Background()) })
 			mount := func() {
-				mux := newStreamableHTTPMux(noop, got, "", nil)
+				mux := newStreamableHTTPMux(noop, got, callerCredential{}, nil)
 				registerOps(mux, o, tc.healthzAddress, tc.obs)
 			}
 
@@ -2349,7 +2575,7 @@ func TestValidateMountFlags(t *testing.T) {
 					// "/" is a pattern ServeMux takes: the objection is that it
 					// answers every unclaimed path on the listener, not that it
 					// panics. Prove it is a catch-all rather than a crash.
-					mux := newStreamableHTTPMux(noop, got, "", nil)
+					mux := newStreamableHTTPMux(noop, got, callerCredential{}, nil)
 					registerOps(mux, o, tc.healthzAddress, tc.obs)
 					rec := httptest.NewRecorder()
 					mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/anything", nil))
@@ -2362,7 +2588,7 @@ func TestValidateMountFlags(t *testing.T) {
 					mcp := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 						_, _ = w.Write([]byte("mcp"))
 					})
-					mux := newStreamableHTTPMux(mcp, got, "", nil)
+					mux := newStreamableHTTPMux(mcp, got, callerCredential{}, nil)
 					registerOps(mux, o, tc.healthzAddress, tc.obs)
 					rec := httptest.NewRecorder()
 					mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/not-the-endpoint", nil))
@@ -2382,7 +2608,7 @@ func TestValidateMountFlags(t *testing.T) {
 				mcp := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					_, _ = w.Write([]byte("mcp"))
 				})
-				mux := newStreamableHTTPMux(mcp, got, "", nil)
+				mux := newStreamableHTTPMux(mcp, got, callerCredential{}, nil)
 				registerOps(mux, o, tc.healthzAddress, tc.obs)
 				rec := httptest.NewRecorder()
 				mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, got, nil))

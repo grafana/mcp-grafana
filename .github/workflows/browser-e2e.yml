@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   changes:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     permissions:
       contents: read
       pull-requests: read
@@ -20,7 +20,7 @@ jobs:
           # Push filtering compares against the previous commit locally;
           # PR filtering uses the API and only needs a shallow checkout.
           fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
-      - uses: dorny/paths-filter@15192bc058cc28a13dbf6cde61f19e18988b7af6 # v3
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
         id: filter
         with:
           # Shared server concerns have Go coverage. Focus browser tests on
@@ -28,6 +28,11 @@ jobs:
           filters: |
             browser:
               - 'ui/**'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'package.json'
+              - 'scripts/bench/**'
+              - '.github/actions/setup-bench/**'
               - 'ui_*.go'
               - 'tools/app.go'
               - 'tools/query_datasource.go'
@@ -43,7 +48,7 @@ jobs:
   browser:
     needs: changes
     if: needs.changes.outputs.browser == 'true'
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -51,25 +56,40 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-mise
         with:
-          tools: go node
+          tools: go node pnpm
       - name: Build apps and MCP server on the runner
         env:
           CGO_ENABLED: "0"
         run: |
           mise run build-ui
           mise run build
+      - name: Set up Grafana Bench
+        uses: ./.github/actions/setup-bench
       - name: Run browser contract tests in the pinned browser image
         run: |
+          # Reuse the Linux binary verified against mise.lock; reuse the dependencies installed on the runner.
+          pnpm_binary="$(mise which pnpm)"
           docker run --rm --init --ipc=host \
             --user "$(id -u):$(id -g)" \
             -e HOME=/tmp -e CI=true \
+            -e pnpm_config_verify_deps_before_run=false \
+            -e PLAYWRIGHT_JSON_OUTPUT_FILE=test-results/bench-e2e.json \
             -e MCP_GRAFANA_BINARY=/work/dist/mcp-grafana \
+            -v "$pnpm_binary:/usr/local/bin/pnpm:ro" \
             -v "$GITHUB_WORKSPACE:/work" -w /work/ui/mcp-apps \
             mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579 \
-            npm run test:e2e
+            pnpm run test:e2e --reporter=list,html,json
+      - name: Report browser tests to Bench
+        if: ${{ !cancelled() && hashFiles('ui/mcp-apps/test-results/bench-e2e.json') != '' }}
+        run: |
+          grafana-bench report \
+            --report-input playwright --report-output log \
+            --service mcp-grafana --service-version "$GITHUB_SHA" \
+            --suite-name mcp-grafana/frontend/e2e --run-stage ci \
+            ui/mcp-apps/test-results/bench-e2e.json
       - name: Retain browser diagnostics
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-e2e-failure
           path: |

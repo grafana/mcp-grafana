@@ -3,18 +3,39 @@ package tools
 import (
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 func resetFallbackCache() {
-	fallbackEndpoints.Range(func(key, _ any) bool {
-		fallbackEndpoints.Delete(key)
-		return true
-	})
+	fallbackEndpoints.Lock()
+	defer fallbackEndpoints.Unlock()
+	clear(fallbackEndpoints.expires)
+}
+
+func TestFallbackCache_ExpiresAndStaysBounded(t *testing.T) {
+	resetFallbackCache()
+	t.Cleanup(resetFallbackCache)
+
+	cacheFallback("a")
+	assert.True(t, fallbackCached("a"))
+
+	fallbackEndpoints.Lock()
+	fallbackEndpoints.expires["a"] = time.Now().Add(-time.Second)
+	fallbackEndpoints.Unlock()
+	assert.False(t, fallbackCached("a"), "expired entry must go back to the primary")
+
+	for i := range 3 * maxFallbackEndpoints {
+		cacheFallback(strconv.Itoa(i))
+	}
+	fallbackEndpoints.Lock()
+	defer fallbackEndpoints.Unlock()
+	assert.LessOrEqual(t, len(fallbackEndpoints.expires), maxFallbackEndpoints)
 }
 
 // mockTransport records requests and returns canned responses based on URL path.

@@ -5,6 +5,145 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.0](https://github.com/grafana/mcp-grafana/compare/v2.6.0...v2.7.0) (2026-12-09)
+
+
+### Features
+
+* **apps:** publish the MCP Apps shell to npm ([#1650](https://github.com/grafana/mcp-grafana/issues/1650)) ([553d7b3](https://github.com/grafana/mcp-grafana/commit/553d7b3e4e24c3fc43d0042d05fb396912ff2f99))
+* **tools:** accept chart options in query_datasource and add get_chart_options ([#1837](https://github.com/grafana/mcp-grafana/issues/1837)) ([a071f9f](https://github.com/grafana/mcp-grafana/commit/a071f9fd97ba2c50f4907eee9aa35455eac452ae))
+
+## [2.6.0] - 2026-12-08
+
+**Interactive Grafana charts across data sources, enabled by default**
+
+Explore your data in a client that supports MCP Apps, then save useful charts to dashboards or notebooks. Try: **“Using Grafana Beyond, chart [your metric] from [your data source] for the last hour.”**
+
+[Share feedback or report an issue](https://github.com/grafana/mcp-grafana/issues), including your client and datasource type. Operators can opt out with `--disable-dsquery`; see **Changed** below for permissions and query restrictions. Saving requires write access; notebook saves also require notebook tools.
+
+### Added
+
+- Tool-call logs include `identity_cached` to distinguish cached caller identities from fresh or failed lookups. ([#1819](https://github.com/grafana/mcp-grafana/pull/1819))
+- Save charts to new or existing dashboards from the chart toolbar or with `save_chart`. ([#1756](https://github.com/grafana/mcp-grafana/pull/1756), [#1762](https://github.com/grafana/mcp-grafana/pull/1762))
+- Save charts to notebooks when notebook tools are enabled. ([#1785](https://github.com/grafana/mcp-grafana/pull/1785))
+- Retry chart saves with invalid options, stop waiting after the save timeout, and send refused saves to chat for help. ([#1757](https://github.com/grafana/mcp-grafana/pull/1757), [#1758](https://github.com/grafana/mcp-grafana/pull/1758))
+- Ask chat to explain a chart query and see its data source name in the query block. ([#1775](https://github.com/grafana/mcp-grafana/pull/1775), [#1773](https://github.com/grafana/mcp-grafana/pull/1773))
+- Use a compact chart time picker and status alerts for chart feedback. ([#1777](https://github.com/grafana/mcp-grafana/pull/1777), [#1783](https://github.com/grafana/mcp-grafana/pull/1783))
+- Read and manage Grafana Error Tracking projects, errors and source maps through the opt-in `errortracking` category, including heatmaps and inbox activity. ([#1803](https://github.com/grafana/mcp-grafana/pull/1803), [#1808](https://github.com/grafana/mcp-grafana/pull/1808))
+- Save Git Sync managed dashboards through their repository, with an optional `ref` for review-branch commits. ([#1772](https://github.com/grafana/mcp-grafana/pull/1772))
+- Configure multiple server authentication tokens with repeated or comma-separated `--server-auth-token` values or `MCP_GRAFANA_SERVER_TOKEN` to rotate tokens without interruption. ([#1805](https://github.com/grafana/mcp-grafana/pull/1805))
+- Optionally filter the tool list by caller permissions with `--filter-tools-by-permissions` or `GRAFANA_FILTER_TOOLS_BY_PERMISSIONS`. Failed lookups retain the full list; dynamic multi-org mode does not filter. ([#1770](https://github.com/grafana/mcp-grafana/pull/1770))
+
+### Fixed
+
+- Round query end times up like Grafana so Yesterday and date-only ranges cover the whole day; preserve subsecond Loki time bounds in `run_panel_query`. ([#1824](https://github.com/grafana/mcp-grafana/pull/1824))
+- Expand PostgreSQL time macros as UTC instants so session time zones do not shift query filters. ([#1820](https://github.com/grafana/mcp-grafana/pull/1820))
+- Look up the caller separately for each on-behalf-of tool call so logs do not reuse another caller’s identity. ([#1823](https://github.com/grafana/mcp-grafana/pull/1823))
+- Reload `GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE` on each stdio request so rotated credentials take effect without restarting the server. ([#1769](https://github.com/grafana/mcp-grafana/pull/1769))
+- Escape Loki label names in `list_loki_label_values` requests and reject dot path segments. ([#1816](https://github.com/grafana/mcp-grafana/pull/1816))
+- Open Prometheus instant queries in Grafana at their original evaluation time. ([#1814](https://github.com/grafana/mcp-grafana/pull/1814))
+- Record the Grafana user UID in tool-call logs. ([#1817](https://github.com/grafana/mcp-grafana/pull/1817))
+- Use the current Error Tracking statuses and fields when listing, reopening and inspecting errors. ([#1806](https://github.com/grafana/mcp-grafana/pull/1806))
+- Dismiss chart toolbar popovers without consuming the next click, and remove an obsolete time-picker width override. ([#1800](https://github.com/grafana/mcp-grafana/pull/1800), [#1793](https://github.com/grafana/mcp-grafana/pull/1793))
+- Build release binaries with Go 1.27.4 to restore TLS compatibility with affected F5 BIG-IP and Palo Alto Prisma Access terminators. ([#1815](https://github.com/grafana/mcp-grafana/pull/1815))
+
+### Changed
+
+- Enable `dsquery` by default and expose `save_chart` to the model. `render_grafana_app` provides the `query_datasource` schema on an empty-arguments call. The default chart tool now advertises write-capable, potentially destructive behavior, which can cause additional host permission prompts. Use `--disable-dsquery` to opt out. With `--prometheus-enforced-matchers`, implicit default categories keep `dsquery` disabled; explicitly enabling it still permits unfiltered PromQL. ([#1821](https://github.com/grafana/mcp-grafana/pull/1821))
+- Align chart colors, controls and overlays with Grafana visual refresh and update the Grafana Renderer to 0.22.1. ([#1779](https://github.com/grafana/mcp-grafana/pull/1779), [#1792](https://github.com/grafana/mcp-grafana/pull/1792), [#1799](https://github.com/grafana/mcp-grafana/pull/1799))
+- Share client-cache creation logic across Grafana, Incident and Kubernetes clients, consistently avoiding cached nil clients. ([#1787](https://github.com/grafana/mcp-grafana/pull/1787))
+
+### Security
+
+- Keep on-behalf-of tokens scoped to the request that carries them, preventing cached clients and frontend-settings requests from reusing a previous caller’s tokens. ([#1830](https://github.com/grafana/mcp-grafana/pull/1830))
+- Scope the namespace cache by caller credentials when no organization is specified, preventing requests from using another organization’s cached namespace. ([#1831](https://github.com/grafana/mcp-grafana/pull/1831))
+
+## [2.5.0] - 2026-12-02
+
+### Added
+
+- Database Observability tools in the opt-in `dbo11y` category: `list_dbo11y_instances`, `get_dbo11y_instance`, `get_dbo11y_instance_detail`, `list_dbo11y_top_queries`, `get_dbo11y_query_detail` and `list_dbo11y_recommendations` cover database instances, sessions, wait events, top queries with samples and explain plans, and recommendations. `--disable-dbo11y` or `--disable-query` removes them ([#1707](https://github.com/grafana/mcp-grafana/pull/1707))
+- `query_tempo_exceptions` groups the exception messages on Tempo error spans by service, type and normalized message, like the Traces Drilldown Exceptions tab, with Drilldown links ([#1753](https://github.com/grafana/mcp-grafana/pull/1753))
+- `query_azure_monitor_metrics` in the opt-in `azuremonitor` category queries Azure Monitor metrics for a resource ([#1738](https://github.com/grafana/mcp-grafana/pull/1738))
+- `get_dashboard_panel_queries` returns the `legendFormat` of each query, so a query run again names its series like the panel does ([#1703](https://github.com/grafana/mcp-grafana/pull/1703))
+- `get_query_examples` accepts `datasourceType: "tempo"` and returns TraceQL search, structural, select and metrics examples ([#1716](https://github.com/grafana/mcp-grafana/pull/1716))
+- `render_grafana_app` draws the stat panel, which a one-row result such as a Prometheus instant query now gets by default, and shows the chart picker at the start of the Renderer toolbar ([#1744](https://github.com/grafana/mcp-grafana/pull/1744), [#1746](https://github.com/grafana/mcp-grafana/pull/1746))
+
+### Fixed
+
+- `query_prometheus` defaults an omitted `endTime` to now, and `get_datasource` finds a datasource when its UID is passed as the name ([#1717](https://github.com/grafana/mcp-grafana/pull/1717))
+- `get_dashboard_property` accepts single-quoted JSONPath such as `$.panels[*]['id','title']`, and when a path misses, the error names the dashboard's schema (v1 or v2) and its top-level keys ([#1715](https://github.com/grafana/mcp-grafana/pull/1715))
+- Dashboard variables in panel queries prepared by `get_dashboard_panel_queries` and `run_panel_query` now match what Grafana sends: the `singlequote`, `doublequote`, `csv`, `pipe`, `join`, `raw` and `regex` formats are applied, ClickHouse multi-value variables are quoted like the plugin quotes them, and ClickHouse `$__conditionalAll` is expanded ([#1719](https://github.com/grafana/mcp-grafana/pull/1719), [#1720](https://github.com/grafana/mcp-grafana/pull/1720), [#1721](https://github.com/grafana/mcp-grafana/pull/1721))
+- `get_dashboard_panel_queries` reports the datasource of panels saved with a legacy string datasource reference, such as a name or `$ds`, and lists the variable as required ([#1729](https://github.com/grafana/mcp-grafana/pull/1729))
+- `get_tempo_trace` includes span links in its structured content ([#1748](https://github.com/grafana/mcp-grafana/pull/1748))
+- With `--log-tool-calls`, tool results are no longer held back for up to 5 seconds while the caller's Grafana user is looked up ([#1750](https://github.com/grafana/mcp-grafana/pull/1750))
+- The datasource fallback-route cache expires entries after an hour, holds at most 1024, and is keyed per Grafana instance and credential, so it no longer grows without bound ([#1743](https://github.com/grafana/mcp-grafana/pull/1743))
+- `get_assertions` rejects a missing `startTime` or `endTime` instead of querying from year 1, and `create_incident` rejects a missing `title`, `severity` or `roomPrefix` before it reaches the incident API ([#1711](https://github.com/grafana/mcp-grafana/pull/1711), [#1712](https://github.com/grafana/mcp-grafana/pull/1712))
+
+### Security
+
+- Escape user-supplied identifiers as a single path segment, and reject `.` and `..`, so they can't redirect requests to other Grafana API paths: the rule UID in `get_alert_rule_versions`, the dashboard UID in `get_panel_image` and `generate_deeplink`, and the namespace and name in Kubernetes API paths ([#1713](https://github.com/grafana/mcp-grafana/pull/1713), [#1714](https://github.com/grafana/mcp-grafana/pull/1714), [#1735](https://github.com/grafana/mcp-grafana/pull/1735), [#1749](https://github.com/grafana/mcp-grafana/pull/1749))
+- Update the Go base image digest ([#1730](https://github.com/grafana/mcp-grafana/pull/1730))
+
+## [2.4.0] - 2026-11-24
+
+### Added
+
+- Notebooks tools for Grafana 13.3's notebooks preview: `list_notebooks`, `search_notebooks`, `get_notebook_by_uid`, `render_notebook_pdf`, `create_notebook`, `update_notebook` and `delete_notebook`. `update_notebook` keeps the notebook's metadata and accepts the `resourceVersion` it was read at, so a concurrent edit fails instead of being overwritten, and `render_notebook_pdf` returns the notebook as a PDF ([#1454](https://github.com/grafana/mcp-grafana/pull/1454))
+- AWS X-Ray tools in the opt-in `xray` category: `search_xray_traces` lists traces matching a filter expression, newest first, and `get_xray_trace` returns a trace as a tree of segments with timings, HTTP status and errors ([#1653](https://github.com/grafana/mcp-grafana/pull/1653))
+- Azure Monitor tools in the opt-in `azuremonitor` category: `query_azure_log_analytics` runs KQL against Log Analytics resources over a time range, and `query_azure_resource_graph` queries Azure Resource Graph, both with a row limit ([#1582](https://github.com/grafana/mcp-grafana/pull/1582))
+- `render_grafana_app` has a `query_datasource` source, in the opt-in `dsquery` category, that runs a query on any datasource and draws it with Grafana's own visualization Renderer in MCP hosts that support MCP Apps:
+  - The chart is picked from the shape of the data, with `type`, `unit` and `title` arguments to override it, and a failed query in a batch adds a note while the others still draw ([#1493](https://github.com/grafana/mcp-grafana/pull/1493), [#1497](https://github.com/grafana/mcp-grafana/pull/1497), [#1498](https://github.com/grafana/mcp-grafana/pull/1498), [#1499](https://github.com/grafana/mcp-grafana/pull/1499), [#1549](https://github.com/grafana/mcp-grafana/pull/1549))
+  - The user can refresh the view, pick its time range, zoom and pan, and pick another chart, and the model is told what the view shows and when it fails to load ([#1623](https://github.com/grafana/mcp-grafana/pull/1623), [#1633](https://github.com/grafana/mcp-grafana/pull/1633), [#1638](https://github.com/grafana/mcp-grafana/pull/1638), [#1651](https://github.com/grafana/mcp-grafana/pull/1651))
+  - A query block above the chart shows the queries, their range and series count, with a copy button ([#1648](https://github.com/grafana/mcp-grafana/pull/1648), [#1657](https://github.com/grafana/mcp-grafana/pull/1657))
+  - **Ask in chat** on a pinned tooltip sends that point to the conversation ([#1701](https://github.com/grafana/mcp-grafana/pull/1701))
+  - The Renderer is served as its own MCP resource and loaded only when a chart needs it, so the App HTML shrinks from 4.9 MB to 1.3 MB ([#1596](https://github.com/grafana/mcp-grafana/pull/1596), [#1617](https://github.com/grafana/mcp-grafana/pull/1617))
+- Empty `query_prometheus` and `query_loki_logs` results name the likely cause, such as a metric that doesn't exist (with a `_total` suggestion), a native histogram, an unknown label or a line filter that removed every line, with a stable `hints.reason` ([#1691](https://github.com/grafana/mcp-grafana/pull/1691), [#1700](https://github.com/grafana/mcp-grafana/pull/1700))
+- `--config` (or `GRAFANA_MCP_CONFIG`) selects tools from a YAML file with categories, mode, query, allow and deny lists. Unknown keys and names that would have no effect fail at startup, and flags set explicitly override the file ([#1689](https://github.com/grafana/mcp-grafana/pull/1689))
+- `--enable-write-tools` can keep any write tool that `--disable-write` removes, such as `update_dashboard` or `create_folder`, instead of only the alerting write and query tools ([#1600](https://github.com/grafana/mcp-grafana/pull/1600))
+- Per-user mode for shared streamable HTTP servers: `--require-user-credentials` refuses to start with a shared Grafana credential configured and rejects requests that carry no credential of their own with a 401. `--user-identity-headers` names extra headers, such as an auth proxy's, that count as a credential ([#1690](https://github.com/grafana/mcp-grafana/pull/1690))
+- `--log-tool-calls` logs one line per tool call with the caller's Grafana user, tool, org, result and duration. Arguments are never logged ([#1690](https://github.com/grafana/mcp-grafana/pull/1690))
+- `--server-auth-header` reads the server auth token from a header other than `Authorization`, leaving `Authorization` free for the user's own Grafana credential behind a proxy ([#1699](https://github.com/grafana/mcp-grafana/pull/1699))
+- `--prometheus-enforced-matchers` ANDs operator-set label matchers into every Prometheus query and discovery call, like `--loki-enforced-matchers`, and fails closed on queries it can't parse ([#1475](https://github.com/grafana/mcp-grafana/pull/1475))
+- An opt-in TSDB cardinality check for the Prometheus guardrail, with a counter that says why a query was let through when its cardinality couldn't be found ([#1561](https://github.com/grafana/mcp-grafana/pull/1561), [#1583](https://github.com/grafana/mcp-grafana/pull/1583))
+- `--dashboard-schema=v2` makes `update_dashboard` refuse to create new dashboards in the classic v1 format when Grafana serves dashboard schema v2, and returns a minimal v2 body to retry with. Existing dashboards save as before ([#1555](https://github.com/grafana/mcp-grafana/pull/1555))
+- `query_loki_logs` accepts `format: "loki"`, which returns Loki's native `query_range` response shape. The default output is unchanged ([#1572](https://github.com/grafana/mcp-grafana/pull/1572))
+- Grafana requests rate-limited with a 429 (or a 503 with `Retry-After`) are retried up to twice, honouring `Retry-After` ([#1613](https://github.com/grafana/mcp-grafana/pull/1613))
+
+### Fixed
+
+- Time ranges with only an end time start an hour before that end, not an hour before now, in the CloudWatch, Cloud Logging, Azure Monitor, InfluxDB, SQL, Tempo, X-Ray and Cloud Monitoring tools, so a past end no longer gives an inverted range ([#1674](https://github.com/grafana/mcp-grafana/pull/1674), [#1675](https://github.com/grafana/mcp-grafana/pull/1675), [#1677](https://github.com/grafana/mcp-grafana/pull/1677), [#1685](https://github.com/grafana/mcp-grafana/pull/1685))
+- Alerting:
+  - `alerting_manage_routing` reads notification policy trees with string matchers such as `severity="critical"`, instead of failing to decode them ([#1627](https://github.com/grafana/mcp-grafana/pull/1627))
+  - `alerting_rules_read` pages through rules until label selectors fill the limit, instead of dropping matches in later groups ([#1591](https://github.com/grafana/mcp-grafana/pull/1591))
+  - `get_contact_point` finds receivers the provisioning API omits, such as those imported from Mimir or Alertmanager ([#1629](https://github.com/grafana/mcp-grafana/pull/1629))
+  - Contact points of an Alertmanager datasource with no implementation set are read as Mimir/Cortex, as Grafana does, and an empty match returns `[]` instead of `null` ([#1552](https://github.com/grafana/mcp-grafana/pull/1552), [#1678](https://github.com/grafana/mcp-grafana/pull/1678))
+  - Permission errors from the provisioning API name the permissions Grafana checks, instead of `(status 403): {}` ([#1630](https://github.com/grafana/mcp-grafana/pull/1630))
+  - `alerting_rules_write` describes and checks the `no_data_state` and `exec_err_state` values Grafana accepts, in any letter case ([#1628](https://github.com/grafana/mcp-grafana/pull/1628))
+  - A 409 on alert rule update explains that the rule is provisioned and asks the user before editing it ([#1599](https://github.com/grafana/mcp-grafana/pull/1599))
+- Dashboards:
+  - `get_dashboard_panel_queries` and `run_panel_query` resolve library panels, which they returned nothing for or failed on ([#1611](https://github.com/grafana/mcp-grafana/pull/1611))
+  - `get_dashboard_summary` includes panels inside rows, with each panel's JSON path for `update_dashboard` patches ([#1672](https://github.com/grafana/mcp-grafana/pull/1672))
+- `query_prometheus` instant queries on a range vector, such as `up[5m]`, return every sample in the window, not just the last ([#1562](https://github.com/grafana/mcp-grafana/pull/1562))
+- `query_cloudwatch` keeps series separate when a query returns several, such as a `*` dimension value, instead of merging them into one ([#1540](https://github.com/grafana/mcp-grafana/pull/1540))
+- Bad arguments get clear errors instead of panics or silent misbehaviour: a negative `limit` in the Prometheus label and metadata listing tools, a negative `max_node_depth` in `query_pyroscope`, an unknown `queryType` in `query_loki_logs` and a missing `id` in `update_annotation` ([#1673](https://github.com/grafana/mcp-grafana/pull/1673), [#1684](https://github.com/grafana/mcp-grafana/pull/1684), [#1697](https://github.com/grafana/mcp-grafana/pull/1697), [#1639](https://github.com/grafana/mcp-grafana/pull/1639), [#1698](https://github.com/grafana/mcp-grafana/pull/1698))
+- `--grafana-timeout` applies to the datasource query, alerting, Pyroscope and org lookup clients, and defaults to 30s for every client, matching Grafana's data proxy timeout ([#1563](https://github.com/grafana/mcp-grafana/pull/1563), [#1566](https://github.com/grafana/mcp-grafana/pull/1566))
+- The docs index fetch and usage stats go through `GRAFANA_SOCKS5_PROXY` when it is set ([#1567](https://github.com/grafana/mcp-grafana/pull/1567))
+- Server instructions under `--disable-write` describe only the tools that are left, and no longer list the folder category ([#1600](https://github.com/grafana/mcp-grafana/pull/1600), [#1671](https://github.com/grafana/mcp-grafana/pull/1671))
+- `query_datasource` rounds its default query interval as Grafana does, so `$__rate_interval` queries over long ranges no longer fail to parse ([#1686](https://github.com/grafana/mcp-grafana/pull/1686))
+- `render_grafana_app` says it sent the result to the App rather than that it was displayed, so the model doesn't tell the user a chart is up before it draws ([#1702](https://github.com/grafana/mcp-grafana/pull/1702))
+- Failed `search_dashboards`, `search_folders` and `list_teams` calls no longer dump the Grafana client struct into the error ([#1609](https://github.com/grafana/mcp-grafana/pull/1609))
+
+### Changed
+
+- **Breaking:** `alerting_rules_read` list returns `{rules, truncated, next_cursor}` instead of an array, and `query_cloudwatch` always returns results under `series`. Agents pick up the new shapes from the tool descriptions; only code that parses the output directly must change ([#1591](https://github.com/grafana/mcp-grafana/pull/1591), [#1540](https://github.com/grafana/mcp-grafana/pull/1540))
+- **Breaking:** the default `--grafana-timeout` for the main Grafana client rises from 10s to 30s ([#1566](https://github.com/grafana/mcp-grafana/pull/1566))
+- Every tool is registered from one catalog. Go embedders call `tools.Resolve(tools.Policy{...}).Register(s)` instead of the `Add*Tools` functions ([#1600](https://github.com/grafana/mcp-grafana/pull/1600))
+
+### Security
+
+- Build with Go 1.26.11, including in the Docker images, and update `golang.org/x/crypto` and the Go base image digest ([#1564](https://github.com/grafana/mcp-grafana/pull/1564), [#1571](https://github.com/grafana/mcp-grafana/pull/1571), [#1692](https://github.com/grafana/mcp-grafana/pull/1692))
+
 ## [2.3.0] - 2026-11-10
 
 ### Added
@@ -747,6 +886,9 @@ This is the last 1.x release; the next release will be 2.0.
 
 - Upgrade Docker base image packages to resolve critical OpenSSL CVE-2025-15467 (CVSS 9.8) ([#551](https://github.com/grafana/mcp-grafana/pull/551))
 
+[2.6.0]: https://github.com/grafana/mcp-grafana/compare/v2.5.0...v2.6.0
+[2.5.0]: https://github.com/grafana/mcp-grafana/compare/v2.4.0...v2.5.0
+[2.4.0]: https://github.com/grafana/mcp-grafana/compare/v2.3.0...v2.4.0
 [2.3.0]: https://github.com/grafana/mcp-grafana/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/grafana/mcp-grafana/compare/v2.1.1...v2.2.0
 [2.1.1]: https://github.com/grafana/mcp-grafana/compare/v2.1.0...v2.1.1

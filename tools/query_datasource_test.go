@@ -29,7 +29,17 @@ func runQueryDatasource(t *testing.T, arguments, response string) (*mcp.CallTool
 	var posted map[string]any
 	grafana := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The handler runs outside the test goroutine, so it must not use require.
-		assert.Equal(t, "/api/ds/query", r.URL.Path)
+		// Only data source prom has a name; other lookups, and the frontend settings, are not found.
+		switch r.URL.Path {
+		case "/api/ds/query":
+		case "/api/datasources/uid/prom":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"uid":"prom","name":"Prometheus"}`))
+			return
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		body, _ := io.ReadAll(r.Body)
 		assert.NoError(t, json.Unmarshal(body, &posted))
 		w.Header().Set("Content-Type", "application/json")
@@ -37,6 +47,7 @@ func runQueryDatasource(t *testing.T, arguments, response string) (*mcp.CallTool
 	}))
 	t.Cleanup(grafana.Close)
 	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: grafana.URL})
+	ctx = mcpgrafana.WithGrafanaClient(ctx, mcpgrafana.NewGrafanaClient(ctx, grafana.URL, "", nil))
 	result, err := QueryDatasource.Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
 		Name: "query_datasource", Arguments: json.RawMessage(arguments),
 	}})
@@ -73,8 +84,39 @@ func TestQueryDatasourceResult(t *testing.T) {
 	assert.Equal(t, map[string]any{"uid": "prom"}, first["datasource"])
 	assert.Equal(t, float64(defaultDSMaxDataPoints), first["maxDataPoints"])
 	assert.Equal(t, "{{job}}", first["legendFormat"])
-	rangeMs := content.Data.Range.To - content.Data.Range.From
-	assert.Equal(t, float64(rangeMs/defaultDSMaxDataPoints), first["intervalMs"])
+	// 6h over 1000 points is 21.6s, which Grafana rounds to 20s.
+	assert.Equal(t, float64(20000), first["intervalMs"])
+}
+
+func TestQueryDatasourceName(t *testing.T) {
+	result, _, err := runQueryDatasource(t, `{"datasourceUid":"prom","queries":[{"refId":"A","expr":"up"}]}`, dsQueryResponse)
+	require.NoError(t, err)
+	assert.Equal(t, "Prometheus", result.StructuredContent.(*QueryDatasourceResult).DatasourceName)
+}
+
+func TestQueryDatasourceNameMissing(t *testing.T) {
+	// A data source the lookup cannot find still charts, without a name.
+	result, _, err := runQueryDatasource(t, `{"datasourceUid":"other","queries":[{"refId":"A","expr":"up"}]}`, dsQueryResponse)
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	assert.Empty(t, result.StructuredContent.(*QueryDatasourceResult).DatasourceName)
+}
+
+func TestDSIntervalMsRoundsAsGrafana(t *testing.T) {
+	// The range over 1000 points, rounded as rangeutil.roundInterval of Grafana. An unrounded 7d interval (604.8s) makes
+	// the Prometheus data source expand $__rate_interval to 10m19.8s, which PromQL rejects.
+	for _, tc := range []struct {
+		span time.Duration
+		want int64
+	}{
+		{15 * time.Minute, 1000},
+		{time.Hour, 5000},
+		{6 * time.Hour, 20000},
+		{24 * time.Hour, 60000},
+		{7 * 24 * time.Hour, 600000},
+	} {
+		assert.Equal(t, tc.want, dsIntervalMs(tc.span.Milliseconds(), defaultDSMaxDataPoints), tc.span.String())
+	}
 }
 
 func TestQueryDatasourceGrafanaURL(t *testing.T) {
@@ -257,13 +299,12 @@ func TestQueryDatasourceTypeAndUnit(t *testing.T) {
 	assert.Equal(t, "streamgraph", content.Chart)
 	assert.Equal(t, "grafana-echartsstream-panel", content.Panel.Type)
 	assert.Equal(t, map[string]any{"streamChartType": "river"}, content.Panel.Options)
-	require.NotNil(t, content.Panel.FieldConfig)
-	assert.Equal(t, "reqps", content.Panel.FieldConfig.Defaults.Unit)
+	unit := map[string]any{"defaults": map[string]any{"unit": "reqps"}}
+	assert.Equal(t, unit, content.Panel.FieldConfig)
 	require.NotEmpty(t, content.Alternatives)
 	for _, alternative := range content.Alternatives {
 		assert.NotEqual(t, "streamgraph", alternative.Chart)
-		require.NotNil(t, alternative.Panel.FieldConfig)
-		assert.Equal(t, "reqps", alternative.Panel.FieldConfig.Defaults.Unit)
+		assert.Equal(t, unit, alternative.Panel.FieldConfig)
 	}
 	body, err := json.Marshal(content)
 	require.NoError(t, err)
@@ -290,7 +331,7 @@ func TestQueryDatasourceNoRowsDoesNotCheckType(t *testing.T) {
 
 func TestQueryDatasourceRejectsUnknownType(t *testing.T) {
 	result, posted, err := runQueryDatasource(t,
-		`{"datasourceUid":"prom","type":"gauge","queries":[{"refId":"A"}]}`, dsQueryResponse)
+		`{"datasourceUid":"prom","type":"pie","queries":[{"refId":"A"}]}`, dsQueryResponse)
 	if err == nil {
 		require.True(t, result.IsError)
 	}
@@ -298,7 +339,9 @@ func TestQueryDatasourceRejectsUnknownType(t *testing.T) {
 	body, err := json.Marshal(QueryDatasource.Tool.InputSchema)
 	require.NoError(t, err)
 	assert.Contains(t, string(body), `"sankey"`)
-	assert.Contains(t, string(body), `Each chart needs: timeseries (a time field and number fields)`)
+	// tool.50: the description of type does not list the data that each chart needs.
+	assert.Contains(t, string(body), `"description":"Optional chart to draw. With no type, the chart comes from the data. get_chart_options gives the data that a chart needs."`)
+	assert.NotContains(t, string(body), "a time field and number fields")
 }
 
 func TestQueryDatasourceTypeMismatchWhenNoChartFits(t *testing.T) {
@@ -363,4 +406,56 @@ func TestQueryDatasourceStatusWithoutResults(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestQueryDatasourcePicksStatForOneRow(t *testing.T) {
+	// One row matches the single-value rule of pick.json, which picks stat.
+	response := `{"results":{"A":{"status":200,"frames":[{"schema":{"refId":"A","fields":[{"name":"time","type":"time"},{"name":"value","type":"number"}]},"data":{"values":[[1700000000000],[1.5]]}}]}}}`
+	result, _, err := runQueryDatasource(t, `{"datasourceUid":"prom","queries":[{"refId":"A"}]}`, response)
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	assert.Equal(t, "stat", result.StructuredContent.(*QueryDatasourceResult).Chart)
+
+	result, posted, err := runQueryDatasource(t, `{"datasourceUid":"prom","type":"stat","queries":[{"refId":"A"}]}`, response)
+	require.NoError(t, err)
+	assert.False(t, result.IsError)
+	assert.NotNil(t, posted)
+}
+
+// query_datasource posts through doDSQueryRaw, so --loki-enforced-matchers applies to it: dsquery in the default set
+// is no way around the enforcement (#1821).
+func TestQueryDatasourceAppliesLokiEnforcedMatchers(t *testing.T) {
+	var posted map[string]any
+	grafana := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/datasources/uid/logs":
+			_, _ = w.Write([]byte(`{"uid":"logs","name":"Loki","type":"loki"}`))
+		case "/api/ds/query":
+			body, _ := io.ReadAll(r.Body)
+			assert.NoError(t, json.Unmarshal(body, &posted))
+			_, _ = w.Write([]byte(dsQueryResponse))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(grafana.Close)
+	call := func(arguments string) (*mcp.CallToolResult, error) {
+		return QueryDatasource.Handler(enforceTestCtx(grafana, true), &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
+			Name: "query_datasource", Arguments: json.RawMessage(arguments),
+		}})
+	}
+
+	_, err := call(`{"datasourceUid":"logs","queries":[{"refId":"A","expr":"{app=\"secret\"}"}]}`)
+	require.NoError(t, err)
+	require.NotNil(t, posted, "the query reached /api/ds/query")
+	expr := posted["queries"].([]any)[0].(map[string]any)["expr"].(string)
+	assert.Contains(t, expr, `agent_safe="true"`, "the enforced matcher is in the LogQL that Grafana gets")
+
+	// A Loki query that the matchers cannot go into is refused, not sent.
+	posted = nil
+	result, err := call(`{"datasourceUid":"logs","queries":[{"refId":"A","rawSql":"select 1"}]}`)
+	refused := err != nil || (result != nil && result.IsError)
+	assert.True(t, refused)
+	assert.Nil(t, posted)
 }

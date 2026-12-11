@@ -2,12 +2,14 @@ package mcpgrafana
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -16,6 +18,7 @@ import (
 	"os"
 	"reflect"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,6 +29,7 @@ import (
 	"github.com/go-openapi/strfmt"
 	"github.com/grafana/grafana-openapi-client-go/client"
 	"github.com/grafana/incident-go"
+	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/prometheus/prometheus/model/labels"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -70,24 +74,27 @@ func getEnv(key string) string {
 	return v
 }
 
-func urlAndAPIKeyFromEnv(logger *slog.Logger) (string, string) {
+func urlAndAPIKeyFromEnv(logger *slog.Logger) (url, apiKey, tokenFile string) {
 	u := normalizeGrafanaURL(getEnv(grafanaURLEnvVar))
 
 	// Check for the new service account token environment variable first.
-	apiKey := getEnv(grafanaServiceAccountTokenEnvVar)
+	apiKey = getEnv(grafanaServiceAccountTokenEnvVar)
 	if apiKey != "" {
-		return u, apiKey
+		return u, apiKey, ""
 	}
 
-	// Next, check for a file-based service account token. This is read fresh on
-	// every call so that rotated tokens (e.g. a Kubernetes Secret mounted as a
-	// volume) are picked up without restarting the server. See issue #800.
-	if tokenFile := getEnv(grafanaServiceAccountTokenFileEnvVar); tokenFile != "" {
-		token, err := os.ReadFile(tokenFile)
+	// Next, check for a file-based service account token. The value is resolved
+	// once here so the HTTP transports and the startup clients authenticate as
+	// before; the path is also carried on GrafanaConfig so that stdio re-reads
+	// it per request (see TokenFileRefreshMiddleware) and a rotated token (e.g. a
+	// Kubernetes Secret mounted as a volume) is picked up without a restart.
+	// See issue #800.
+	if file := getEnv(grafanaServiceAccountTokenFileEnvVar); file != "" {
+		token, err := os.ReadFile(file)
 		if err != nil {
-			logger.Warn("Failed to read GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE, ignoring", "path", tokenFile, "error", err)
+			logger.Warn("Failed to read GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE, ignoring", "path", file, "error", err)
 		} else if apiKey = strings.TrimSpace(string(token)); apiKey != "" {
-			return u, apiKey
+			return u, apiKey, file
 		}
 	}
 
@@ -97,7 +104,7 @@ func urlAndAPIKeyFromEnv(logger *slog.Logger) (string, string) {
 		logger.Warn("GRAFANA_API_KEY is deprecated, please use GRAFANA_SERVICE_ACCOUNT_TOKEN instead. See https://grafana.com/docs/grafana/latest/administration/service-accounts/#add-a-token-to-a-service-account-in-grafana for details on creating service account tokens.")
 	}
 
-	return u, apiKey
+	return u, apiKey, ""
 }
 
 func userAndPassFromEnv() *url.Userinfo {
@@ -305,6 +312,10 @@ type GrafanaConfig struct {
 	// It may be empty if we are using on-behalf-of auth.
 	APIKey string
 
+	// TokenFile, when set, is re-read on every request so a rotated token is
+	// picked up without a restart.
+	TokenFile string
+
 	// Credentials if user is using basic auth
 	BasicAuth *url.Userinfo
 
@@ -453,8 +464,9 @@ type GrafanaConfig struct {
 
 	// DashboardSchema, when DashboardSchemaV2, makes update_dashboard reject a
 	// classic v1 (panels[]) body that would create a new dashboard on a Grafana
-	// that serves a v2 dashboard API. Existing dashboards, v2 bodies and
-	// Grafanas without v2 are unaffected. Empty (default) changes nothing.
+	// that serves a v2 dashboard API, and save_chart create its new dashboards
+	// as v2. Existing dashboards, v2 bodies and Grafanas without v2 are
+	// unaffected. Empty (default) changes nothing.
 	DashboardSchema string
 
 	// BaseTransport is an optional base HTTP transport used as the innermost
@@ -1135,8 +1147,8 @@ func BuildTransport(cfg *GrafanaConfig, base http.RoundTripper, opts ...Transpor
 }
 
 // Gets info from environment
-func extractKeyGrafanaInfoFromEnv(logger *slog.Logger) (url, apiKey string, auth *url.Userinfo, orgId int64) {
-	url, apiKey = urlAndAPIKeyFromEnv(logger)
+func extractKeyGrafanaInfoFromEnv(logger *slog.Logger) (url, apiKey, tokenFile string, auth *url.Userinfo, orgId int64) {
+	url, apiKey, tokenFile = urlAndAPIKeyFromEnv(logger)
 	if url == "" {
 		url = defaultGrafanaURL
 	}
@@ -1153,7 +1165,7 @@ func extractKeyGrafanaInfoFromReq(req *http.Request, logger *slog.Logger) (grafa
 		// Never consult credentials from the environment for a selected target.
 		return overrideURL, apiKeyFromHeaders(req), nil, orgIdFromHeaders(req, logger)
 	}
-	eUrl, eApiKey, eAuth, eOrgId := extractKeyGrafanaInfoFromEnv(logger)
+	eUrl, eApiKey, _, eAuth, eOrgId := extractKeyGrafanaInfoFromEnv(logger)
 	username, password, _ := req.BasicAuth()
 
 	grafanaUrl = eUrl
@@ -1194,7 +1206,7 @@ var ExtractGrafanaInfoFromEnv StdioContextFunc = func(ctx context.Context) conte
 	config := GrafanaConfigFromContext(ctx)
 	logger := config.LoggerOrDefault()
 
-	u, apiKey, basicAuth, orgID := extractKeyGrafanaInfoFromEnv(logger)
+	u, apiKey, tokenFile, basicAuth, orgID := extractKeyGrafanaInfoFromEnv(logger)
 	parsedURL, err := url.Parse(u)
 	if err != nil {
 		panic(fmt.Errorf("invalid Grafana URL %s: %w", u, err))
@@ -1202,13 +1214,99 @@ var ExtractGrafanaInfoFromEnv StdioContextFunc = func(ctx context.Context) conte
 
 	extraHeaders := extraHeadersFromEnv(logger)
 
-	logger.Info("Using Grafana configuration", "url", parsedURL.Redacted(), "api_key_set", apiKey != "", "basic_auth_set", basicAuth != nil, "org_id", orgID, "extra_headers_count", len(extraHeaders))
+	logger.Info("Using Grafana configuration", "url", parsedURL.Redacted(), "api_key_set", apiKey != "", "token_file_set", tokenFile != "", "basic_auth_set", basicAuth != nil, "org_id", orgID, "extra_headers_count", len(extraHeaders))
 	config.URL = u
 	config.APIKey = apiKey
+	config.TokenFile = tokenFile
 	config.BasicAuth = basicAuth
 	config.OrgID = orgID
 	config.ExtraHeaders = extraHeaders
 	return WithGrafanaConfig(ctx, config)
+}
+
+// TokenFileRefreshMiddleware re-reads config.TokenFile on every call. The HTTP
+// transports already resolve the token per request, so register it for stdio
+// only. An unreadable or empty file keeps the token last applied and never
+// fails the call: a Kubernetes Secret mounted as a volume is briefly empty or
+// half-written while it is updated.
+func TokenFileRefreshMiddleware() mcp.Middleware {
+	var (
+		mu             sync.Mutex
+		applied        string
+		seeded         bool
+		cachedIncident *incident.Client // rebuilt client for applied; nil when stale
+	)
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			cfg := GrafanaConfigFromContext(ctx)
+			if cfg.TokenFile == "" {
+				return next(ctx, method, req)
+			}
+
+			// Seed from the token resolved at startup, so a file that is
+			// unreadable on the very first call still authenticates.
+			mu.Lock()
+			if !seeded {
+				applied = cfg.APIKey
+				seeded = true
+			}
+			previous := applied
+			mu.Unlock()
+
+			token, err := os.ReadFile(cfg.TokenFile)
+			apiKey := strings.TrimSpace(string(token))
+			if err != nil || apiKey == "" {
+				if err != nil {
+					cfg.LoggerOrDefault().Warn("Failed to re-read GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE, keeping the previous token", "path", cfg.TokenFile, "error", err)
+				} else {
+					cfg.LoggerOrDefault().Warn("GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE is empty, keeping the previous token", "path", cfg.TokenFile)
+				}
+				apiKey = previous
+				if apiKey == "" {
+					return next(ctx, method, req)
+				}
+			}
+
+			// Always carry the token on the request context: the tool call needs
+			// it even when it is unchanged since the last call.
+			startupKey := cfg.APIKey
+			cfg.APIKey = apiKey
+			ctx = WithGrafanaConfig(ctx, cfg)
+
+			_, hasIncident := ctx.Value(incidentClientKey{}).(*incident.Client)
+			// True for every call whose token differs from the startup client's,
+			// not only the call that observed the rotation: each call starts from
+			// the startup context, so the rebuilt client must be injected again.
+			needsInjection := hasIncident && apiKey != startupKey
+
+			mu.Lock()
+			if apiKey != applied {
+				applied = apiKey
+				cachedIncident = nil
+			}
+			cached := cachedIncident
+			mu.Unlock()
+
+			// The Incident client bakes its bearer token in when it is built, so
+			// the startup client keeps the token it saw then. Reuse the cached
+			// rebuild while the token is unchanged.
+			if needsInjection {
+				if cached == nil {
+					cached = newIncidentClientFromConfig(ctx, cfg.URL, apiKey)
+					// Cache only if the token applied is still this one: a
+					// concurrent call may have applied a newer token while this
+					// client was built, and caching it would then go stale.
+					mu.Lock()
+					if apiKey == applied {
+						cachedIncident = cached
+					}
+					mu.Unlock()
+				}
+				ctx = context.WithValue(ctx, incidentClientKey{}, cached)
+			}
+			return next(ctx, method, req)
+		}
+	}
 }
 
 // httpContextFunc extracts or modifies the context for HTTP-based transports
@@ -1307,16 +1405,31 @@ type GrafanaClient struct {
 	// settingsConfig is the configuration used to fetch /api/frontend/settings
 	// lazily, on the first read of the public URL or version.
 	settingsConfig *GrafanaConfig
+
+	// identity caches /api/user for the tool call log; nil means no cache.
+	identity *identityCache
+
+	// permissions caches the caller's actions for the tool permission filter;
+	// nil means no cache.
+	permissions *permissionsCache
 }
 
 // loadSharedSettings returns the org-independent frontend settings for this
 // client's Grafana instance, fetching them on first use. Successful fetches
 // are cached per Grafana URL, so later calls cost nothing.
-func (gc *GrafanaClient) loadSharedSettings() (sharedSettings, bool) {
+func (gc *GrafanaClient) loadSharedSettings(ctx context.Context) (sharedSettings, bool) {
 	if gc.settingsConfig == nil {
 		return sharedSettings{}, false
 	}
-	return cachedSharedSettings(gc.settingsConfig)
+	config := *gc.settingsConfig
+	requestConfig := GrafanaConfigFromContext(ctx)
+	// Shared clients keep connection settings. The lazy fetch still needs
+	// the credentials of the request that triggered it.
+	if requestConfig.AccessToken != "" || requestConfig.IDToken != "" {
+		config.AccessToken = requestConfig.AccessToken
+		config.IDToken = requestConfig.IDToken
+	}
+	return cachedSharedSettings(&config)
 }
 
 // GrafanaPublicURL returns the public-facing URL of the Grafana instance for
@@ -1333,7 +1446,7 @@ func GrafanaPublicURL(ctx context.Context) string {
 	if gc.PublicURL != "" {
 		return gc.PublicURL
 	}
-	settings, ok := gc.loadSharedSettings()
+	settings, ok := gc.loadSharedSettings(ctx)
 	if !ok {
 		return ""
 	}
@@ -1354,6 +1467,19 @@ func makeBasePath(path string) string {
 // but omits a field IS cached: "this instance does not report a version" is a
 // real answer, and re-asking on every call would not produce a better one.
 var sharedSettingsCache sync.Map // map[string]sharedSettings (grafanaURL -> settings)
+
+// ResetFrontendSettingsCacheForTesting forgets every cached
+// /api/frontend/settings answer: the public URL, the version and the namespace.
+// Exported for testing only.
+//
+// The caches are keyed by Grafana URL and live for the process. Tests start
+// many fake Grafana servers on 127.0.0.1 with random ports, and a port can be
+// reused by a later server. Without a reset, that server's test reads the
+// answer of the earlier one.
+func ResetFrontendSettingsCacheForTesting() {
+	sharedSettingsCache.Clear()
+	namespaceCache.Purge()
+}
 
 // frontendSettingsFlight deduplicates concurrent /api/frontend/settings fetches,
 // preventing thundering-herd HTTP requests and races where a failing goroutine
@@ -1381,10 +1507,46 @@ type settingsResult struct {
 	err      error
 }
 
-// frontendSettingsKey builds the (URL, OrgID) cache key shared by the
-// namespace cache and the fetch singleflight.
-func frontendSettingsKey(grafanaURL string, orgID int64) string {
-	return fmt.Sprintf("%s|%d", grafanaURL, orgID)
+// inertForwardedHeaders are trace-propagation headers that an operator may still
+// list in GRAFANA_FORWARD_HEADERS (older docs recommended it) but that never
+// identify a caller.
+var inertForwardedHeaders = []string{"traceparent", "tracestate", "baggage"}
+
+// frontendSettingsKey builds the cache key shared by the namespace cache and
+// the fetch singleflight: (URL, OrgID), plus a credential fingerprint when no
+// org is pinned.
+//
+// With an OrgID the request carries X-Grafana-Org-Id, so the namespace is a
+// property of (URL, OrgID) alone. Without one, Grafana answers for the org the
+// credential itself belongs to (a service-account token is bound to one org, a
+// user to their current org), so callers with different credentials must not
+// share a slot.
+//
+// On-behalf-of tokens are deliberately not part of the fingerprint, matching
+// the client cache key (see withoutOnBehalfOfTokens): they rotate, and keying
+// on them would turn every rotation into another settings fetch. Neither are
+// W3C trace headers: they change on every request and say nothing about the
+// caller (see inertForwardedHeaders). Any other forwarded header is part of
+// the caller's identity as far as this key can tell, so one that changes on
+// every request costs a settings fetch per call, as it already costs a client.
+func frontendSettingsKey(cfg *GrafanaConfig) string {
+	if cfg.OrgID != 0 {
+		return fmt.Sprintf("%s|%d", cfg.URL, cfg.OrgID)
+	}
+	h := sha256.New()
+	h.Write([]byte(cfg.APIKey + "\x00"))
+	if cfg.BasicAuth != nil {
+		password, _ := cfg.BasicAuth.Password()
+		h.Write([]byte(cfg.BasicAuth.Username() + "\x00" + password))
+	}
+	h.Write([]byte{0})
+	for _, name := range slices.Sorted(maps.Keys(cfg.ExtraHeaders)) {
+		if slices.ContainsFunc(inertForwardedHeaders, func(inert string) bool { return strings.EqualFold(inert, name) }) {
+			continue
+		}
+		h.Write([]byte(name + "\x00" + cfg.ExtraHeaders[name] + "\x00"))
+	}
+	return fmt.Sprintf("%s|0|%x", cfg.URL, h.Sum(nil)[:8])
 }
 
 // loadFrontendSettings fetches /api/frontend/settings and populates every cache
@@ -1393,10 +1555,11 @@ func frontendSettingsKey(grafanaURL string, orgID int64) string {
 // requested, so one round trip serves the public URL, the version, and the
 // namespace instead of one round trip each.
 //
-// Concurrent callers for the same (URL, OrgID) are coalesced via singleflight.
+// Concurrent callers with the same frontendSettingsKey are coalesced via
+// singleflight.
 // Failures are not cached.
 func loadFrontendSettings(cfg *GrafanaConfig) (frontendSettings, error) {
-	key := frontendSettingsKey(cfg.URL, cfg.OrgID)
+	key := frontendSettingsKey(cfg)
 
 	result, _, _ := frontendSettingsFlight.Do(key, func() (any, error) {
 		// Double-check the caches inside the singleflight: another goroutine may
@@ -1404,11 +1567,11 @@ func loadFrontendSettings(cfg *GrafanaConfig) (frontendSettings, error) {
 		// starting. The namespace and the shared fields are cached separately, so
 		// the fetch is only skippable when both are present.
 		if cachedShared, sharedOK := sharedSettingsCache.Load(cfg.URL); sharedOK {
-			if cachedNS, nsOK := namespaceCache.Load(key); nsOK {
+			if cachedNS, nsOK := namespaceCache.Get(key); nsOK {
 				s := cachedShared.(sharedSettings)
 				return settingsResult{frontendSettings{
 					AppURL:    s.AppURL,
-					Namespace: cachedNS.(string),
+					Namespace: cachedNS,
 					Version:   s.Version,
 				}, nil}, nil
 			}
@@ -1434,7 +1597,7 @@ func loadFrontendSettings(cfg *GrafanaConfig) (frontendSettings, error) {
 		// An absent namespace is not cached: unlike the version, there is a
 		// cheap org-derived fallback, and caching the miss would pin it.
 		if settings.Namespace != "" {
-			namespaceCache.Store(key, settings.Namespace)
+			namespaceCache.Add(key, settings.Namespace)
 		}
 
 		return settingsResult{settings, nil}, nil
@@ -1550,15 +1713,22 @@ func doFetchFrontendSettings(ctx context.Context, cfg *GrafanaConfig) (frontendS
 	}, nil
 }
 
-// namespaceCache caches the Kubernetes-style namespace per (Grafana URL, OrgID).
-// Unlike the public URL and version, the namespace depends on the org, so the
-// cache key includes the OrgID and this cache stays separate from
-// sharedSettingsCache. Only non-empty results from frontend settings are cached;
+// namespaceCache caches the Kubernetes-style namespace per frontendSettingsKey:
+// (Grafana URL, OrgID), and also the caller's credentials when no OrgID is set.
+// Unlike the public URL and version, the namespace depends on the org, so this
+// cache stays separate from sharedSettingsCache. Only non-empty results from frontend settings are cached;
 // the OrgID-derived fallback is cheap and recomputed on each miss.
 //
 // Entries are written by loadFrontendSettings, so a fetch made for any consumer
 // of /api/frontend/settings warms this cache too.
-var namespaceCache sync.Map // map[string]string ("URL|orgID" -> namespace)
+//
+// It is bounded like the client caches: with no OrgID the key varies with the
+// caller's forwarded headers, so a header that changes on every request (a
+// request ID, say) would otherwise add an entry per call.
+var namespaceCache = func() *lru.Cache[string, string] {
+	c, _ := lru.New[string, string](clientCacheMaxSize) // fails only for a non-positive size
+	return c
+}()
 
 // orgNamespace derives a Kubernetes-style namespace from an org ID, matching
 // Grafana authlib's OrgNamespaceFormatter (org 1 / unset maps to "default").
@@ -1581,7 +1751,8 @@ func orgNamespace(orgID int64) string {
 //
 // It resolves the namespace reported by /api/frontend/settings, which is correct
 // for both single-tenant ("default" / "org-N") and Grafana Cloud ("stacks-{id}"),
-// caching successful results per (URL, OrgID).
+// caching successful results per frontendSettingsKey (URL and OrgID, plus the
+// caller's credentials when no OrgID is set).
 //
 // If the settings endpoint cannot be reached (transport/network/non-200), it
 // returns an error rather than guessing: the namespace field predates every
@@ -1589,7 +1760,7 @@ func orgNamespace(orgID int64) string {
 // new enough to serve those APIs reports it, and guessing the OrgID-derived
 // namespace would silently misroute on Grafana Cloud (where it is "stacks-{id}",
 // not "org-N"). Because successful lookups are cached for the process lifetime,
-// the cost of requiring success is at most one settings call per (URL, OrgID).
+// the cost of requiring success is at most one settings call per cache key.
 //
 // The one exception is a reachable instance that returns settings WITHOUT a
 // namespace: that means a pre-v10.2.3 Grafana. Such an instance serves no
@@ -1599,9 +1770,9 @@ func orgNamespace(orgID int64) string {
 func GrafanaNamespace(ctx context.Context) (string, error) {
 	cfg := GrafanaConfigFromContext(ctx)
 
-	key := frontendSettingsKey(cfg.URL, cfg.OrgID)
-	if cached, ok := namespaceCache.Load(key); ok {
-		return cached.(string), nil
+	key := frontendSettingsKey(&cfg)
+	if cached, ok := namespaceCache.Get(key); ok {
+		return cached, nil
 	}
 
 	settings, err := loadFrontendSettings(&cfg)
@@ -1645,7 +1816,7 @@ func GrafanaVersion(ctx context.Context) string {
 	var settings sharedSettings
 	var ok bool
 	if gc != nil && gc.settingsConfig != nil {
-		settings, ok = gc.loadSharedSettings()
+		settings, ok = gc.loadSharedSettings(ctx)
 	} else {
 		cfg := GrafanaConfigFromContext(ctx)
 		settings, ok = cachedSharedSettings(&cfg)
@@ -1865,6 +2036,8 @@ func NewGrafanaClient(ctx context.Context, grafanaURL, apiKey string, auth *url.
 	gc := &GrafanaClient{
 		GrafanaHTTPAPI: grafanaClient,
 		settingsConfig: fetchCfg,
+		identity:       &identityCache{},
+		permissions:    &permissionsCache{},
 	}
 	// Fill the fields from the cache only; a miss is fetched on first use.
 	if cached, ok := sharedSettingsCache.Load(grafanaURL); ok {
@@ -1881,7 +2054,7 @@ func NewGrafanaClient(ctx context.Context, grafanaURL, apiKey string, auth *url.
 var ExtractGrafanaClientFromEnv StdioContextFunc = func(ctx context.Context) context.Context {
 	// Extract transport config from env vars
 	logger := LoggerFromContext(ctx)
-	grafanaURL, apiKey := urlAndAPIKeyFromEnv(logger)
+	grafanaURL, apiKey, _ := urlAndAPIKeyFromEnv(logger)
 	if grafanaURL == "" {
 		grafanaURL = defaultGrafanaURL
 	}
@@ -2005,7 +2178,15 @@ func newIncidentClient(incidentURL, apiKey string) (*incident.Client, []Transpor
 var ExtractIncidentClientFromEnv StdioContextFunc = func(ctx context.Context) context.Context {
 	config := GrafanaConfigFromContext(ctx)
 	logger := config.LoggerOrDefault()
-	grafanaURL, apiKey := urlAndAPIKeyFromEnv(logger)
+	grafanaURL, apiKey, _ := urlAndAPIKeyFromEnv(logger)
+	return context.WithValue(ctx, incidentClientKey{}, newIncidentClientFromConfig(ctx, grafanaURL, apiKey))
+}
+
+// newIncidentClientFromConfig builds an Incident client for grafanaURL and
+// apiKey, applying the transport implied by the GrafanaConfig in ctx.
+func newIncidentClientFromConfig(ctx context.Context, grafanaURL, apiKey string) *incident.Client {
+	config := GrafanaConfigFromContext(ctx)
+	logger := config.LoggerOrDefault()
 	if grafanaURL == "" {
 		grafanaURL = defaultGrafanaURL
 	}
@@ -2025,8 +2206,7 @@ var ExtractIncidentClientFromEnv StdioContextFunc = func(ctx context.Context) co
 		client.HTTPClient.Transport = failClosedTransport(fmt.Errorf("grafana URL override transport could not be built"))
 	}
 	rejectIncidentErrorStatuses(client)
-
-	return context.WithValue(ctx, incidentClientKey{}, client)
+	return client
 }
 
 // ExtractIncidentClientFromHeaders is a HTTPContextFunc that creates and injects a Grafana Incident client into the context.

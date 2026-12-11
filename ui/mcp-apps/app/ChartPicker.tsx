@@ -22,6 +22,8 @@ const LABELS: Record<string, string> = {
   parallel: 'Parallel coordinates',
   streamgraph: 'Streamgraph',
   bubble: 'Bubble',
+  gauge: 'Gauge',
+  stat: 'Stat',
 };
 
 /** The display name of a chart; a chart this list lacks shows its ID. */
@@ -42,6 +44,7 @@ export function ChartPicker({
   return (
     <Picker
       label="Chart"
+      align="start"
       triggerLabel={`Chart: ${chartLabel(value)}`}
       options={options.map((chart) => ({ value: chart, label: chartLabel(chart) }))}
       value={value}

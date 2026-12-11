@@ -32,7 +32,7 @@ import (
 	sdkresource "go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/semconv/v1.40.0/mcpconv"
-	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.45.0"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -416,6 +416,10 @@ var toolMetricDims = map[string]metricDimSet{
 	"alerting_manage_routing": {operations: ValueSet(
 		"get_notification_policies", "get_contact_points", "get_contact_point",
 		"get_time_intervals", "get_time_interval",
+	)},
+	"get_dbo11y_instance_detail": {operations: ValueSet("sessions", "wait_events")},
+	"get_dbo11y_query_detail": {operations: ValueSet(
+		"samples", "explain_plan", "wait_events", "schema", "timeline",
 	)},
 	"agento11y_manage_conversations": {operations: ValueSet("list", "search", "get")},
 	"agento11y_manage_generations":   {operations: ValueSet("get", "scores")},

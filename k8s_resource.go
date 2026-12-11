@@ -1,6 +1,9 @@
 package mcpgrafana
 
-import "fmt"
+import (
+	"fmt"
+	"net/url"
+)
 
 // APIGroupList represents the response from GET /apis (Kubernetes API discovery).
 type APIGroupList struct {
@@ -32,7 +35,7 @@ type ResourceDescriptor struct {
 // BasePath returns the API path prefix for this resource, including namespace.
 // For example: /apis/dashboard.grafana.app/v2beta1/namespaces/default/dashboards
 func (d ResourceDescriptor) BasePath(namespace string) string {
-	return fmt.Sprintf("/apis/%s/%s/namespaces/%s/%s", d.Group, d.Version, namespace, d.Resource)
+	return fmt.Sprintf("/apis/%s/%s/namespaces/%s/%s", d.Group, d.Version, url.PathEscape(namespace), d.Resource)
 }
 
 // ResourceRegistry maps API group names to their available resources and versions.

@@ -1,3 +1,4 @@
+@import './theme.generated.css';
 /* Reference the woff2 files directly: @fontsource's stylesheets also list a woff
    fallback, and apps inline every asset, so each would ship both formats. */
 @font-face { font-family: 'Inter'; font-style: normal; font-display: swap; font-weight: 400; src: url('@fontsource/inter/files/inter-latin-400-normal.woff2') format('woff2'); }
@@ -6,21 +7,22 @@
 @keyframes mcp-spin { to { transform: rotate(360deg); } }
 :root, [data-color-mode='light'] {
   color-scheme: light;
-  --mcp-background: #fff; --mcp-foreground: #22252b; --mcp-inset: #f4f5f5;
-  --mcp-border: #d9dce0; --mcp-input-border: #a8adb3; --mcp-ring: #3d71d9;
-  --mcp-muted: #f1f2f3; --mcp-muted-foreground: #4d535b; --mcp-accent: #e8ebef;
-  --mcp-primary: #1f5fbf; --mcp-primary-hover: #194f9f; --mcp-primary-text: #fff;
+  /* The neutrals come from the visual refresh theme: theme.generated.css. */
+  --mcp-ring: #3d71d9;
   --mcp-success: #208549; --mcp-success-text: #176a3a; --mcp-error: #ce354d;
   --mcp-error-text: #a32238; --mcp-info: #3274c8; --mcp-info-text: #245eaa;
+  --mcp-warning: #b37d10; --mcp-warning-text: #8a5f00;
 }
 [data-color-mode='dark'] {
   color-scheme: dark;
-  --mcp-background: #181b1f; --mcp-foreground: #f1f2f3; --mcp-inset: #22262b;
-  --mcp-border: #454b53; --mcp-input-border: #767e87; --mcp-ring: #79a7fa;
-  --mcp-muted: #2b3036; --mcp-muted-foreground: #b4bac2; --mcp-accent: #39414a;
-  --mcp-primary: #5794ed; --mcp-primary-hover: #77a9f0; --mcp-primary-text: #111820;
+  /* The theme's strong border is under 3 to 1 on the dark background. */
+  --mcp-input-border: #767e87; --mcp-ring: #79a7fa;
+  /* Save fields need the same contrast correction, including on hover. */
+  --mcp-field-border: var(--mcp-input-border);
+  --mcp-field-border-hover: var(--mcp-input-border);
   --mcp-success: #56c785; --mcp-success-text: #79d9a0; --mcp-error: #ff7384;
   --mcp-error-text: #ff9aa6; --mcp-info: #75adf0; --mcp-info-text: #a2c7f5;
+  --mcp-warning: #f2b84b; --mcp-warning-text: #f5cb7a;
 }
 /* The viz Renderer draws with @grafana/ui, which expects Grafana's GlobalStyles. These are the parts it needs:
    GlobalStyles itself would restyle the whole page. The App's own styles size in px, so the root size changes only
@@ -30,6 +32,3 @@ html { font-size: 14px; }
 #grafana-portal-container, #grafana-portal-container *, #grafana-portal-container *::before, #grafana-portal-container *::after { box-sizing: border-box; }
 #grafana-portal-container [tabindex='-1']:focus { outline: none !important; }
 #grafana-portal-container fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
-/* Below the lg breakpoint, the time picker menu of @grafana/ui is 262px wide, wider than its From and To fields.
-   Until the viz Renderer has its own picker, the menu takes the width of its content. */
-@media (max-width: 1199.98px) { #grafana-portal-container section[role='dialog'] > div { width: fit-content; } }

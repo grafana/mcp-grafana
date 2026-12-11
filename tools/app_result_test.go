@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -146,7 +147,7 @@ func TestAppAppendsSourceNotes(t *testing.T) {
 	require.False(t, view.IsError)
 	require.Len(t, view.Content, 1)
 	want := []string{
-		"Displayed noted_source result in the Grafana App.",
+		"Sent the noted_source result to the Grafana App. The view draws after this result.",
 		"Query B failed: bad_data",
 		strings.Repeat("x", maxAppNoteChars-1) + "…",
 		"3", "4", "5",
@@ -183,4 +184,38 @@ func TestAppKeepsViewWhenCapabilitiesAreUnknown(t *testing.T) {
 	got, err := handler(t.Context(), &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: "render_grafana_app"}})
 	require.NoError(t, err)
 	assert.Same(t, want, got)
+}
+
+// The tool list has query_datasource by name only (Grafana Beyond). A call with no arguments gives its schema.
+func TestAppGivesQueryDatasourceSchemaOnRequest(t *testing.T) {
+	c := appSession(t, t.Context(), QueryPrometheus, QueryDatasource)
+	listed, err := c.ListTools(t.Context(), nil)
+	require.NoError(t, err)
+	i := slices.IndexFunc(listed.Tools, func(tool *mcp.Tool) bool { return tool.Name == "render_grafana_app" })
+	require.GreaterOrEqual(t, i, 0)
+	schema, err := json.Marshal(listed.Tools[i].InputSchema)
+	require.NoError(t, err)
+	assert.Contains(t, string(schema), `"query_datasource"`)
+	assert.Contains(t, string(schema), grafanaBeyondHint)
+	assert.NotContains(t, string(schema), "/api/ds/query", "the schema of query_datasource is not in the tool list")
+
+	view, err := c.CallTool(t.Context(), &mcp.CallToolParams{Name: "render_grafana_app", Arguments: map[string]any{
+		"toolName": "query_datasource", "arguments": map[string]any{},
+	}})
+	require.NoError(t, err)
+	require.True(t, view.IsError)
+	require.Len(t, view.Content, 1)
+	text := view.Content[0].(*mcp.TextContent).Text
+	assert.Contains(t, text, string(QueryDatasource.Tool.InputSchema.(json.RawMessage)))
+	assert.Contains(t, text, QueryDatasource.Tool.Description)
+	// The App finds the schema answer by this text (SCHEMA_ANSWER in ui/mcp-apps/app/appHostState.ts).
+	assert.Contains(t, text, "Schema of arguments:")
+
+	// A call that has some arguments gets the short error of the source, not the schema.
+	partial, err := c.CallTool(t.Context(), &mcp.CallToolParams{Name: "render_grafana_app", Arguments: map[string]any{
+		"toolName": "query_datasource", "arguments": map[string]any{"queries": []any{}},
+	}})
+	require.NoError(t, err)
+	require.True(t, partial.IsError)
+	assert.Equal(t, "datasourceUid is required", partial.Content[0].(*mcp.TextContent).Text)
 }

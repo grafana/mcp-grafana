@@ -31,6 +31,10 @@ type vizPickRule struct {
 	Chart string         `json:"chart"`
 }
 
+// vizHeldCharts are charts of the registry that the pinned Renderer does not draw yet. The Source leaves them out of
+// the type argument, the pick and the alternatives. Remove an entry when a Renderer release draws the chart.
+var vizHeldCharts = map[string]bool{}
+
 var vizCharts, vizPickRules = mustLoadVizRegistry()
 
 func mustLoadVizRegistry() ([]vizChart, []vizPickRule) {
@@ -42,6 +46,8 @@ func mustLoadVizRegistry() ([]vizChart, []vizPickRule) {
 	}
 	mustReadVizRegistry("chart-types.json", &charts)
 	mustReadVizRegistry("pick.json", &pick)
+	charts.Charts = slices.DeleteFunc(charts.Charts, func(c vizChart) bool { return vizHeldCharts[c.Name] })
+	pick.Rules = slices.DeleteFunc(pick.Rules, func(r vizPickRule) bool { return vizHeldCharts[r.Chart] })
 	for _, rule := range pick.Rules {
 		if vizChartByName(charts.Charts, rule.Chart) == nil {
 			panic(fmt.Sprintf("pick.json: rule %s has the unknown chart %s", rule.ID, rule.Chart))
@@ -53,8 +59,11 @@ func mustLoadVizRegistry() ([]vizChart, []vizPickRule) {
 	return charts.Charts, pick.Rules
 }
 
-func mustReadVizRegistry(name string, into any) {
-	data, err := fs.ReadFile(vizcontract.Registry(), name)
+func mustReadVizRegistry(name string, into any) { mustReadVizFile(vizcontract.Registry(), name, into) }
+
+// mustReadVizFile reads a JSON file of the contract module, which is in the binary.
+func mustReadVizFile(files fs.FS, name string, into any) {
+	data, err := fs.ReadFile(files, name)
 	if err == nil {
 		err = json.Unmarshal(data, into)
 	}
@@ -78,15 +87,6 @@ func vizChartNames() []string {
 		names[i] = c.Name
 	}
 	return names
-}
-
-// vizChartDescription lists what each chart needs, as the type argument of the contract does.
-func vizChartDescription() string {
-	parts := make([]string, len(vizCharts))
-	for i, c := range vizCharts {
-		parts[i] = fmt.Sprintf("%s (%s)", c.Name, c.DataShape)
-	}
-	return "Optional chart to draw. With no type, the chart comes from the data. Each chart needs: " + strings.Join(parts, ", ") + "."
 }
 
 var vizFieldTypes = []string{"time", "number", "string", "boolean", "trace", "geo", "enum", "other", "frame", "nestedFrames"}

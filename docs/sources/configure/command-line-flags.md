@@ -49,7 +49,8 @@ When deploying behind an ingress or reverse proxy that forwards the original `Ho
 
 The SSE and streamable-http transports can authenticate the **caller** (the MCP client connecting to `mcp-grafana`). This is separate from the credentials the server uses to reach Grafana: it controls _who may invoke the server_, so an unauthenticated client can't borrow the server's Grafana identity or run tools. Stdio is a local pipe and is never affected.
 
-- `--server-auth-token`: Bearer token that callers must present in the `Authorization: Bearer <token>` header. Falls back to the `MCP_GRAFANA_SERVER_TOKEN` environment variable. When set, requests without a valid token are rejected with `401` before any tool runs. Prefer the environment variable over the flag so the secret doesn't appear in the process argument list.
+- `--server-auth-token`: Bearer token that callers must present in the `Authorization: Bearer <token>` header (or in the header set with `--server-auth-header`). Falls back to the `MCP_GRAFANA_SERVER_TOKEN` environment variable. When set, requests without a valid token are rejected with `401` before any tool runs. Prefer the environment variable over the flag so the secret doesn't appear in the process argument list. To accept more than one token, repeat the flag or give a comma-separated list, for example `MCP_GRAFANA_SERVER_TOKEN=<old>,<new>`. A request passes if it carries any of them, so you can rotate the token without an outage: add the new token, move callers to it, then remove the old one.
+- `--server-auth-header`: Header the caller token is read from. Falls back to the `MCP_GRAFANA_SERVER_AUTH_HEADER` environment variable, then to `Authorization`. `Authorization` takes `Bearer <token>` only. Any other header takes the raw token or `Bearer <token>`. Use it when a proxy needs `Authorization` for the user's own credential. A request that sends a custom header more than once is rejected with `401`; `Authorization` behaves as before.
 
 ### Bind policy
 
@@ -68,6 +69,45 @@ The permissive default preserves backward compatibility for existing deployments
 Bearer authentication only protects the token in transit if the connection is encrypted. Terminate TLS in front of the server, or use [server TLS for streamable-http](../server-tls-streamable-http/), whenever you set `--server-auth-token` on a non-loopback address.
 
 When caller authentication is enabled, the `Authorization` header is reserved for the caller token and is stripped after validation, so it is never forwarded to Grafana. Setting `--server-auth-token` together with `GRAFANA_FORWARD_HEADERS=Authorization` is contradictory and the server refuses to start; remove `Authorization` from `GRAFANA_FORWARD_HEADERS`, or unset the caller token to run in proxy-forwarding mode.
+
+With `--server-auth-header`, that header is reserved and stripped instead, `Authorization` is left alone, and the server refuses to start if the header is in `GRAFANA_FORWARD_HEADERS`. The header is not added to the CORS allowed headers, so browser clients cannot send it cross-origin.
+
+## Run in per-user mode
+
+When `mcp-grafana` sits behind an authenticating proxy that forwards each user's credential, `--require-user-credentials` makes sure no call falls back to a shared service account. It falls back to the `GRAFANA_REQUIRE_USER_CREDENTIALS` environment variable and works with the streamable-http transport only.
+
+- The server refuses to start if `GRAFANA_SERVICE_ACCOUNT_TOKEN`, `GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE`, `GRAFANA_API_KEY`, `GRAFANA_USERNAME` or `GRAFANA_PASSWORD` is set, or if `GRAFANA_EXTRA_HEADERS` sets `Authorization`, `Cookie`, `X-Grafana-Service-Account-Token`, `X-Grafana-API-Key` one of `--user-identity-headers` or any header listed in `GRAFANA_FORWARD_HEADERS`. It also refuses a `GRAFANA_URL` with `user:password@`, because the HTTP client sends the userinfo as basic auth, and `--tls-cert-file` or `--tls-key-file`, because a client certificate is one shared identity for every call. The error names the variable or header, never the value.
+- A request is rejected with `401` before any tool runs unless it carries its own credential: `X-Grafana-Service-Account-Token`, basic auth, or a forwarded `Authorization`, `Cookie` or `--user-identity-headers` header. A forwarded header is one listed in `GRAFANA_FORWARD_HEADERS`. Other forwarded headers, such as `traceparent`, `tracestate` or `baggage`, do not count. When caller authentication is also on, the header it reads the token from (`Authorization`, or the `--server-auth-header` header) is removed first and does not count. The `401` carries no `WWW-Authenticate` challenge, so clients do not start OAuth discovery.
+
+If Grafana identifies users through auth proxy, name that header with `--user-identity-headers` (or `GRAFANA_USER_IDENTITY_HEADERS`), for example `X-WEBAUTH-USER`. Each listed header must also be in `GRAFANA_FORWARD_HEADERS`, or the server refuses to start.
+
+The MCP port must be reachable only through the proxy that sets and overwrites the identity header. If Grafana's `auth_proxy.whitelist` includes the MCP server's address, anyone who can reach the port directly can send `X-WEBAUTH-USER: admin` and act as admin. Setting `--server-auth-token` helps, because callers then need the token as well.
+
+## Log tool calls
+
+`--log-tool-calls` (or `GRAFANA_LOG_TOOL_CALLS`) logs one line at the `info` level per tool call, including failed calls:
+
+```text
+level=INFO msg="Tool call" tool=query_prometheus grafana_user=jane user_id=42 org_id=1 result=ok identity_status=200 identity_cached=false duration=84ms datasource_uid=prom-main
+```
+
+- `grafana_user` and `user_id` come from Grafana's `/api/user` for the caller's credential. For ordinary calls, the result is cached for 5 minutes on the cached Grafana client, which is keyed by credential and forwarded headers, so callers that differ only by a forwarded header get their own identity. On-behalf-of calls fetch the caller identity on each call. Failed lookups are not cached.
+- `grafana_uid` is added when the profile includes a `uid`. It distinguishes service accounts whose numeric `user_id` is `0`.
+- `identity_status` is the HTTP status of that lookup: `401` with an empty `grafana_user` when Grafana rejects the caller, `0` when Grafana could not be reached.
+- `identity_cached` is `true` when the identity came from the cache and `false` for a fresh or unsuccessful lookup. Concurrent calls that share a fresh lookup report `false`.
+- `result` is `ok` or `error` for the tool call itself.
+- `override=true` is added when the caller chose the target with `X-Grafana-URL`. `grafana_user` then comes from that target, so do not use it for audit.
+- `datasource_uid` is added when the tool takes a `datasourceUid` argument. No other argument is logged, and neither are credentials or error messages.
+- `session` is added when the transport has a session ID.
+
+## List only the tools a caller can use
+
+`--filter-tools-by-permissions` (or `GRAFANA_FILTER_TOOLS_BY_PERMISSIONS`) leaves a tool out of `tools/list` when it declares required Grafana actions and the caller holds none of them in the connection's org. The actions come from Grafana's `/api/access-control/user/permissions` for the caller's credential, and each tool's declared actions are listed in the README's tool table.
+
+- One held action keeps a tool, because a tool declares every action its calls may need, including alternatives a route accepts. A write tool that also declares a read action, such as `update_dashboard` or `create_folder`, therefore stays visible to a Viewer. Use `--disable-write` to remove every write tool.
+- The caller's actions are cached for 1 minute on the cached Grafana client, which is keyed by credential and forwarded headers. Over SSE, which does not pass per-request credentials, they are the server's configured credentials. Failed lookups are not cached.
+- When the lookup fails, for example on a Grafana without the endpoint, the full list is returned. With `--dynamic-multi-org` nothing is filtered, because a call may target another org.
+- Tool calls are not affected: Grafana still refuses what the caller may not do.
 
 ## Select a Grafana URL per request
 
@@ -111,11 +151,12 @@ Refer to [Anonymous usage statistics](../../anonymous-usage-statistics/) for the
 
 ## Configure tool categories
 
+- `--config`: Path to a YAML file that selects tools. Tool flags that you set explicitly override the file, except `--enable-write-tools` and `--enable-query`, which add to the file's `allow` list. Overrides the `GRAFANA_MCP_CONFIG` environment variable. Refer to [Select tools with a configuration file](../enable-and-disable-tools/#select-tools-with-a-configuration-file).
 - `--enabled-tools`: Comma-separated list of enabled tool **categories**. The default is exactly:
 
-  `search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,snapshot,docs`
+  `search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,dsquery,snapshot,plugin,api,config,provisioning,docs,user`
 
-  Categories **not** in that default string are off until you add them, including: `admin`, `agento11y`, `assistant`, `elasticsearch`, `cloudwatch`, `xray`, `cloudlogging`, `azuremonitor`, `examples`, `sql`, `influxdb`, `quickwit`, `runpanelquery`, and `dsquery`. Pass a full comma-separated list to replace the default entirely, or use `--disable-*` flags to turn off pieces of the default set. Back-compat aliases `clickhouse`, `snowflake`, and `athena` map to `sql`; `proxied` maps to `tempo`.
+  Categories **not** in that default string are off until you add them, including: `admin`, `agento11y`, `assistant`, `dbo11y`, `elasticsearch`, `errortracking`, `cloudwatch`, `xray`, `cloudlogging`, `azuremonitor`, `examples`, `sql`, `influxdb`, `quickwit`, and `runpanelquery`. Pass a full comma-separated list to replace the default entirely, or use `--disable-*` flags to turn off pieces of the default set. Back-compat aliases `clickhouse`, `snowflake`, and `athena` map to `sql`; `proxied` maps to `tempo`.
 
 - `--disable-search`: Disable search tools.
 - `--disable-datasource`: Disable datasource tools.
@@ -156,6 +197,8 @@ Refer to [Anonymous usage statistics](../../anonymous-usage-statistics/) for the
 - `--disable-provisioning`: Disable provisioning tools.
 - `--disable-agento11y`: Disable Agent Observability tools.
 - `--disable-assistant`: Disable Grafana Assistant tools.
+- `--disable-dbo11y`: Disable Database Observability tools.
+- `--disable-errortracking`: Disable Error Tracking tools.
 - `--disable-docs`: Disable documentation tools.
 - `--disable-user`: Disable user info tools.
 
@@ -179,7 +222,7 @@ The guardrail's decisions are also exported as OTel counters (`mcp_loki_guardrai
 
 The points check budgets the requested resolution, not the number of series, samples, or subquery evaluations. The range check ignores `offset` and `@`. Grafana macros such as `$__rate_interval` and `$__range` are filled in before the expression is measured. An expression the guardrail still cannot parse, such as one with a dashboard variable like `$window`, is checked against its time range and step only. Decisions are exported as `mcp_prometheus_guardrail_admitted_total`, `_would_block_total`, `_blocked_total`, and `_fail_open_total`. See [Observability](../../developer/observability-metrics-and-tracing/#prometheus-guardrail-metrics).
 
-- `--dashboard-schema`: Set to `v2` to make `update_dashboard` reject a classic v1 (`panels[]`) body that would create a new dashboard when Grafana serves dashboard schema v2. The error carries a minimal v2 body to retry with. Existing v1 dashboards stay editable as v1, and a Grafana that does not serve v2 is unaffected. Off (empty) by default. Falls back to `GRAFANA_DASHBOARD_SCHEMA`.
+- `--dashboard-schema`: Set to `v2` to make `update_dashboard` reject a classic v1 (`panels[]`) body that would create a new dashboard when Grafana serves dashboard schema v2. The error carries a minimal v2 body to retry with. `save_chart` creates its new dashboards as v2. Existing v1 dashboards stay editable as v1, and a Grafana that does not serve v2 is unaffected. Off (empty) by default. Falls back to `GRAFANA_DASHBOARD_SCHEMA`.
 - `--dynamic-multi-org`: Allow tool calls to select a Grafana organization per call via an optional `orgId` argument. Off by default. See [Multi-organization support](../multi-organization-and-headers/).
 
 #### Prometheus selector policy
@@ -244,17 +287,18 @@ The following tools are not registered when the flag is set:
 - CloudWatch: `query_cloudwatch`, `query_cloudwatch_logs`
 - X-Ray: `search_xray_traces`, `get_xray_trace`
 - Google Cloud Logging: `query_cloud_logging`
-- Azure Monitor: `query_azure_log_analytics`, `query_azure_resource_graph`
+- Azure Monitor: `query_azure_log_analytics`, `query_azure_resource_graph`, `query_azure_monitor_metrics`
 - Pyroscope: `query_pyroscope`
+- Database Observability: `list_dbo11y_instances`, `get_dbo11y_instance`, `get_dbo11y_instance_detail`, `list_dbo11y_top_queries`, `get_dbo11y_query_detail`, `list_dbo11y_recommendations`
 - Panels: `run_panel_query`
 
-The `elasticsearch`, `quickwit`, `influxdb`, `runpanelquery`, `azuremonitor`, and `xray` categories contain nothing else, so they expose no tools at all when queries are disabled. Sibling tools such as `list_prometheus_metric_names`, `list_loki_label_values`, `describe_sql_table`, `list_cloudwatch_metrics`, and `list_cloud_logging_projects` remain available.
+The `elasticsearch`, `quickwit`, `influxdb`, `runpanelquery`, `azuremonitor`, `xray`, and `dbo11y` categories contain nothing else, so they expose no tools at all when queries are disabled. Sibling tools such as `list_prometheus_metric_names`, `list_loki_label_values`, `describe_sql_table`, `list_cloudwatch_metrics`, and `list_cloud_logging_projects` remain available.
 
 The flag gates the query tools and the `grafana_api_request` POST-to-`/api/ds/query` path, but doesn't police every route to a datasource. In read-only mode, `grafana_api_request` allows POST to `/api/ds/query` only when query tools are enabled (same gate as the raw-SQL tools — blocked by `--disable-write` unless `--enable-query` overrides). `get_panel_image`, which renders a panel server-side, is unaffected.
 
 ### Query execution and read-only mode
 
-The raw-SQL query tools — `query_sql` and `query_influxdb` — send the query to the datasource unfiltered, so they write whenever the datasource credentials permit it. So does `query_datasource`, a source of `render_grafana_app` for the `dsquery` category, which is off by default. Read-only mode removes them along with the other write tools.
+The raw-SQL query tools — `query_sql` and `query_influxdb` — send the query to the datasource unfiltered, so they write whenever the datasource credentials permit it. So does `query_datasource`, a source of `render_grafana_app` for the `dsquery` category, which is on by default (`--disable-dsquery` turns it off). Read-only mode removes them along with the other write tools.
 
 `--enable-query` puts them back. For `query_datasource`, `--enable-write-tools=query_datasource` also works. Use it when the datasource credentials are known to be read-only and you want query execution in an otherwise read-only server. It doesn't re-enable any other write tool, and it has no effect alongside `--disable-query`, which always wins.
 
@@ -274,8 +318,9 @@ The raw-SQL query tools — `query_sql` and `query_influxdb` — send the query 
 Enforcement applies only to the Prometheus query tools. Other tools can reach Prometheus metric data through paths that never touch the enforced backend, so you must also disable them for the restriction to hold:
 
 - `--disable-api`: `grafana_api_request` can query the Prometheus datasource proxy directly (full bypass).
-- `--disable-rendering`: `get_panel_image` can render unrestricted metric data. `render_grafana_app` can also use `query_datasource` to submit Prometheus queries without these matchers. `--disable-dsquery` closes the latter path only.
+- `--disable-rendering`: `get_panel_image` can render unrestricted metric data. `render_grafana_app` can also use `query_datasource` to submit Prometheus queries without these matchers. `--disable-dsquery` closes the latter path only. When `--prometheus-enforced-matchers` is set and you do not name the categories (`--enabled-tools`, or `categories` in the configuration file), the server turns `dsquery` off.
 - `--disable-assistant`: `ask_assistant` delegates to Grafana Assistant, which reads Prometheus server-side across all series. It is only registered when write tools are enabled, so `--disable-write` closes it too, unless `--enable-write-tools=ask_assistant` keeps it.
+- `--disable-dbo11y`: the Database Observability tools read Prometheus through the Database Observability API, which runs its own queries server-side without these matchers. The tools are opt-in, so they only apply if you enabled them. `--disable-query` closes them too.
 
 The server logs a warning at startup naming each of these that is still enabled. `run_panel_query` is safe: it routes on the datasource's real type resolved from its UID, so a Prometheus datasource always runs through the enforced query path even if the panel or the caller declares a different `datasourceType`. Dashboard snapshots (`--disable-snapshot`) can embed panel data captured outside enforcement.
 {{< /admonition >}}
@@ -291,6 +336,7 @@ Enforcement applies only to the Loki query tools. Other tools can reach Loki log
 - `--disable-api`: `grafana_api_request` can query the Loki datasource proxy directly (full bypass).
 - `--disable-rendering`: `get_panel_image` renders Loki panels server-side, producing images with unrestricted log lines.
 - `--disable-assistant`: `ask_assistant` delegates to Grafana Assistant, which reads Loki server-side across all streams. It is only registered when write tools are enabled, so `--disable-write` closes it too, unless `--enable-write-tools=ask_assistant` keeps it.
+- `--disable-dbo11y`: the Database Observability tools read Loki through the Database Observability API (query text, samples, explain plans, schema and wait events), which runs its own queries server-side without these matchers. The tools are opt-in, so they only apply if you enabled them. `--disable-query` closes them too.
 
 The server logs a warning at startup naming each of these that is still enabled. `run_panel_query` is safe: it routes on the datasource's real type resolved from its UID, so a Loki datasource always runs through the enforced query path even if the panel or the caller declares a different `datasourceType`. Tempo tools expose only traces, not Loki logs, so they are not a bypass. Dashboard snapshots (`--disable-snapshot`) can embed log-panel data captured outside enforcement.
 {{< /admonition >}}
@@ -337,6 +383,13 @@ When enabled, the following writes are disabled. Each one can be kept individual
 
 - `create_snapshot`
 - `delete_snapshot`
+
+**Error Tracking tools**
+
+- `error_tracking_projects_write` (create and update projects)
+- `error_tracking_errors_write` (update errors, add and delete assignees, create, update, and delete comments)
+- `error_tracking_sourcemaps_write` (delete source maps)
+- `error_tracking_heatmaps_write` (create, update, and delete heatmaps)
 
 **Agent Observability tools**
 

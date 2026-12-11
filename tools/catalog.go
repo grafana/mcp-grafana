@@ -24,6 +24,8 @@ const (
 	appSource
 	appSourceOnly
 	appViewer
+	// appCompanion is listed only next to a render_grafana_app that draws query_datasource (save.26, tool.43).
+	appCompanion
 )
 
 type toolSpec struct {
@@ -62,6 +64,11 @@ func liftedBy(s toolSpec, names ...string) toolSpec {
 
 func asAppSource(s toolSpec) toolSpec {
 	s.kind = appSource
+	return s
+}
+
+func asAppCompanion(s toolSpec) toolSpec {
+	s.kind = appCompanion
 	return s
 }
 
@@ -131,6 +138,15 @@ var catalog = []category{
 		write(CreateFolder),
 	}},
 	{
+		name:               "notebooks",
+		description:        "Notebooks: List, search, read, create, update, and delete notebooks.",
+		reducedDescription: "Notebooks: List, search, read, and export notebooks.",
+		tools: []toolSpec{
+			read(ListNotebooks), read(SearchNotebooks), read(GetNotebookByUID), read(RenderNotebookPDF),
+			write(CreateNotebook), write(UpdateNotebook), write(DeleteNotebook),
+		},
+	},
+	{
 		name:               "oncall",
 		description:        "OnCall: View and manage on-call schedules, shifts, teams, and users.",
 		reducedDescription: "OnCall: View on-call schedules, shifts, teams, users, and alert groups.",
@@ -163,9 +179,9 @@ var catalog = []category{
 			withFallbacks(write(GenerateDeeplink), read(GenerateDeeplinkReadOnly)),
 		},
 	},
-	{name: "tempo", description: "Tempo: Search traces with TraceQL, compute trace-derived metrics, fetch and diff traces, and explore trace attributes.", tools: []toolSpec{
+	{name: "tempo", description: "Tempo: Search traces with TraceQL, compute trace-derived metrics, group exceptions from error spans, fetch and diff traces, and explore trace attributes.", tools: []toolSpec{
 		query(SearchTempoTracesTool), query(QueryTempoMetricsTool), asAppSource(query(GetTempoTraceTool)), query(DiffTempoTracesTool),
-		query(ListTempoAttributeNamesTool), query(ListTempoAttributeValuesTool), query(GetTempoTraceQLDocsTool),
+		query(QueryTempoExceptionsTool), query(ListTempoAttributeNamesTool), query(ListTempoAttributeValuesTool), query(GetTempoTraceQLDocsTool),
 	}},
 	{
 		name:               "annotations",
@@ -210,8 +226,8 @@ var catalog = []category{
 			query(QueryCloudLogging),
 		},
 	},
-	{name: "azuremonitor", description: "Azure Monitor: Query Azure Log Analytics workspaces and Azure Resource Graph with KQL.", tools: []toolSpec{
-		query(QueryAzureLogAnalytics), query(QueryAzureResourceGraph),
+	{name: "azuremonitor", description: "Azure Monitor: Query resource metrics and run KQL against Log Analytics and Resource Graph.", tools: []toolSpec{
+		query(QueryAzureLogAnalytics), query(QueryAzureResourceGraph), query(QueryAzureMonitorMetrics),
 	}},
 	{name: "examples", description: "Examples: Query example tools.", tools: []toolSpec{
 		read(GetQueryExamples),
@@ -238,7 +254,7 @@ var catalog = []category{
 		},
 	},
 	{name: "dsquery", description: "Data source queries: Chart the queries of any data source with render_grafana_app (query_datasource).", tools: []toolSpec{
-		asAppSourceOnly(writeQuery(QueryDatasource)),
+		asAppSourceOnly(writeQuery(QueryDatasource)), asAppCompanion(write(SaveChart)), asAppCompanion(read(GetChartOptions)),
 	}},
 	{name: "plugin", description: "Plugins: Check whether Grafana plugins are installed and fetch plugin details.", tools: []toolSpec{
 		read(SearchPlugins), read(GetPlugin),
@@ -269,6 +285,18 @@ var catalog = []category{
 	{name: "assistant", description: "Assistant: Ask Grafana Assistant open-ended questions and get a full text reply (requires the Grafana Assistant plugin).", tools: []toolSpec{
 		write(AskAssistant),
 	}},
+	{name: "dbo11y", description: "Database Observability: Inspect monitored MySQL/PostgreSQL instances, their session state and wait events, their top queries by database load, per-query samples, explain plans, wait events, table schema, and timelines, and the recommendations raised about them.", tools: []toolSpec{
+		query(ListDbo11yInstances), query(GetDbo11yInstance), query(GetDbo11yInstanceDetail), query(ListDbo11yTopQueries), query(GetDbo11yQueryDetail), query(ListDbo11yRecommendations),
+	}},
+	{
+		name:               "errortracking",
+		description:        "Error Tracking: Read and update projects, errors, assignees, comments, releases, events, source maps, and heatmaps.",
+		reducedDescription: "Error Tracking: Read projects, errors, releases, events, source maps, and heatmaps.",
+		tools: []toolSpec{
+			read(ErrorTrackingProjectsRead), read(ErrorTrackingErrorsRead), read(ErrorTrackingSourcemapsRead), read(ErrorTrackingHeatmapsRead),
+			write(ErrorTrackingProjectsWrite), write(ErrorTrackingErrorsWrite), write(ErrorTrackingSourcemapsWrite), write(ErrorTrackingHeatmapsWrite),
+		},
+	},
 	{name: "docs", description: "Docs: Search and retrieve Grafana product documentation (powered by grafana.com/llms-full.txt).", tools: []toolSpec{
 		read(SearchDocsTool), read(GetDocTool),
 	}},

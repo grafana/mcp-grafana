@@ -138,6 +138,7 @@ func tempoTestContextWithVersion(t *testing.T, serverURL, version string) func(*
 		"query_tempo_metrics":         QueryTempoMetricsTool,
 		"get_tempo_trace":             GetTempoTraceTool,
 		"diff_tempo_traces":           DiffTempoTracesTool,
+		"query_tempo_exceptions":      QueryTempoExceptionsTool,
 		"list_tempo_attribute_names":  ListTempoAttributeNamesTool,
 		"list_tempo_attribute_values": ListTempoAttributeValuesTool,
 		"get_tempo_traceql_docs":      GetTempoTraceQLDocsTool,
@@ -588,9 +589,12 @@ func TestTempoTraceFromFrames(t *testing.T) {
 		frame := testTraceFrame(testTraceData("stack"))
 		f, _ := frame.FieldByName("references")
 		f.Set(0, json.RawMessage(`[{"traceID":"t2","spanID":"s2","tags":[{"key":"kind","value":"follows"}]}]`))
-		trace, _, err := tempoTraceFromFrames(testTraceID, data.Frames{frame})
+		trace, spans, err := tempoTraceFromFrames(testTraceID, data.Frames{frame})
 		require.NoError(t, err)
-		assert.Equal(t, []tempoTraceLink{{TraceID: "t2", SpanID: "s2", Attributes: map[string]any{"kind": "follows"}}}, trace.Services[0].Spans[0].Links)
+		want := []tempoTraceLink{{TraceID: "t2", SpanID: "s2", Attributes: map[string]any{"kind": "follows"}}}
+		assert.Equal(t, want, trace.Services[0].Spans[0].Links)
+		require.NotEmpty(t, spans)
+		assert.Equal(t, want, spans[0].Links)
 	})
 	t.Run("no frames", func(t *testing.T) {
 		_, _, err := tempoTraceFromFrames(testTraceID, nil)
@@ -1015,6 +1019,7 @@ func TestTempoTools_RegistersAllTools(t *testing.T) {
 		"query_tempo_metrics",
 		"get_tempo_trace",
 		"diff_tempo_traces",
+		"query_tempo_exceptions",
 		"list_tempo_attribute_names",
 		"list_tempo_attribute_values",
 		"get_tempo_traceql_docs",
@@ -1202,4 +1207,11 @@ func TestTempoGetTrace_TimeRangeRequiresBoth(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, result.IsError)
 	assert.Equal(t, `arguments "start" and "end" must be provided together`, result.Content[0].(*mcp.TextContent).Text)
+}
+
+func TestTempoTimeRange_EndOnlyStartsAnHourBeforeEnd(t *testing.T) {
+	from, to, err := tempoTimeRange("", "2024-01-01T12:00:00Z")
+	require.NoError(t, err)
+	assert.Equal(t, time.Date(2024, 1, 1, 12, 0, 0, 0, time.UTC), to.UTC())
+	assert.Equal(t, time.Date(2024, 1, 1, 11, 0, 0, 0, time.UTC), from.UTC())
 }

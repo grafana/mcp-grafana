@@ -37,7 +37,27 @@ Fixes #
 What did you actually run this against? A real Grafana instance, the docker-compose
 test stack, unit tests only? Reviewers here often test against a live instance,
 so anything that helps them reproduce your setup is genuinely useful.
+
+Changing `ui/mcp-apps` source? Approval needs browser evidence of the changed behavior.
+Name the Playwright tests that cover it, or the view and the behavior to try.
+Add a screenshot of the change.
+See "Reviewing MCP App changes" in contribute/testing.md.
 -->
+
+## Changelog entry
+
+<!--
+Required for a `feat`, `fix` or `perf` PR. Leave the block empty for other types.
+Between the two marker lines, write what the user gains, with the same type as the PR title. For example:
+
+feat(dashboard): save charts to new or existing dashboards (#1234)
+
+See "Changelog entries" in CONTRIBUTING.md. Do not write the marker words anywhere else in this description.
+-->
+
+BEGIN_COMMIT_OVERRIDE
+
+END_COMMIT_OVERRIDE
 
 ## Checklist
 

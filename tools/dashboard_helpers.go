@@ -212,10 +212,7 @@ func extractPanelQueries(panel map[string]interface{}) []panelQuery {
 
 	// Get panel-level datasource if set
 	var panelDs datasourceInfo
-	if dsField := safeObject(panel, "datasource"); dsField != nil {
-		panelDs.UID = safeString(dsField, "uid")
-		panelDs.Type = safeString(dsField, "type")
-	}
+	panelDs.UID, panelDs.Type = panelDatasourceRef(panel["datasource"])
 
 	for _, t := range targets {
 		target, ok := t.(map[string]interface{})
@@ -230,13 +227,12 @@ func extractPanelQueries(panel map[string]interface{}) []panelQuery {
 
 		// Get datasource from target or fall back to panel level
 		dsInfo := panelDs
-		if targetDs := safeObject(target, "datasource"); targetDs != nil {
-			if uid := safeString(targetDs, "uid"); uid != "" && uid != panelDs.UID {
-				dsInfo = datasourceInfo{UID: uid}
-			}
-			if dsType := safeString(targetDs, "type"); dsType != "" {
-				dsInfo.Type = dsType
-			}
+		targetUID, targetType := panelDatasourceRef(target["datasource"])
+		if targetUID != "" && targetUID != panelDs.UID {
+			dsInfo = datasourceInfo{UID: targetUID}
+		}
+		if targetType != "" {
+			dsInfo.Type = targetType
 		}
 
 		pq := panelQuery{
@@ -247,6 +243,7 @@ func extractPanelQueries(panel map[string]interface{}) []panelQuery {
 			RefID:      refID,
 			interval:   panelIntervalOptions(panel),
 		}
+		pq.interval.minStep = safeString(target, "interval")
 
 		// Targets built in a datasource's visual editor carry no string
 		// expression at all. Hand back the target itself instead of dropping
@@ -256,6 +253,8 @@ func extractPanelQueries(panel map[string]interface{}) []panelQuery {
 				continue
 			}
 			pq.Target = queryTargetFields(target)
+		} else {
+			pq.LegendFormat = safeString(target, "legendFormat")
 		}
 
 		queries = append(queries, pq)

@@ -65,11 +65,41 @@
             "groupName": "go"
         },
         {
-            "description": "Patch only for Go in go.mod, mise.toml and the Dockerfile builder images. A minor in go.mod raises the minimum Go for module consumers. mise.toml and the Dockerfiles build the release binaries and images, which stay on 1.26 until golang/go#81199 is fixed (see mise.toml).",
-            "matchManagers": ["gomod", "mise", "dockerfile"],
+            "description": "Patch only for the go directive in go.mod: a minor raises the minimum Go for module consumers.",
+            "matchManagers": ["gomod"],
             "matchDepNames": ["go", "golang"],
             "matchUpdateTypes": ["major", "minor"],
             "enabled": false
+        },
+        {
+            "description": "mcp-apps UI npm dependencies are reviewed by dataviz and never automerge: every bump needs make build-ui and the dist committed by hand. Kept last so the earlier patch automerge rule cannot override it.",
+            "matchManagers": ["npm"],
+            "matchFileNames": ["ui/mcp-apps/**"],
+            "reviewers": ["team:dataviz-squad"],
+            "automerge": false
+        },
+        {
+            "description": "Group non-major mcp-apps UI npm updates. Majors keep their own PR per package.",
+            "matchManagers": ["npm"],
+            "matchFileNames": ["ui/mcp-apps/**"],
+            "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+            "groupName": "mcp-apps UI dependencies"
+        },
+        {
+            "description": "viz-contract npm and Go packages must move together, in their own group, reviewed by dataviz and never automerged. Must come after the mcp-apps group rule so its groupName wins.",
+            "matchPackageNames": ["@grafana/viz-contract", "github.com/grafana/viz-contract"],
+            "groupName": "viz-contract",
+            "reviewers": ["team:dataviz-squad"],
+            "automerge": false
+        },
+        {
+            "description": "Dependency updates are chore commits: release-please does not release for them or list them in the changelog. Kept last so it overrides the fix type that config:best-practices gives to dependencies.",
+            "matchPackageNames": ["*"],
+            "semanticCommitType": "chore"
         }
-    ]
+    ],
+    "vulnerabilityAlerts": {
+        "description": "A security update is a fix commit, so release-please opens a patch release for it.",
+        "semanticCommitType": "fix"
+    }
 }

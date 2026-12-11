@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import chartTypes from '@grafana/viz-contract/registry/chart-types.json';
 
 import { chartLabel } from '../app/ChartPicker';
-import { buildVizSpec, parseVizArgs, parseVizResult, shownChart, type VizArgs, vizCharts } from '../app/vizSpec';
+import { buildVizSpec, parseVizArgs, parseVizResult, shownChart, type VizArgs, vizCharts, vizDatasourceLabel } from '../app/vizSpec';
 import { readVizFixture as read, vizAppFixtureSets as sets } from './vizFixtures';
 
 // The App test of the viz contract (fixtures.9).
@@ -22,6 +22,15 @@ describe('viz spec', () => {
   });
 
   const set = 'prometheus-line';
+
+  it('labels the data source by its name, or by its UID without one', () => {
+    const args = parseVizArgs(read(set, 'args.json'))!;
+    const result = parseVizResult(read(set, 'result.json'))!;
+    expect(vizDatasourceLabel(args, { ...result, datasourceName: 'Prometheus' })).toBe('Prometheus');
+    expect(vizDatasourceLabel(args, { ...result, datasourceName: '' })).toBe(args.datasourceUid);
+    expect(vizDatasourceLabel(args, result)).toBe(args.datasourceUid);
+    expect(vizDatasourceLabel(args)).toBe(args.datasourceUid);
+  });
 
   it('copies the panel of the alternative that the user picked (spec.2)', () => {
     const result = parseVizResult(read(set, 'result.json'))!;
@@ -105,6 +114,6 @@ describe('chartLabel', () => {
   });
 
   it('shows the registry ID of an unknown chart', () => {
-    expect(chartLabel('gauge')).toBe('gauge');
+    expect(chartLabel('pie')).toBe('pie');
   });
 });

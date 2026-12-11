@@ -8,6 +8,9 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
+
+	"github.com/grafana/mcp-grafana/v2/internal/datasource"
 )
 
 // datasourceFallbackTransport is an http.RoundTripper that tries a primary
@@ -60,9 +63,35 @@ func (t *datasourceFallbackTransport) shouldRetry(status int) bool {
 }
 
 // fallbackEndpoints caches which datasource proxy paths need the fallback
-// endpoint. Key is the primary base path plus request path suffix, value is
-// true if fallback is needed.
-var fallbackEndpoints sync.Map
+// endpoint. Key is the Grafana instance and credential (datasource.ScopedKey)
+// plus the primary base path and request path suffix. Value is when the entry
+// expires, so a route pinned by a transient error returns to the primary.
+var fallbackEndpoints = struct {
+	sync.Mutex
+	expires map[string]time.Time
+}{expires: map[string]time.Time{}}
+
+const (
+	fallbackEndpointTTL  = time.Hour
+	maxFallbackEndpoints = 1024
+)
+
+func fallbackCached(key string) bool {
+	fallbackEndpoints.Lock()
+	defer fallbackEndpoints.Unlock()
+	return time.Now().Before(fallbackEndpoints.expires[key])
+}
+
+func cacheFallback(key string) {
+	fallbackEndpoints.Lock()
+	defer fallbackEndpoints.Unlock()
+	// shortcut: a full cache is emptied, which costs one extra round trip per
+	// path; switch to an LRU if that shows up in practice.
+	if len(fallbackEndpoints.expires) >= maxFallbackEndpoints {
+		clear(fallbackEndpoints.expires)
+	}
+	fallbackEndpoints.expires[key] = time.Now().Add(fallbackEndpointTTL)
+}
 
 func newDatasourceFallbackTransport(wrapped http.RoundTripper, primaryBase, fallbackBase string) http.RoundTripper {
 	return &datasourceFallbackTransport{
@@ -94,7 +123,7 @@ func (t *datasourceFallbackTransport) RoundTrip(req *http.Request) (*http.Respon
 
 	// Check cache: if we already know the fallback works, use it directly.
 	if !t.legacy {
-		if useFallback, ok := fallbackEndpoints.Load(cacheKey); ok && useFallback.(bool) {
+		if fallbackCached(cacheKey) {
 			return t.wrapped.RoundTrip(t.rewriteRequest(req, t.primaryBase, t.fallbackBase))
 		}
 	}
@@ -158,7 +187,7 @@ func (t *datasourceFallbackTransport) RoundTrip(req *http.Request) (*http.Respon
 	// is working for this particular request; caching it would silently break
 	// all subsequent calls that would otherwise succeed via the primary path.
 	if !t.legacy && retryResp.StatusCode >= 200 && retryResp.StatusCode < 300 {
-		fallbackEndpoints.Store(cacheKey, true)
+		cacheFallback(cacheKey)
 	}
 
 	return retryResp, nil
@@ -186,10 +215,10 @@ func (t *datasourceFallbackTransport) fallbackCacheKey(req *http.Request) string
 
 	suffix, ok := strings.CutPrefix(path, t.primaryBase)
 	if !ok {
-		return t.primaryBase + "\x00" + path
+		suffix = "\x00" + path
 	}
 
-	return t.primaryBase + suffix
+	return datasource.ScopedKey(req.Context(), "ds-fallback", t.primaryBase+suffix)
 }
 
 func (t *datasourceFallbackTransport) rewriteRequest(req *http.Request, from, to string) *http.Request {

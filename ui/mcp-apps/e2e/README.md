@@ -5,8 +5,8 @@ Run from the repository root:
 ```sh
 mise run build-ui
 cd ui/mcp-apps
-npx playwright install chromium
-npm run test:e2e
+pnpm exec playwright install chromium
+pnpm run test:e2e
 ```
 
 The Vite test host starts the built Go server over stdio, reads its real tool
@@ -22,27 +22,54 @@ fill an unread pipe.
 
 The `forward` profile forwards resource reads. The `tool-declared` profile
 advertises `serverResources` but rejects URIs absent from the server's actual
-tool `_meta.ui.resourceUri` declarations. This models the Claude Desktop Code
-behavior reported in #1654, not a universal MCP requirement. It is not a test
-of the installed Claude client and cannot detect changes in that client.
+tool `_meta.ui.resourceUri` declarations, which it reads from the server again
+on every request. This models the Claude Desktop Code behavior reported in
+#1654, not a universal MCP requirement. It is not a test of the installed
+Claude client and cannot detect changes in that client.
 
-## Resource-policy regression coverage
+Three more profiles model the host rules of [#1662](https://github.com/grafana/mcp-grafana/issues/1662):
 
-Both resource policies must render a real chart. The `tool-declared` test covers
+- `no-app-only-call` refuses an App call to a tool with
+  `_meta.ui.visibility: ["app"]` before the request reaches the server, as the
+  Code tab of Claude Desktop does with "IPC not available for MCP tool call".
+- `ignore-visibility` offers the model every tool of the catalog, app-only ones
+  included, as Cursor does with `grafana_app_viz_renderer`. Append
+  `&tool=grafana_app_viz_renderer` to have the model call that tool: the host
+  calls it with no arguments, records `view-skipped` with the URI and MIME type
+  of its UI resource, and opens no view. `/mcp/call` accepts no other tool
+  without arguments.
+- `cached-tools` applies the `tool-declared` rule to a tool list older than the
+  one of the server, as the Code tab does after a server restart with a new tool
+  list. The Go server does not change its tool list during a run, so the host
+  builds the older list from the current one with another hash in the Renderer
+  resource URI. The read of the current Renderer is rejected, and the App shows
+  "Could not read the chart script".
+
+## Host-policy regression coverage
+
+The `forward`, `tool-declared`, `no-app-only-call` and `ignore-visibility`
+policies must each render a real chart. The `tool-declared` test covers
 [#1654](https://github.com/grafana/mcp-grafana/issues/1654), fixed by
 [#1659](https://github.com/grafana/mcp-grafana/pull/1659): the renderer resource is
 now declared by an app-only tool for clients advertising MCP Apps support.
 The harness advertises that capability and reads the actual Go tool catalog.
 This is a normal passing regression test; do not replace its chart assertion
-with an error-banner assertion.
+with an error-banner assertion. The `cached-tools` test asserts the rejected
+Renderer read and the error of the App. The `no-app-only-call` rejection test
+sends a `tools/call` for `grafana_app_viz_renderer` from the App frame and
+asserts that the host answers with the error and sends nothing to the server.
+The `ignore-visibility` test adds the model call of that same tool: the real
+server answers with explanatory text and its resource is `text/javascript`.
+Its assertions that no view initialized and that `#app` keeps no `src` test the
+harness, which opens no view for a `?tool=` call.
 
 The permissive profile is the positive control: the same server, query result,
 and renderer draw successfully. Failure artifacts retain requested/rejected/
 forwarded URIs, bridge events, browser errors, screenshots, and Playwright traces.
 
 ```sh
-npx playwright show-report
-npx playwright test --grep tool-declared
+pnpm exec playwright show-report
+pnpm exec playwright test --grep tool-declared
 ```
 
 Locale, timezone, viewport, and reduced motion are fixed. Fonts come from
@@ -54,7 +81,7 @@ panel-viewer's decoded image and host-mediated link flow.
 ## Per-visualization screenshot smoke suite
 
 ```sh
-npm run test:e2e:visual
+pnpm run test:e2e:visual
 ```
 
 `specs/viz-screenshots.spec.ts` iterates every chart in the pinned contract registry
@@ -63,8 +90,8 @@ that spec into query arguments/results and serves the real embedded app and
 renderer. The only fixture option override disables animation. Each test waits
 for the renderer's `ready` state and loaded fonts, then compares the rendered
 chart container (including actual canvas pixels). It also attaches a real page
-screenshot and host/browser diagnostics. The restricted-resource #1654 test
-remains separate and must also pass.
+screenshot and host/browser diagnostics. The host-policy regression tests
+remain separate and must also pass.
 
 Use absolute fixture time ranges. The clock starts at a fixed date but advances:
 freezing Date.now() stalls Sankey rendering. Seeded Math.random stabilizes graph
@@ -95,7 +122,7 @@ mise run build-ui
 cd ui/mcp-apps
 ```
 
-Stop any running `npm run dev` or Playwright UI session using ports 5194/5196/5197.
+Stop any running `pnpm run dev` or Playwright UI session using ports 5194/5196/5197.
 Unset `MCP_GRAFANA_BINARY` unless it points to a binary rebuilt from this checkout.
 The commands below use `CI=true` to require fresh servers instead of silently
 reusing an older harness/binary. They update only the current platform's baselines
@@ -103,13 +130,13 @@ reusing an older harness/binary. They update only the current platform's baselin
 
 ```sh
 # One chart. The trailing $ prevents matching a longer chart name.
-CI=true npm run test:e2e -- viz-screenshots.spec.ts --grep 'visual smoke: timeseries$' --update-snapshots
+CI=true pnpm run test:e2e viz-screenshots.spec.ts --grep 'visual smoke: timeseries$' --update-snapshots
 
 # Selected charts.
-CI=true npm run test:e2e -- viz-screenshots.spec.ts --grep 'visual smoke: (timeseries|barchart)$' --update-snapshots
+CI=true pnpm run test:e2e viz-screenshots.spec.ts --grep 'visual smoke: (timeseries|barchart)$' --update-snapshots
 
 # Every visualization in the pinned registry.
-CI=true npm run test:e2e -- viz-screenshots.spec.ts --update-snapshots
+CI=true pnpm run test:e2e viz-screenshots.spec.ts --update-snapshots
 ```
 
 Use the direct `test:e2e` commands when supplying `--grep`: `test:e2e:visual`
@@ -127,18 +154,36 @@ are written directly into the checkout, owned by the current user.
 
 ```sh
 snapshot_tmp="$(mktemp -d)"
-mkdir "$snapshot_tmp/node_modules"
+# Fetch the container's Linux binary, not the host's macOS binary.
+uv run --python 3.12 python - "$snapshot_tmp" <<'PYTHON'
+import hashlib, io, pathlib, sys, tarfile, tomllib, urllib.request
+
+with open("mise.lock", "rb") as lock:
+    tool = tomllib.load(lock)["tools"]["pnpm"][0]["platforms.linux-arm64"]
+archive = urllib.request.urlopen(tool["url"]).read()
+if "sha256:" + hashlib.sha256(archive).hexdigest() != tool["checksum"]:
+    raise SystemExit("pnpm archive checksum mismatch")
+with tarfile.open(fileobj=io.BytesIO(archive), mode="r:gz") as bundle:
+    binary = pathlib.Path(sys.argv[1]) / "pnpm"
+    binary.write_bytes(bundle.extractfile("pnpm").read())
+    binary.chmod(0o755)
+PYTHON
+mkdir "$snapshot_tmp/node_modules" "$snapshot_tmp/root_node_modules" "$snapshot_tmp/panel_node_modules"
 CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -o "$snapshot_tmp/mcp-grafana" ./cmd/mcp-grafana
 
 docker run --rm --init --ipc=host --platform linux/arm64 \
   --user "$(id -u):$(id -g)" \
   -e HOME=/tmp -e CI=true -e MCP_GRAFANA_BINARY=/tmp/mcp-grafana \
+  -e pnpm_config_store_dir=/tmp/pnpm-store \
   -v "$PWD:/work" \
+  -v "$snapshot_tmp/pnpm:/usr/local/bin/pnpm:ro" \
+  -v "$snapshot_tmp/root_node_modules:/work/node_modules" \
+  -v "$snapshot_tmp/panel_node_modules:/work/ui/panel-viewer/node_modules" \
   -v "$snapshot_tmp/node_modules:/work/ui/mcp-apps/node_modules" \
   -v "$snapshot_tmp/mcp-grafana:/tmp/mcp-grafana:ro" \
   -w /work/ui/mcp-apps \
   mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579 \
-  sh -c 'npm ci --ignore-scripts && npm run test:e2e -- viz-screenshots.spec.ts --update-snapshots "$@"' \
+  sh -c 'pnpm install --frozen-lockfile && pnpm run test:e2e viz-screenshots.spec.ts --update-snapshots "$@"' \
   sh --grep 'visual smoke:'
 
 rm -r "$snapshot_tmp"
@@ -162,7 +207,7 @@ stability check on the current platform:
 
 ```sh
 # From ui/mcp-apps, with no old harness running:
-CI=true npm run test:e2e -- viz-screenshots.spec.ts --repeat-each=10 --workers=2 --retries=0
+CI=true pnpm run test:e2e viz-screenshots.spec.ts --repeat-each=10 --workers=2 --retries=0
 ```
 
 For Linux, remove `--update-snapshots` from the Docker command and add the repeat
@@ -179,7 +224,7 @@ It also preserves the upstream LICENSE. First run requires GitHub access.
 We reuse the security-relevant parts of [basic-host](https://github.com/modelcontextprotocol/ext-apps/tree/main/examples/basic-host):
 its sandbox proxy, nested iframe, origin checks, and HTTP CSP construction.
 We do not use its interactive React tool-picker UI. Our fixture host still
-owns tool-result delivery and the simulated #1654 resource policy.
+owns tool-result delivery and the simulated #1654 and #1662 host policies.
 
 Ports: fixture host 5194; upstream host 5196; upstream sandbox 5197. Playwright
 manages the upstream process. Local runs can reuse existing servers; CI starts
@@ -200,7 +245,7 @@ to make tests pass.
 ## Shared preview host
 
 The host implementation lives in `../harness/`, outside the test directory.
-`npm run dev` starts the same host and upstream sandbox that Playwright uses.
+`pnpm run dev` starts the same host and upstream sandbox that Playwright uses.
 `host.ts` owns bridge lifecycle and interactive controls; `scenarios.ts` owns
 fixture delivery; `metricsFixtures.ts` retains the legacy Prometheus examples.
 E2E only owns specs and baselines.
@@ -230,13 +275,14 @@ security policy and sandbox proxy remain unchanged upstream code.
 The harness enables `dsquery` and points its Go child at a loopback fixture server
 on an ephemeral port, with no Grafana credentials. Parallel Go-journey tests use
 unique datasource UIDs so their request assertions cannot see another test's calls.
-The fixture host exposes only `render_grafana_app` with `query_datasource` through
+The fixture host exposes only `render_grafana_app` with `query_datasource`, and the
+app-only `grafana_app_viz_renderer` for the visibility-ignoring policy, through
 `/mcp/call`; manual previews remain deterministic.
 
 To repeat this spec without retries:
 
 ```sh
-npm run test:e2e -- viz-integration.spec.ts --repeat-each=10 --workers=2 --retries=0
+pnpm run test:e2e viz-integration.spec.ts --repeat-each=10 --workers=2 --retries=0
 ```
 
 Use `CI=true` with unused harness ports when checking fresh server startup rather
@@ -255,9 +301,19 @@ Docker stack's variables: browser tests use fixtures, not that stack.
 | `MCP_BASIC_HOST_PORT` | 5196 |
 | `MCP_SANDBOX_HOST_PORT` | 5197 |
 
-For example, run `MCP_APPS_HOST_PORT=5294 MCP_BASIC_HOST_PORT=5296 MCP_SANDBOX_HOST_PORT=5297 npm run test:e2e`.
-The same variables work with `npm run dev`; open `http://127.0.0.1:5294`
+For example, run `MCP_APPS_HOST_PORT=5294 MCP_BASIC_HOST_PORT=5296 MCP_SANDBOX_HOST_PORT=5297 pnpm run test:e2e`.
+The same variables work with `pnpm run dev`; open `http://127.0.0.1:5294`
 for that example. Legacy preview bookmarks still redirect to the default port;
 open the configured host directly when overriding it. Ports must be distinct
 integers from 1 to 65535. Sandbox URLs and Playwright readiness checks follow
 the overrides automatically. The mock Grafana server always uses an ephemeral port.
+
+### When the checkout is under a dot directory
+
+The sandbox server returns 404 for `sandbox.html` when the path of the checkout has a
+directory that starts with a dot, such as `.claude/worktrees`. With `pnpm run dev`, the App
+frame then shows "Not Found". Playwright starts the same server. The cause is in the pinned
+upstream `serve.ts`: it serves the file with `res.sendFile` and an absolute path, and Express
+rejects a path that has a dot directory. We do not edit the downloaded sandbox code.
+Use a checkout at a path with no dot directory, for example
+`git worktree add --detach /tmp/mcp-grafana-review <ref>`.

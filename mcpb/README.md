@@ -15,6 +15,8 @@ server and calling `tools/list`, so the bundle cannot advertise tools the server
 
 ## Building locally
 
+Install the pinned toolchain with `mise install`; Node and pnpm must be on PATH.
+
 ```bash
 goreleaser build --snapshot --clean --id mcpb
 node scripts/build-mcpb.mjs

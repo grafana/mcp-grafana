@@ -42,6 +42,11 @@ describe('QueryBlock', () => {
     expect(screen.getByText('B')).toBeTruthy();
   });
 
+  it('shows the data source in the chip, with its own tooltip when given', () => {
+    render(<QueryBlock datasource="Prometheus" datasourceTitle="prom-uid" queries={queries} />);
+    expect(screen.getByTitle('prom-uid').textContent).toBe('Prometheus');
+  });
+
   it('shows the meta line under the expanded queries only', () => {
     render(<QueryBlock datasource="prometheus" queries={queries} meta="Last 1 hour · 2 series" />);
     expect(screen.queryByText('Last 1 hour · 2 series')).toBeNull();
@@ -77,13 +82,13 @@ describe('QueryBlock', () => {
     vi.useFakeTimers();
     const { writeText } = stubClipboard(() => Promise.resolve());
     render(<QueryBlock datasource="prometheus" queries={queries} />);
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy query' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy' })));
 
     expect(writeText).toHaveBeenCalledWith('sum by (handler) (\n  rate(http_requests_total[5m])\n)\n\nup');
     expect(screen.getByRole('button', { name: 'Query copied' })).toBeTruthy();
     expect(screen.getByRole('status').textContent).toBe('Query copied');
     act(() => vi.advanceTimersByTime(COPY_RESULT_MS));
-    expect(screen.getByRole('button', { name: 'Copy query' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeTruthy();
     expect(screen.getByRole('status').textContent).toBe('');
   });
 
@@ -91,7 +96,7 @@ describe('QueryBlock', () => {
     const { execCommand } = stubClipboard(() => Promise.reject(new Error('blocked')), vi.fn(() => true));
     const focus = vi.spyOn(HTMLTextAreaElement.prototype, 'focus');
     render(<QueryBlock datasource="prometheus" queries={[{ refId: 'A', text: 'up' }]} />);
-    const copy = screen.getByRole('button', { name: 'Copy query' });
+    const copy = screen.getByRole('button', { name: 'Copy' });
     copy.focus();
     await act(async () => fireEvent.click(copy));
 
@@ -104,7 +109,27 @@ describe('QueryBlock', () => {
   it('says so when it cannot copy', async () => {
     stubClipboard(() => Promise.reject(new Error('blocked')));
     render(<QueryBlock datasource="prometheus" queries={[{ refId: 'A', text: 'up' }]} />);
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy query' })));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Copy' })));
     expect(screen.getByRole('status').textContent).toBe('Could not copy the query');
+  });
+});
+
+describe('QueryBlock Ask in chat', () => {
+  it('shows Ask in chat only with onAsk, and calls it on a click', () => {
+    const onAsk = vi.fn();
+    const { rerender } = render(<QueryBlock datasource="prometheus" queries={queries} />);
+    expect(screen.queryByRole('button', { name: 'Explain' })).toBeNull();
+    rerender(<QueryBlock datasource="prometheus" queries={queries} onAsk={onAsk} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
+    expect(onAsk).toHaveBeenCalledTimes(1);
+  });
+
+  it('turns Ask in chat off while busy', () => {
+    const onAsk = vi.fn();
+    render(<QueryBlock datasource="prometheus" queries={queries} onAsk={onAsk} askBusy />);
+    const ask = screen.getByRole<HTMLButtonElement>('button', { name: 'Explain' });
+    expect(ask.disabled).toBe(true);
+    fireEvent.click(ask);
+    expect(onAsk).not.toHaveBeenCalled();
   });
 });

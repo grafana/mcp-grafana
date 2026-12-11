@@ -74,7 +74,11 @@ jobs:
         uses: ./.github/actions/setup-mise
 
       - name: Run unit tests
-        run: mise run test-unit
+        run: go test -v -tags unit ./...
+
+      - name: Run lokiguard unit tests
+        working-directory: lokiguard
+        run: go test -v ./...
 
   # Catches forgotten `mise run build-ui` runs: rebuilds ui/*/dist from source
   # and fails if it differs from what's checked in.
@@ -95,7 +99,7 @@ jobs:
 
       - name: Check MCP App UI
         working-directory: ui/mcp-apps
-        run: npm run typecheck && npm test
+        run: pnpm run typecheck && pnpm test
 
       - name: Fail if UI bundles drifted from sources
         run: |
