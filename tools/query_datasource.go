@@ -321,49 +321,14 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		}
 		canSave <- save
 	}()
-	client, baseURL, err := newDSQueryHTTPClient(ctx)
-	if err != nil {
-		return nil, err
-	}
-	// Best effort, and alongside the query so the chart does not wait for it: without the name the App shows the UID.
-	source := make(chan *models.DataSource, 1)
-	go func() {
-		defer close(source)
-		if mcpgrafana.GrafanaClientFromContext(ctx) == nil {
-			return
-		}
-		if ds, err := datasource.ByUID(ctx, args.DatasourceUID); err == nil {
-			source <- ds
-		}
-	}()
-	// The raw body, so that data.results is the results object of the response with no change (tool.15). The
-	// results are in the structured content as they came, and Grafana writes compact JSON, so a body past the budget
-	// gives a result past it: stop reading there (tool.24).
-	status, raw, err := doDSQueryRaw(ctx, client, baseURL, map[string]any{
-		"queries": queries,
-		"from":    string(cmp.Or(args.From, defaultDSFrom)),
-		"to":      string(cmp.Or(args.To, defaultDSTo)),
-	}, maxDSResultBytes)
+	batch, err := queryGrafanaBatch(ctx, args.DatasourceUID, queries, args.From, args.To, from, to)
 	if errors.Is(err, errResponseBodyTooLarge) {
 		return dsTooLarge(), nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("querying data source %s: %w", args.DatasourceUID, err)
+		return nil, err
 	}
-	capturedAt := dsNow().UnixMilli()
-	results, rawResults, decodeErr := decodeDSResults(raw)
-	// tool.16: a status other than 200 with results is a partial result, and the failed queries become notes
-	// (tool.29). Without results, it is an error.
-	if status != http.StatusOK && (decodeErr != nil || len(results) == 0) {
-		return nil, fmt.Errorf("querying data source %s: %w", args.DatasourceUID, dsQueryStatusError(status, raw))
-	}
-	if decodeErr != nil {
-		return nil, fmt.Errorf("reading the response of data source %s: %w", args.DatasourceUID, decodeErr)
-	}
-	if len(results) == 0 {
-		return nil, fmt.Errorf("the data source %s returned no results", args.DatasourceUID)
-	}
-
+	results := batch.results
 	chart, alternatives, mismatch := chooseDSChart(results, args.Type, args.Unit, args.Title.text())
 	if mismatch != "" {
 		return dsToolError("type-mismatch", mismatch), nil
@@ -374,8 +339,8 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		Alternatives: alternatives,
 		Data: dsData{
 			Range:      dsRange{From: from.UnixMilli(), To: to.UnixMilli()},
-			CapturedAt: capturedAt,
-			Results:    rawResults,
+			CapturedAt: batch.capturedAt,
+			Results:    batch.raw,
 		},
 		Save:   <-canSave,
 		notes:  failedQueryNotes(results),
@@ -385,9 +350,9 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 	if url, err := grafanaBaseURLFromContext(ctx); err == nil {
 		result.GrafanaURL = url
 	}
-	if ds := <-source; ds != nil {
+	if ds := batch.source; ds != nil {
 		result.DatasourceName = ds.Name
-		result.Suggestions = emptyResultSuggestions(ctx, ds, queries, results, from, to)
+		result.Suggestions = batch.suggestions
 	}
 	result.notes = append(result.notes, emptyQueryNotes(results, listed, result.Suggestions)...)
 	// Past the budget the Source gives the too-large tool error, and no structured content (tool.24). The size is that
@@ -403,6 +368,75 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 	out := mcpgrafana.NewToolResultText(fmt.Sprintf("Queried data source %s.", args.DatasourceUID))
 	out.StructuredContent = result
 	return out, nil
+}
+
+type grafanaBatchResult struct {
+	source      *models.DataSource
+	capturedAt  int64
+	raw         json.RawMessage
+	results     map[string]vizResult
+	suggestions map[string][]string
+}
+
+func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any, fromExpr, toExpr dsTime, from, to time.Time) (*grafanaBatchResult, error) {
+	client, baseURL, err := newDSQueryHTTPClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ds *models.DataSource
+	mode := mcpgrafana.GrafanaConfigFromContext(ctx).PrometheusGuardrailMode
+	policy := len(prometheusEnforcedMatchers(ctx)) > 0 || (mode != "" && mode != mcpgrafana.PrometheusGuardrailOff)
+	if mcpgrafana.GrafanaClientFromContext(ctx) != nil || policy {
+		ds, err = datasource.ByUID(ctx, uid)
+		if policy && (err != nil || ds == nil || ds.Type == "" || uid == "default") {
+			return nil, fmt.Errorf("cannot verify datasource %q for Prometheus query policy", uid)
+		}
+	}
+	if policy && isPromFlavor(ds.Type) {
+		for _, q := range queries {
+			expr, ok := q["expr"].(string)
+			if !ok {
+				return nil, fmt.Errorf("query %v needs a Prometheus expression", q["refId"])
+			}
+			stepMs, _ := json.Marshal(q["intervalMs"])
+			ms, err := strconv.ParseInt(string(stepMs), 10, 64)
+			if err != nil || ms <= 0 {
+				return nil, fmt.Errorf("invalid intervalMs for query %v", q["refId"])
+			}
+			kind := "range"
+			if q["instant"] == true && q["range"] != true {
+				kind = "instant"
+			}
+			q["expr"], err = preparePrometheusExpression(ctx, expr, kind, from, to, max(1, int(ms/1000)), func() (*prometheusBackend, error) { return newPrometheusBackend(ctx, uid, ds) })
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	status, body, err := doDSQueryRaw(ctx, client, baseURL, map[string]any{
+		"queries": queries,
+		"from":    string(cmp.Or(fromExpr, defaultDSFrom)),
+		"to":      string(cmp.Or(toExpr, defaultDSTo)),
+	}, maxDSResultBytes)
+	if err != nil {
+		return nil, fmt.Errorf("querying data source %s: %w", uid, err)
+	}
+	batch := &grafanaBatchResult{capturedAt: dsNow().UnixMilli()}
+	batch.results, batch.raw, err = decodeDSResults(body)
+	if status != http.StatusOK && (err != nil || len(batch.results) == 0) {
+		return nil, fmt.Errorf("querying data source %s: %w", uid, dsQueryStatusError(status, body))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading the response of data source %s: %w", uid, err)
+	}
+	if len(batch.results) == 0 {
+		return nil, fmt.Errorf("the data source %s returned no results", uid)
+	}
+	batch.source = ds
+	if ds != nil {
+		batch.suggestions = emptyResultSuggestions(ctx, ds, queries, batch.results, from, to)
+	}
+	return batch, nil
 }
 
 // chooseDSChart gives the chart of the type, or the chart of the pick, and the other charts that fit the frames
