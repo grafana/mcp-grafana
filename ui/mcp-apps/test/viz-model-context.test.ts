@@ -223,3 +223,74 @@ describe('model context of the viz view (state.14)', () => {
     expect(updateModelContext).not.toHaveBeenCalled();
   });
 });
+
+describe('chart report in the model context (state.53)', () => {
+  const chartReport = (readVizFixture('report', 'report.json') as string[]).join('\n');
+  const notice = { state: 'ready' as const, notices: [{ code: 'x', message: 'Some series are not shown.' }] };
+
+  function shown() {
+    const updateModelContext = vi.fn(async (_params: { content: Array<{ text: string }> }) => ({}));
+    const app = {
+      connect: () => Promise.resolve(),
+      getHostContext: () => undefined,
+      getHostCapabilities: () => ({ serverTools: {}, updateModelContext: {} }),
+      callServerTool: vi.fn(async () => ok()),
+      updateModelContext,
+    } as unknown as App & Handlers;
+    const state = createAppHostState(app);
+    app.ontoolinput?.({ arguments: { toolName: 'query_datasource', arguments: fixture('args.json') } });
+    app.ontoolresult?.(ok());
+    const sent = () => updateModelContext.mock.calls.map(([params]) => params.content[0].text);
+    return { app, state, updateModelContext, sent };
+  }
+
+  it('adds the report after the text of state.15, on a new line', async () => {
+    const { state, sent } = shown();
+    const toReport = vi.fn(async () => chartReport);
+    state.reportVizState(notice, state.getSnapshot().generation, toReport);
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toBe(`${vizModelContext(args, viz, notice)}\n${chartReport}`);
+  });
+
+  it('sends the context with no report if the promise rejects', async () => {
+    const { state, sent } = shown();
+    state.reportVizState(notice, state.getSnapshot().generation, () => Promise.reject(new Error('not ready')));
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toBe(vizModelContext(args, viz, notice));
+  });
+
+  it('sends the context at once with a Renderer that has no toReport', () => {
+    const { state, sent } = shown();
+    state.reportVizState(notice, state.getSnapshot().generation, () => undefined);
+    expect(sent()).toEqual([vizModelContext(args, viz, notice)]);
+  });
+
+  it('asks for no report for a first ready draw with no notices, or a state that is not ready', () => {
+    const { state, sent } = shown();
+    const toReport = vi.fn(async () => chartReport);
+    state.reportVizState(ready, state.getSnapshot().generation, toReport);
+    state.reportVizState(noData, state.getSnapshot().generation, toReport);
+    expect(toReport).not.toHaveBeenCalled();
+    expect(sent()).toEqual([vizModelContext(args, viz, noData)]);
+  });
+
+  it('drops a context whose report settles after a newer context', async () => {
+    const { state, sent } = shown();
+    let settle: (text: string) => void = () => {};
+    state.reportVizState(notice, state.getSnapshot().generation, () => new Promise((resolve) => (settle = resolve)));
+    state.reportVizState(noData, state.getSnapshot().generation, () => Promise.resolve(chartReport));
+    settle(chartReport);
+    await Promise.resolve();
+    expect(sent()).toEqual([vizModelContext(args, viz, noData)]);
+  });
+
+  it('drops a report that settles after a new tool call', async () => {
+    const { app, state, updateModelContext } = shown();
+    let settle: (text: string) => void = () => {};
+    state.reportVizState(notice, state.getSnapshot().generation, () => new Promise((resolve) => (settle = resolve)));
+    app.ontoolinput?.({ arguments: { toolName: 'query_datasource', arguments: fixture('args.json') } });
+    settle(chartReport);
+    await Promise.resolve();
+    expect(updateModelContext.mock.calls.map(([params]) => params.content)).toEqual([[]]);
+  });
+});
