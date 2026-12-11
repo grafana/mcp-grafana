@@ -98,6 +98,16 @@ describe('the log of the viz view', () => {
     expect(text).toContain('msg="final state" state=ready');
   });
 
+  it('with debug true, puts the chart report before the entries (state.53)', async () => {
+    const { state, sent } = shown('debug');
+    state.reportVizState(ready, state.getSnapshot().generation, async () => 'Legend: shown');
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    const lines = sent()[0].split('\n');
+    const at = lines.indexOf('Legend: shown');
+    expect(lines[at - 1]).toMatch(/^State: ready\.$/);
+    expect(lines[at + 1]).toMatch(PREFIX);
+  });
+
   it('with no debug, sends no context for a first ready draw, and no entry in a later one', () => {
     const { state, sent } = shown('prometheus-line');
     state.reportVizState(ready, state.getSnapshot().generation);

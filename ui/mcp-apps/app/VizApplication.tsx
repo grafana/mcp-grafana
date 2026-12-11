@@ -7,7 +7,7 @@ import { isSafeGrafanaUrl } from '../src/grafanaLink';
 import { type McpAppFeedback, McpAppShell } from '../src/McpAppShell';
 import { QueryBlock, type QueryBlockQuery } from '../src/QueryBlock';
 import '../styles.css';
-import type { AppHostState } from './appHostState';
+import type { AppHostState, VizReport } from './appHostState';
 import { ChartPicker } from './ChartPicker';
 import { DebugReport } from './DebugReport';
 import { SaveChart } from './SaveChart';
@@ -202,13 +202,14 @@ export function VizApplication({ host }: { host: AppHostState }) {
           message={() => (host.getSnapshot().messages ? host.askVizPoint : undefined)}
           toolbarStart={toolbarStart}
           // GrafanaApplication remounts this view for each call, so the generation is the one of this spec.
-          onState={(next) => {
+          onState={(next, report) => {
             setRenderState(next.state);
-            host.reportVizState(next, state.generation);
+            host.reportVizState(next, state.generation, report);
           }}
           onLog={host.logViz}
           logLevel={host.vizLogLevel()}
           onFailure={(message) => host.reportVizFailure(message, state.generation)}
+          onDrawn={() => host.reportVizDrawn(state.generation)}
         />
       ) : null}
       {controls &&
@@ -255,6 +256,7 @@ function RendererView({
   onLog,
   logLevel,
   onFailure,
+  onDrawn,
 }: {
   spec: VizSpec;
   load: () => Promise<Renderer>;
@@ -264,18 +266,23 @@ function RendererView({
   message: () => ((spec: VizSpec, request: MessageRequest) => void) | undefined;
   /** The element that the Renderer shows at the start of its toolbar (renderer.81). */
   toolbarStart: HTMLElement;
-  onState: (state: RenderState) => void;
+  /** A state of the Renderer, and a way to get its chart report (state.53). */
+  onState: (state: RenderState, report: VizReport) => void;
   /** The log of the Renderer, and its lowest level (state.42). */
   onLog: (entry: LogEntry) => void;
   logLevel: LogLevel;
   /** A failed load, render or update, for the model; the banner and AppErrorBoundary show it to the user. */
   onFailure: (message: string) => void;
+  /** The end of each draw: data-viz-state goes from rendering to a final state (state.1). */
+  onDrawn: () => void;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const handle = useRef<RenderHandle | null>(null);
   // The spec to draw when the module loads, if it changed while the module was loading.
   const latest = useRef(spec);
   const [failure, setFailure] = useState<Error>();
+  // The pinned Renderer has no toReport yet; a Renderer of contract 1.30 or later has it (renderer.102).
+  const report: VizReport = () => (handle.current as { toReport?: () => Promise<string> } | null)?.toReport?.();
   const fail = (cause: unknown) => {
     const error = cause instanceof Error ? cause : new Error(String(cause));
     onFailure(error.message);
@@ -296,7 +303,7 @@ function RendererView({
             const log = { onLog, logLevel } as Record<string, unknown>;
             handle.current = render(el.current, latest.current, {
               ...log,
-              onState,
+              onState: (state: RenderState) => onState(state, report),
               ...(onRefresh && {
                 onRefresh: (request: RefreshRequest) => {
                   void onRefresh(request).then((failed) => {
@@ -324,6 +331,20 @@ function RendererView({
       handle.current?.destroy();
       handle.current = null;
     };
+  }, []);
+
+  // The Renderer gives no onState for a draw that ends in the same state (state.12), so the attribute tells the end.
+  // https://developer.mozilla.org/en-US/docs/Web/API/MutationObserver
+  useEffect(() => {
+    const node = el.current;
+    if (!node) return;
+    // A record with the old value rendering is the end of a draw, also when both changes came in one task.
+    const observer = new MutationObserver((records) => {
+      const ended = records.some((record) => record.oldValue === 'rendering');
+      if (ended && node.getAttribute('data-viz-state') !== 'rendering') onDrawn();
+    });
+    observer.observe(node, { attributes: true, attributeFilter: ['data-viz-state'], attributeOldValue: true });
+    return () => observer.disconnect();
   }, []);
 
   useEffect(() => {

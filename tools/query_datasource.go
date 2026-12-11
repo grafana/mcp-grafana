@@ -64,6 +64,7 @@ type QueryDatasourceParams struct {
 	Title         *dsTitle         `json:"title,omitempty" jsonschema:"description=Optional title of the chart\\, for example HTTP requests by handler. The chart shows it as a panel title."`
 	Options       map[string]any   `json:"options,omitempty" jsonschema:"description=Optional panel options of the chart\\, as in a Grafana panel JSON. Needs type. Do not guess: get_chart_options lists them."`
 	FieldConfig   map[string]any   `json:"fieldConfig,omitempty" jsonschema:"description=Optional field options of the chart: defaults and overrides\\, as in a Grafana panel JSON. Needs type. get_chart_options lists them."`
+	DataLines     bool             `json:"dataLines,omitempty" jsonschema:"description=With true\\, the result also has one line for each number field with its points\\, min\\, max and last value."`
 	Debug         bool             `json:"debug,omitempty" jsonschema:"description=With true\\, the result also has log lines that say what the tool did with the arguments\\, to find the cause of a problem."`
 }
 
@@ -135,7 +136,12 @@ type QueryDatasourceResult struct {
 	notes []string
 	// listed has the tools that the server lists, so the chart line names only those.
 	listed saveListing
+	// dataLines are for render_grafana_app, with dataLines true (tool.53).
+	dataLines []string
 }
+
+// AppDataLines gives the data lines, after the chart line (tool.53).
+func (r *QueryDatasourceResult) AppDataLines() []string { return r.dataLines }
 
 // AppChartLine tells the model the chart of the result, and the tools that take it (tool.46, save.29). It names a
 // tool only when the server lists it.
@@ -350,6 +356,17 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		Save:   <-canSave,
 		notes:  failedQueryNotes(results),
 		listed: listed,
+	}
+	if args.DataLines {
+		refIDs := make([]string, 0, len(args.Queries))
+		for _, q := range args.Queries {
+			if id, ok := q["refId"].(string); ok {
+				refIDs = append(refIDs, id)
+			}
+		}
+		if result.dataLines, err = vizDataLines(refIDs, results, rawResults); err != nil {
+			return nil, err
+		}
 	}
 	// The App links to Grafana when the Source knows a URL a browser can open (tool.27).
 	if url, err := grafanaBaseURLFromContext(ctx); err == nil {
