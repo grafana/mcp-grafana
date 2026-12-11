@@ -197,6 +197,9 @@ func TestAppGivesQueryDatasourceSchemaOnRequest(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(schema), `"query_datasource"`)
 	assert.Contains(t, string(schema), grafanaBeyondHint)
+	// The description starts with the name that users ask for, only when query_datasource is a source (#1853).
+	assert.True(t, strings.HasPrefix(listed.Tools[i].Description, grafanaBeyondLead))
+	assert.NotContains(t, newAppTool(QueryPrometheus).Tool.Description, "Grafana Beyond")
 	assert.NotContains(t, string(schema), "/api/ds/query", "the schema of query_datasource is not in the tool list")
 
 	view, err := c.CallTool(t.Context(), &mcp.CallToolParams{Name: "render_grafana_app", Arguments: map[string]any{
