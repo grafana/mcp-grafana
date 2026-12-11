@@ -155,6 +155,9 @@ func TestGrafanaCalculateInterval(t *testing.T) {
 // 2m replaces the scrape.
 func TestRunSinglePanelQuery_DatasourceTimeInterval(t *testing.T) {
 	both := "rate(q[$__rate_interval]) + rate(q[$__interval])"
+	// The 30s panel interval loses to the executor's 60s minimum step, so
+	// $__interval is 1m: a 30s window on a 1m scrape could never hold the
+	// two samples rate() needs at 60s steps. $__rate_interval is unaffected.
 	for _, tt := range []struct {
 		name          string
 		panelInterval string
@@ -163,7 +166,7 @@ func TestRunSinglePanelQuery_DatasourceTimeInterval(t *testing.T) {
 		want          string
 	}{
 		{"datasource scrape", "", "", both, "rate(q[4m]) + rate(q[1m])"},
-		{"panel interval 30s", "30s", "", both, "rate(q[4m]) + rate(q[30s])"},
+		{"panel interval 30s", "30s", "", both, "rate(q[4m]) + rate(q[1m])"},
 		{"min step 2m", "", "2m", "rate(q[$__rate_interval])", "rate(q[8m])"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
