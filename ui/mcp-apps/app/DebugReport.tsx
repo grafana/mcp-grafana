@@ -76,6 +76,10 @@ export function DebugReport({ onDownload }: { onDownload: (dataValues: boolean) 
     };
     place();
     setColorMode(wrapperRef.current?.closest('[data-color-mode]')?.getAttribute('data-color-mode') ?? undefined);
+    // Focus moves into the dialog, as in the form of Save, so Escape and Tab work from the keyboard.
+    if (!dialogRef.current?.contains(document.activeElement)) {
+      dialogRef.current?.querySelector<HTMLElement>('input')?.focus({ preventScroll: true });
+    }
     window.addEventListener('resize', place);
     return () => window.removeEventListener('resize', place);
   }, [open, text]);
