@@ -14,6 +14,7 @@ const prometheusNotes = `Query object fields:
   format: "time_series" (default), "table" or "heatmap". Optional.
   interval: the smallest step, e.g. "1m". Optional.
   exemplar: true to also return exemplars. Optional.
+Example: {"expr":"sum by (job) (up)","range":false,"instant":true}
 Example: {"expr":"sum by (job) (up)","range":true,"instant":false,"legendFormat":"{{job}}"}`
 
 const lokiNotes = `Query object fields:
