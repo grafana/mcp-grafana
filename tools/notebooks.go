@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -640,30 +642,185 @@ func updateNotebook(ctx context.Context, args UpdateNotebookParams) (json.RawMes
 
 	spec := args.Spec
 	if spec == nil {
-		spec = resource.Spec
-		if spec == nil {
+		if resource.Spec == nil {
 			return nil, fmt.Errorf("notebook %s has no spec to patch", args.UID)
 		}
-		if err := applyPatchOperations(spec, operations); err != nil {
+		// Patch a copy, so the stored spec stays available for the checks below.
+		patched, err := copyJSONObject(resource.Spec)
+		if err != nil {
+			return nil, fmt.Errorf("copy notebook %s spec: %w", args.UID, err)
+		}
+		if err := applyPatchOperations(patched, operations); err != nil {
 			return nil, err
 		}
-		// The patched spec replaces the whole resource just like a full one,
-		// so it gets the same check.
-		if err := validateNotebookSpec(spec); err != nil {
+		if err := validateNotebookSpec(patched); err != nil {
 			return nil, fmt.Errorf("patched spec: %w", err)
 		}
+		spec = patched
 	}
 
-	body, err := notebooksRequest(ctx, http.MethodPut, args.UID, nil, map[string]any{
+	// Both modes replace the whole spec, so both get the same checks.
+	if err := checkNotebookReferences(spec); err != nil {
+		return nil, err
+	}
+
+	notebook := map[string]any{
 		"apiVersion": notebooksAPIVersion,
 		"kind":       notebooksKind,
 		"metadata":   resource.Metadata,
 		"spec":       spec,
-	}, "notebooks:write")
+	}
+
+	// Grafana silently drops fields it does not know, at any depth, so a
+	// mistyped field name or patch path would look like a successful edit that
+	// changed nothing. A dry run returns what Grafana would store without
+	// storing it.
+	preview, err := notebooksRequest(ctx, http.MethodPut, args.UID, url.Values{"dryRun": {"All"}}, notebook, "notebooks:write")
+	if err != nil {
+		return nil, err
+	}
+	if err := checkNoDroppedFields(spec, preview); err != nil {
+		return nil, err
+	}
+
+	body, err := notebooksRequest(ctx, http.MethodPut, args.UID, nil, notebook, "notebooks:write")
 	if err != nil {
 		return nil, err
 	}
 	return body, nil
+}
+
+func copyJSONObject(obj map[string]any) (map[string]any, error) {
+	raw, err := json.Marshal(obj)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// notebookReferences returns the element names the layout's cells reference,
+// and the names of the elements the spec defines.
+func notebookReferences(spec map[string]any) (referenced, defined map[string]bool) {
+	referenced, defined = map[string]bool{}, map[string]bool{}
+	for name := range safeObject(spec, "elements") {
+		defined[name] = true
+	}
+	for _, cell := range safeArray(safeObject(safeObject(spec, "layout"), "spec"), "cells") {
+		cellSpec := safeObject(asObject(cell), "spec")
+		if name, _ := safeObject(cellSpec, "element")["name"].(string); name != "" {
+			referenced[name] = true
+		}
+	}
+	return referenced, defined
+}
+
+func asObject(v any) map[string]any {
+	obj, _ := v.(map[string]any)
+	return obj
+}
+
+// checkNotebookReferences rejects a spec whose cells reference elements it
+// does not define, or that defines elements no cell shows. Grafana stores both
+// without complaint, but the UI never saves either: it builds the elements from
+// the cells it writes. A notebook an API client left like that has to be fixed
+// in the same write.
+func checkNotebookReferences(spec map[string]any) error {
+	referenced, defined := notebookReferences(spec)
+
+	var missing, unshown []string
+	for name := range referenced {
+		if !defined[name] {
+			missing = append(missing, name)
+		}
+	}
+	for name := range defined {
+		if !referenced[name] {
+			unshown = append(unshown, name)
+		}
+	}
+	if len(missing) == 0 && len(unshown) == 0 {
+		return nil
+	}
+
+	sort.Strings(missing)
+	sort.Strings(unshown)
+	var problems []string
+	if len(missing) > 0 {
+		problems = append(problems, fmt.Sprintf("cells reference elements that do not exist (%s): add each element under '$.elements.<name>', or remove its cell",
+			strings.Join(missing, ", ")))
+	}
+	if len(unshown) > 0 {
+		problems = append(problems, fmt.Sprintf("no cell shows these elements (%s): append a cell referencing each to '$.layout.spec.cells', or remove the element",
+			strings.Join(unshown, ", ")))
+	}
+	return fmt.Errorf("the notebook was not saved: %s", strings.Join(problems, "; "))
+}
+
+// checkNoDroppedFields compares the spec about to be written with the one a
+// dry run says Grafana would store, and rejects the write if Grafana would
+// drop any field of it.
+func checkNoDroppedFields(spec map[string]any, preview []byte) error {
+	var stored struct {
+		Spec map[string]any `json:"spec"`
+	}
+	if err := json.Unmarshal(preview, &stored); err != nil {
+		return fmt.Errorf("decode dry-run notebook: %w", err)
+	}
+	var dropped []string
+	collectDroppedFields(spec, stored.Spec, "$", &dropped)
+	if len(dropped) == 0 {
+		return nil
+	}
+	sort.Strings(dropped)
+	return fmt.Errorf("the notebook was not saved: Grafana does not know these fields and would drop them: %s. Check the field names against the notebook from get_notebook_by_uid",
+		strings.Join(dropped, ", "))
+}
+
+// collectDroppedFields appends the path of every field in sent that got lacks.
+// Empty values are skipped, since Grafana omits those without losing anything.
+func collectDroppedFields(sent, got any, path string, dropped *[]string) {
+	switch s := sent.(type) {
+	case map[string]any:
+		g, ok := got.(map[string]any)
+		if !ok {
+			return
+		}
+		for key, value := range s {
+			if isEmptyJSONValue(value) {
+				continue
+			}
+			gotValue, present := g[key]
+			if !present {
+				*dropped = append(*dropped, path+"."+key)
+				continue
+			}
+			collectDroppedFields(value, gotValue, path+"."+key, dropped)
+		}
+	case []any:
+		g, ok := got.([]any)
+		if !ok || len(g) != len(s) {
+			return
+		}
+		for i := range s {
+			collectDroppedFields(s[i], g[i], fmt.Sprintf("%s[%d]", path, i), dropped)
+		}
+	}
+}
+
+func isEmptyJSONValue(v any) bool {
+	switch x := v.(type) {
+	case nil:
+		return true
+	case map[string]any:
+		return len(x) == 0
+	case []any:
+		return len(x) == 0
+	}
+	return reflect.ValueOf(v).IsZero()
 }
 
 // validateNotebookSpec rejects a spec before it reaches the PUT, which would
@@ -692,6 +849,7 @@ var UpdateNotebook = mcpgrafana.MustTool(
 		"Append to arrays with '/- ' syntax; remove by index, e.g. {\"op\": \"remove\", \"path\": \"$.layout.spec.cells[2]\"}; several removes on the same array are reordered automatically. "+
 		"Only numeric array indices are supported; filter expressions and wildcards are not. "+
 		"Either mode optionally takes the resourceVersion the notebook was read at. "+
+		"Nothing is saved if the result has a layout cell without its element or an element without a cell, or fields Grafana does not know and would drop, such as a mistyped path. "+
 		"The notebook's labels and annotations are preserved. Returns the updated notebook resource.",
 	updateNotebook,
 	mcpgrafana.WithTitleAnnotation("Update notebook"),

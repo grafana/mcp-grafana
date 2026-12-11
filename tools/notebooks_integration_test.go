@@ -177,6 +177,53 @@ func TestNotebookTools(t *testing.T) {
 		assert.Equal(t, nb.Metadata.Annotations["grafana.app/createdBy"], updatedResource.Metadata.Annotations["grafana.app/createdBy"])
 	})
 
+	// markdownElement returns the notebook's current resourceVersion and the name
+	// of a markdown element that a layout cell shows.
+	markdownElement := func(t *testing.T) (resourceVersion, name string) {
+		t.Helper()
+		body, err := getNotebookByUID(ctx, GetNotebookByUIDParams{UID: uid})
+		require.NoError(t, err)
+		var nb notebookResource
+		require.NoError(t, json.Unmarshal(body, &nb))
+		var spec map[string]any
+		require.NoError(t, json.Unmarshal(nb.Spec, &spec))
+		referenced, _ := notebookReferences(spec)
+		for elementName, element := range safeObject(spec, "elements") {
+			content := safeObject(safeObject(asObject(element), "spec"), "content")
+			if content["kind"] == "Markdown" && referenced[elementName] {
+				return nb.Metadata.ResourceVersion, elementName
+			}
+		}
+		t.Fatalf("notebook %s has no markdown cell", uid)
+		return "", ""
+	}
+	requireUnchanged := func(t *testing.T, resourceVersion string) {
+		t.Helper()
+		after, _ := markdownElement(t)
+		assert.Equal(t, resourceVersion, after, "a rejected update must not write the notebook")
+	}
+
+	t.Run("update rejects a patch that leaves a cell without its element", func(t *testing.T) {
+		resourceVersion, name := markdownElement(t)
+		_, err := updateNotebook(ctx, UpdateNotebookParams{
+			UID:        uid,
+			Operations: []NotebookPatchOperation{{Op: "remove", Path: "$.elements." + name}},
+		})
+		require.ErrorContains(t, err, "cells reference elements that do not exist ("+name+")")
+		requireUnchanged(t, resourceVersion)
+	})
+
+	t.Run("update rejects a field Grafana would drop", func(t *testing.T) {
+		resourceVersion, name := markdownElement(t)
+		path := "$.elements." + name + ".spec.content.spec.txt"
+		_, err := updateNotebook(ctx, UpdateNotebookParams{
+			UID:        uid,
+			Operations: []NotebookPatchOperation{{Op: "replace", Path: path, Value: "a typo for text"}},
+		})
+		require.ErrorContains(t, err, "Grafana does not know these fields and would drop them: "+path)
+		requireUnchanged(t, resourceVersion)
+	})
+
 	t.Run("render exports a PDF", func(t *testing.T) {
 		result, err := renderNotebookPDF(ctx, RenderNotebookPDFParams{UID: uid, Theme: "light"})
 		require.NoError(t, err)
