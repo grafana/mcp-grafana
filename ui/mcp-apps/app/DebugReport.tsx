@@ -57,6 +57,8 @@ export function DebugReport({ onDownload }: { onDownload: (dataValues: boolean) 
   const wrapperRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLTextAreaElement>(null);
+  // Counts the opens and closes of the dialog, so a late download result does not change a newer dialog.
+  const sessionRef = useRef(0);
   const headingId = useId();
   const [open, setOpen] = useState(false);
   const [dataValues, setDataValues] = useState(false);
@@ -90,7 +92,10 @@ export function DebugReport({ onDownload }: { onDownload: (dataValues: boolean) 
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
       const at = event.target as Node;
-      if (!wrapperRef.current?.contains(at) && !dialogRef.current?.contains(at)) setOpen(false);
+      if (!wrapperRef.current?.contains(at) && !dialogRef.current?.contains(at)) {
+        sessionRef.current++;
+        setOpen(false);
+      }
     };
     document.addEventListener('pointerdown', onPointerDown, true);
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
@@ -100,21 +105,28 @@ export function DebugReport({ onDownload }: { onDownload: (dataValues: boolean) 
     // Each new report starts with no data values and no text box.
     setDataValues(false);
     setText(undefined);
+    setBusy(false);
+    sessionRef.current++;
     setOpen(true);
   };
   const close = () => {
+    sessionRef.current++;
     setOpen(false);
     wrapperRef.current?.querySelector('button')?.focus({ preventScroll: true });
   };
   const download = () => {
     if (busy) return;
     setBusy(true);
+    const session = sessionRef.current;
     void onDownload(dataValues)
       .then((result) => {
+        if (session !== sessionRef.current) return;
         if (result.text === undefined) close();
         else setText(result.text);
       })
-      .finally(() => setBusy(false));
+      .finally(() => {
+        if (session === sessionRef.current) setBusy(false);
+      });
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Escape') close();

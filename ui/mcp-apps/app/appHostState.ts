@@ -737,8 +737,7 @@ export function createAppHostState(app: App): AppHostState {
 
   const openInGrafana = ({ url }: { url: string }) => {
     if (!url) return;
-    void app
-      .openLink({ url })
+    void logged('ui/open-link', app.openLink({ url }))
       .then((response) => {
         set({ notice: response.isError ? error('The host could not open Grafana. Try the link again.') : undefined });
       })
@@ -766,7 +765,8 @@ export function createAppHostState(app: App): AppHostState {
     askAboutRange,
     openInGrafana,
     // A host may deliver the result before the handshake ends; a failed handshake already shows its own error.
-    loadRenderer: () => connected.then(() => loadRenderer(app)),
+    loadRenderer: () =>
+      connected.then(() => loadRenderer(app, (params) => logged('resources/read', app.readServerResource(params)))),
     logViz: (entry) => log.renderer(entry),
     vizLogLevel: () => vizLogLevel(vizDebug()),
     vizLogEntries: () => log.entries(),
