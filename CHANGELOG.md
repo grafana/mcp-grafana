@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.9.0](https://github.com/grafana/mcp-grafana/compare/v2.8.0...v2.9.0) (2026-12-11)
+
+
+### Features
+
+* **apps:** download a debug report of a chart to share when it looks wrong ([#1882](https://github.com/grafana/mcp-grafana/issues/1882)) ([167ed42](https://github.com/grafana/mcp-grafana/commit/167ed42bc190ce0b401774af9d630538c2b9307a))
+* **apps:** draw a chart that fits the data when the default pick does not ([#1879](https://github.com/grafana/mcp-grafana/issues/1879)) ([857a984](https://github.com/grafana/mcp-grafana/commit/857a984e1bffabbfe490111f8180fd70ab1321b5))
+* **apps:** get debug lines from query_datasource to see why a chart was picked or a call failed ([#1880](https://github.com/grafana/mcp-grafana/issues/1880)) ([8326bae](https://github.com/grafana/mcp-grafana/commit/8326bae6aa8030697b6e6e3a7423bf4a489a41eb))
+* **apps:** keep the time range, chart and data of a chart when the host reloads it ([#1854](https://github.com/grafana/mcp-grafana/issues/1854)) ([6d20e43](https://github.com/grafana/mcp-grafana/commit/6d20e4369289fcb7008eb6cab5c6f4e0bbc74d14))
+
+
+### Bug Fixes
+
+* **auth:** keep OAuth clients signed in with --require-user-credentials by answering an expired forwarded token with HTTP 401 ([#1797](https://github.com/grafana/mcp-grafana/issues/1797)) ([d86e778](https://github.com/grafana/mcp-grafana/commit/d86e778b91040cd361ca3bb1ff45e1f6e4a7ee4b))
+* **prometheus:** list_prometheus_metric_names accepts a match-everything regex such as ".*" on Grafana Cloud Metrics ([#1883](https://github.com/grafana/mcp-grafana/issues/1883)) ([54551ff](https://github.com/grafana/mcp-grafana/commit/54551ff9723f5aa851e632aeb8080c66f631e7e5))
+
 ## [2.8.0](https://github.com/grafana/mcp-grafana/compare/v2.7.0...v2.8.0) (2026-12-11)
 
 
