@@ -724,6 +724,55 @@ func TestUpdateNotebook_PatchRejectsDuplicateRemoves(t *testing.T) {
 	require.ErrorContains(t, err, "duplicate remove at index 0")
 }
 
+// Only replace, add and remove are supported. Any other op is rejected before
+// the notebook is read.
+func TestUpdateNotebook_PatchRejectsUnsupportedOperation(t *testing.T) {
+	ts := notebooksTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+	})
+
+	_, err := updateNotebook(notebooksTestContext(ts), UpdateNotebookParams{
+		UID: "nb-1",
+		Operations: []NotebookPatchOperation{
+			{Op: "replace", Path: "$.title", Value: "New title"},
+			{Op: "move", Path: "$.layout.spec.cells[0]"},
+		},
+	})
+	require.ErrorContains(t, err, "operation 1: unsupported operation 'move'")
+}
+
+// Grafana returns elements and cells as null for a notebook created without
+// any. The documented two-step add of a first cell still works on it.
+func TestUpdateNotebook_PatchFillsNullContainers(t *testing.T) {
+	stored := notebooksTestResource("nb-1", "Empty", nil, 1)
+	spec := stored["spec"].(map[string]any)
+	spec["elements"] = nil
+	spec["layout"].(map[string]any)["spec"].(map[string]any)["cells"] = nil
+
+	var written map[string]any
+	ts := notebooksTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPut {
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&written))
+		}
+		require.NoError(t, json.NewEncoder(w).Encode(stored))
+	})
+
+	_, err := updateNotebook(notebooksTestContext(ts), UpdateNotebookParams{
+		UID: "nb-1",
+		Operations: []NotebookPatchOperation{
+			{Op: "add", Path: "$.elements.markdown-1", Value: notebookMarkdownElement("first")},
+			{Op: "add", Path: "$.layout.spec.cells/-", Value: notebookCellItem("markdown-1")},
+		},
+	})
+	require.NoError(t, err)
+	writtenSpec := written["spec"].(map[string]any)
+	assert.Contains(t, writtenSpec["elements"], "markdown-1")
+	cells := writtenSpec["layout"].(map[string]any)["spec"].(map[string]any)["cells"].([]any)
+	require.Len(t, cells, 1)
+	assert.Equal(t, "markdown-1", cells[0].(map[string]any)["spec"].(map[string]any)["element"].(map[string]any)["name"])
+}
+
 func copyTestSpec(t *testing.T, spec map[string]any) map[string]any {
 	t.Helper()
 	raw, err := json.Marshal(spec)

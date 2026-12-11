@@ -571,7 +571,7 @@ var CreateNotebook = mcpgrafana.MustTool(
 // dashboard ones.
 type NotebookPatchOperation struct {
 	Op    string `json:"op" jsonschema:"required,description=Operation type: 'replace'\\, 'add'\\, 'remove'"`
-	Path  string `json:"path" jsonschema:"required,description=JSONPath into the notebook spec. Examples: '$.title'\\, '$.elements.<name>.spec.content.spec.text' (a markdown cell's text)\\, '$.elements.<name>' (a whole element)\\, '$.layout.spec.cells/-' (append a cell)\\, '$.layout.spec.cells[3]' (one cell). Element names such as 'markdown-1' or 'visualization-2' are used as plain keys."`
+	Path  string `json:"path" jsonschema:"required,description=JSONPath into the notebook spec. Examples: '$.title'\\, '$.elements.<name>.spec.content.spec.text' (a markdown cell's text)\\, '$.elements.<name>' (a whole element)\\, '$.layout.spec.cells/-' (append a cell)\\, '$.layout.spec.cells[3]' (one cell). Element names such as 'markdown-1' or 'panel-2' are used as plain keys."`
 	Value any    `json:"value,omitempty" jsonschema:"description=New value for replace/add operations."`
 }
 
@@ -605,6 +605,11 @@ func updateNotebook(ctx context.Context, args UpdateNotebookParams) (json.RawMes
 	} else {
 		operations = make([]PatchOperation, len(args.Operations))
 		for i, op := range args.Operations {
+			switch op.Op {
+			case "replace", "add", "remove":
+			default:
+				return nil, fmt.Errorf("operation %d: unsupported operation '%s'", i, op.Op)
+			}
 			operations[i] = PatchOperation(op)
 		}
 		// Sorting first rejects duplicate removes before any request is made.
@@ -650,6 +655,7 @@ func updateNotebook(ctx context.Context, args UpdateNotebookParams) (json.RawMes
 		if spec == nil {
 			return nil, fmt.Errorf("notebook %s has no spec to patch", args.UID)
 		}
+		fillNotebookContainers(spec)
 		if err := applyPatchOperations(spec, operations); err != nil {
 			return nil, err
 		}
@@ -687,6 +693,19 @@ func updateNotebook(ctx context.Context, args UpdateNotebookParams) (json.RawMes
 		return nil, err
 	}
 	return body, nil
+}
+
+// fillNotebookContainers sets a stored notebook's elements to an empty object
+// and its layout's cells to an empty array where Grafana returns them as null,
+// as it does for a notebook created without any. Otherwise a patch that adds
+// the first element and its cell would fail on its first operation.
+func fillNotebookContainers(spec map[string]any) {
+	if spec["elements"] == nil {
+		spec["elements"] = map[string]any{}
+	}
+	if layoutSpec := safeObject(safeObject(spec, "layout"), "spec"); layoutSpec != nil && layoutSpec["cells"] == nil {
+		layoutSpec["cells"] = []any{}
+	}
 }
 
 // notebookReferences returns the element names the layout's cells reference,
@@ -839,7 +858,7 @@ var UpdateNotebook = mcpgrafana.MustTool(
 	"Update a Grafana notebook. Two modes: (1) Full spec — provide 'spec' to replace the whole spec. "+
 		"(2) Patch — provide 'operations' to change parts of the current spec; prefer this for edits to an existing notebook, since the spec of a notebook with charts is large. "+
 		"Patch paths are JSONPaths relative to the spec, such as '$.title', '$.elements.<name>.spec.content.spec.text', '$.elements.<name>' and '$.layout.spec.cells/-'. "+
-		"Append to arrays with '/- ' syntax; remove by index, e.g. {\"op\": \"remove\", \"path\": \"$.layout.spec.cells[2]\"}; several removes on the same array are reordered automatically. "+
+		"Append to arrays with '/-'; remove by index, e.g. {\"op\": \"remove\", \"path\": \"$.layout.spec.cells[2]\"}; several removes on the same array are reordered automatically. "+
 		"Only numeric array indices are supported; filter expressions and wildcards are not. "+
 		"Either mode optionally takes the resourceVersion the notebook was read at. "+
 		"Nothing is saved if the result has a layout cell without its element or an element without a cell, or non-empty fields Grafana does not know and would drop, such as a mistyped path. "+
