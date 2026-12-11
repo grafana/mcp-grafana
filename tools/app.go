@@ -36,12 +36,15 @@ type appChartLiner interface {
 	AppChartLine() string
 }
 
-// appText is the text line of the tool result, then the chart line and the notes of the source (tool.28, tool.30,
-// tool.46). The view draws after the result, so the line does not say that it drew (#1655).
-func appText(toolName string, content any) string {
+// appText is the text line of the tool result, then the chart line, the debug lines and the notes of the source
+// (tool.28, tool.30, tool.46, tool.60). The view draws after the result, so the line does not say that it drew (#1655).
+func appText(toolName string, content any, debug []string) string {
 	text := fmt.Sprintf("Sent the %s result to the Grafana App. The view draws after this result.", toolName)
 	if liner, ok := content.(appChartLiner); ok {
 		text += "\n" + liner.AppChartLine()
+	}
+	for _, line := range debug {
+		text += "\n" + line
 	}
 	noter, ok := content.(appNoter)
 	if !ok {
@@ -157,9 +160,19 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 				if err != nil {
 					return nil, fmt.Errorf("marshal app query arguments: %w", err)
 				}
-				result, err := source.Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
+				// The Source writes to the log only if its arguments ask for it (tool.59).
+				sourceCtx, log := withVizDebugLog(ctx)
+				result, err := source.Handler(sourceCtx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
 					Name: args.ToolName, Arguments: body,
 				}})
+				if err == nil && result.IsError {
+					// The debug lines of a tool error are a second text item, so the first stays the code and message (tool.64).
+					if lines := log.lines(); len(lines) > 0 {
+						withLines := *result
+						withLines.Content = append(slices.Clone(result.Content), &mcp.TextContent{Text: strings.Join(lines, "\n")})
+						return &withLines, nil
+					}
+				}
 				if err != nil || result.IsError {
 					return result, err
 				}
@@ -167,7 +180,7 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 					return nil, fmt.Errorf("result too large or unsupported for the interactive view; use %s directly", args.ToolName)
 				}
 				view := *result
-				view.Content = []mcp.Content{&mcp.TextContent{Text: appText(args.ToolName, result.StructuredContent)}}
+				view.Content = []mcp.Content{&mcp.TextContent{Text: appText(args.ToolName, result.StructuredContent, log.lines())}}
 				// The host replays this result when it remounts the App, so the id is the key of the saved view state.
 				view.Meta = mcp.Meta{"viewUUID": uuid.NewString()}
 				maps.Copy(view.Meta, result.Meta)
