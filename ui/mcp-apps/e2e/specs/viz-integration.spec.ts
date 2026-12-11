@@ -664,7 +664,7 @@ test('Download debug report tells the user what the file has, and downloads it w
   await page.getByRole('button', { name: 'Resize', exact: true }).click();
   await trigger.click();
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText(/The file has the query, and names and labels of the data source/)).toBeVisible();
+  await expect(dialog.getByText(/The file has the address of Grafana, the query, and names and labels of the data source/)).toBeVisible();
   const values = dialog.getByRole('checkbox', { name: 'Include data values' });
   await expect(values).not.toBeChecked();
   const [d, frame] = [(await dialog.boundingBox())!, (await page.locator('#app').boundingBox())!];
