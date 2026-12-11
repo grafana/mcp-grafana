@@ -183,6 +183,10 @@ func getPanelImage(ctx context.Context, args GetPanelImageParams) (*mcp.CallTool
 		return nil, fmt.Errorf("failed to read image data: %w", err)
 	}
 
+	if http.DetectContentType(imageData) != "image/png" {
+		return nil, fmt.Errorf("failed to render image: expected a PNG image")
+	}
+
 	// Rendering succeeded, so always return the image. The deeplink is
 	// best-effort metadata added only if it builds successfully.
 	// ImageContent.Data is []byte — the SDK base64-encodes on the wire.

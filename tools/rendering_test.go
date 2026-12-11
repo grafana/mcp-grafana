@@ -717,7 +717,9 @@ func TestGetPanelImageResponseLimit(t *testing.T) {
 	for _, size := range []int{int(defaultResponseLimitBytes) - 1, int(defaultResponseLimitBytes), int(defaultResponseLimitBytes) + 1} {
 		t.Run(strconv.Itoa(size), func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				_, _ = io.WriteString(w, strings.Repeat("x", size))
+				data := make([]byte, size)
+				copy(data, testPNGData)
+				_, _ = w.Write(data)
 			}))
 			defer server.Close()
 			ctx := mcpgrafana.WithGrafanaConfig(t.Context(), mcpgrafana.GrafanaConfig{URL: server.URL})
@@ -830,20 +832,20 @@ func TestBuildDashboardDeeplinkOmitsOrg(t *testing.T) {
 	assert.NotContains(t, got, "targetOrgId")
 }
 
-func TestGetPanelImage(t *testing.T) {
-	// Create a test PNG image (1x1 pixel)
-	testPNGData := []byte{
-		0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, // PNG signature
-		0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, // IHDR chunk
-		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
-		0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
-		0xDE, 0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41,
-		0x54, 0x08, 0xD7, 0x63, 0xF8, 0xFF, 0xFF, 0x3F,
-		0x00, 0x05, 0xFE, 0x02, 0xFE, 0xDC, 0xCC, 0x59,
-		0xE7, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E,
-		0x44, 0xAE, 0x42, 0x60, 0x82, // IEND chunk
-	}
+// A 1x1 PNG returned by the test renderer.
+var testPNGData = []byte{
+	0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, // PNG signature
+	0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, // IHDR chunk
+	0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+	0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53,
+	0xDE, 0x00, 0x00, 0x00, 0x0C, 0x49, 0x44, 0x41,
+	0x54, 0x08, 0xD7, 0x63, 0xF8, 0xFF, 0xFF, 0x3F,
+	0x00, 0x05, 0xFE, 0x02, 0xFE, 0xDC, 0xCC, 0x59,
+	0xE7, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E,
+	0x44, 0xAE, 0x42, 0x60, 0x82, // IEND chunk
+}
 
+func TestGetPanelImage(t *testing.T) {
 	t.Run("Successful image render", func(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			assert.Contains(t, r.URL.Path, "/render/d/test-dash")
@@ -1124,6 +1126,42 @@ func TestGetPanelImage(t *testing.T) {
 		require.NoError(t, err)
 	})
 
+	t.Run("Rejects a login page after a redirect", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/login" {
+				http.Redirect(w, r, "/login", http.StatusFound)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = io.WriteString(w, "sign-in page fixture")
+		}))
+		defer server.Close()
+
+		ctx := mcpgrafana.WithGrafanaConfig(t.Context(), mcpgrafana.GrafanaConfig{URL: server.URL})
+		result, err := getPanelImage(ctx, GetPanelImageParams{DashboardUID: "test-dash"})
+		require.ErrorContains(t, err, "expected a PNG image")
+		assert.NotContains(t, err.Error(), "sign-in page fixture")
+		assert.Nil(t, result)
+	})
+
+	t.Run("Accepts a PNG from a gateway redirect", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			assert.Equal(t, "image/*", r.Header.Get("Accept"))
+			if r.URL.Path != "/image" {
+				http.Redirect(w, r, "/image", http.StatusFound)
+				return
+			}
+			w.Header().Set("Content-Type", "application/octet-stream")
+			_, _ = w.Write(testPNGData)
+		}))
+		defer server.Close()
+
+		ctx := mcpgrafana.WithGrafanaConfig(t.Context(), mcpgrafana.GrafanaConfig{URL: server.URL})
+		result, err := getPanelImage(ctx, GetPanelImageParams{DashboardUID: "test-dash"})
+		require.NoError(t, err)
+		assert.Equal(t, testPNGData, result.Content[0].(*mcp.ImageContent).Data)
+	})
+
 	t.Run("Image renderer not available returns helpful error", func(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusNotFound)
@@ -1365,7 +1403,6 @@ func TestGetPanelImage(t *testing.T) {
 // from a per-call orgId or carried from the connection. The render must be scoped
 // to it, and the deeplink withheld when it is not where the viewer would land.
 func TestGetPanelImageOrgIDOmitDeeplink(t *testing.T) {
-	testPNGData := []byte("test PNG")
 	grafanaCfg := mcpgrafana.GrafanaConfig{
 		URL:    "http://grafana.test",
 		APIKey: "test-api-key",
