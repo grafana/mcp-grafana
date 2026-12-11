@@ -543,6 +543,7 @@ func newSaveChart(listed saveListing) mcpgrafana.Tool {
 	perms := []string{
 		"dashboards:read", "dashboards:write", "dashboards:create", "datasources:read",
 		"dashboard.grafana.app/dashboards:get", "dashboard.grafana.app/dashboards:update",
+		"dashboard.grafana.app/dashboards:create",
 	}
 	if listed.notebook {
 		perms = append(perms,

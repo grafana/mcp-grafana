@@ -613,6 +613,17 @@ func TestSaveChartListing(t *testing.T) {
 	assert.False(t, save)
 }
 
+// A new v2 dashboard, or a draft, is created through the Kubernetes API, so on-behalf-of tokens need its create action.
+func TestSaveChart_DeclaresDashboardPermissions(t *testing.T) {
+	perms, ok := mcpgrafana.ToolRequiredPermissions(SaveChart.Tool)
+	require.True(t, ok)
+	assert.Subset(t, perms, []string{
+		"dashboards:read", "dashboards:write", "dashboards:create",
+		"dashboard.grafana.app/dashboards:get", "dashboard.grafana.app/dashboards:update",
+		"dashboard.grafana.app/dashboards:create",
+	})
+}
+
 // A notebook save reads, writes or creates a notebook, so on-behalf-of tokens need those actions too.
 func TestSaveChart_DeclaresNotebookPermissions(t *testing.T) {
 	perms, ok := mcpgrafana.ToolRequiredPermissions(SaveChart.Tool)
