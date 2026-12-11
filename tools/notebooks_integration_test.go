@@ -136,6 +136,57 @@ func TestNotebookTools(t *testing.T) {
 		assert.Equal(t, nb.Metadata.Annotations, updatedResource.Metadata.Annotations)
 	})
 
+	t.Run("update applies patch operations and keeps metadata", func(t *testing.T) {
+		body, err := getNotebookByUID(ctx, GetNotebookByUIDParams{UID: uid})
+		require.NoError(t, err)
+
+		var nb notebookResource
+		require.NoError(t, json.Unmarshal(body, &nb))
+		var before map[string]any
+		require.NoError(t, json.Unmarshal(nb.Spec, &before))
+		cellsBefore := before["layout"].(map[string]any)["spec"].(map[string]any)["cells"].([]any)
+
+		patchedTitle := title + " (patched)"
+		updated, err := updateNotebook(ctx, UpdateNotebookParams{
+			UID: uid,
+			Operations: []NotebookPatchOperation{
+				{Op: "replace", Path: "$.title", Value: patchedTitle},
+				{Op: "add", Path: "$.elements.markdown-patched", Value: map[string]any{
+					"kind": "Cell",
+					"spec": map[string]any{
+						"content": map[string]any{"kind": "Markdown", "spec": map[string]any{"text": "Added by a patch."}},
+					},
+				}},
+				{Op: "add", Path: "$.layout.spec.cells/-", Value: map[string]any{
+					"kind": "NotebookLayoutItem",
+					"spec": map[string]any{
+						"element": map[string]any{"kind": "ElementReference", "name": "markdown-patched"},
+						"source":  "user",
+					},
+				}},
+			},
+			ExpectedResourceVersion: nb.Metadata.ResourceVersion,
+		})
+		require.NoError(t, err)
+
+		var updatedResource notebookResource
+		require.NoError(t, json.Unmarshal(updated, &updatedResource))
+		var after map[string]any
+		require.NoError(t, json.Unmarshal(updatedResource.Spec, &after))
+
+		assert.Equal(t, patchedTitle, after["title"])
+		assert.Contains(t, after["elements"], "markdown-patched")
+		cellsAfter := after["layout"].(map[string]any)["spec"].(map[string]any)["cells"].([]any)
+		require.Len(t, cellsAfter, len(cellsBefore)+1)
+		last := cellsAfter[len(cellsAfter)-1].(map[string]any)["spec"].(map[string]any)["element"].(map[string]any)
+		assert.Equal(t, "markdown-patched", last["name"])
+
+		// Grafana stamps grafana.app/updatedTimestamp on every write, so compare
+		// the annotation a lost metadata block would drop: the creator.
+		assert.Equal(t, nb.Metadata.Labels, updatedResource.Metadata.Labels)
+		assert.Equal(t, nb.Metadata.Annotations["grafana.app/createdBy"], updatedResource.Metadata.Annotations["grafana.app/createdBy"])
+	})
+
 	// The PDF export runs through Grafana's image renderer, which is optional and
 	// absent from the docker-compose images, so it skips when rendering is not
 	// configured rather than failing the suite.

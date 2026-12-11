@@ -564,9 +564,151 @@ func TestUpdateNotebook_AcceptsMatchingResourceVersion(t *testing.T) {
 	assert.Equal(t, "New title", nb["spec"].(map[string]any)["title"])
 }
 
-func TestUpdateNotebook_RequiresSpec(t *testing.T) {
+func TestUpdateNotebook_RequiresSpecOrOperations(t *testing.T) {
 	_, err := updateNotebook(context.Background(), UpdateNotebookParams{UID: "nb-1"})
-	require.ErrorContains(t, err, "spec is required")
+	require.ErrorContains(t, err, "spec or operations is required")
+}
+
+func TestUpdateNotebook_RejectsSpecAndOperations(t *testing.T) {
+	_, err := updateNotebook(context.Background(), UpdateNotebookParams{
+		UID:        "nb-1",
+		Spec:       validNotebookSpec("New title"),
+		Operations: []NotebookPatchOperation{{Op: "replace", Path: "$.title", Value: "Other"}},
+	})
+	require.ErrorContains(t, err, "either spec or operations, not both")
+}
+
+// Patch mode applies the operations to the notebook's current spec and writes
+// the result back with the metadata it read, so a small edit does not need
+// the caller to send the whole spec.
+func TestUpdateNotebook_PatchOperations(t *testing.T) {
+	panel := map[string]any{
+		"kind": "Panel",
+		"spec": map[string]any{"id": float64(1), "title": "CPU"},
+	}
+
+	var requests int
+	ts := notebooksTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		assert.Equal(t, testNotebooksCollectionPath+"/nb-1", r.URL.Path)
+
+		w.Header().Set("Content-Type", "application/json")
+		switch requests {
+		case 1:
+			assert.Equal(t, http.MethodGet, r.Method)
+			// Elements "markdown" and "markdown-b", referenced by two cells.
+			require.NoError(t, json.NewEncoder(w).Encode(notebooksTestResource("nb-1", "Old title", []string{"sre"}, 2)))
+		case 2:
+			assert.Equal(t, http.MethodPut, r.Method)
+
+			var body map[string]any
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			metadata := body["metadata"].(map[string]any)
+			assert.Equal(t, "42", metadata["resourceVersion"])
+			assert.Equal(t, map[string]any{"grafana.app/createdBy": "user:1"}, metadata["annotations"])
+
+			spec := body["spec"].(map[string]any)
+			assert.Equal(t, "New title", spec["title"])
+			assert.Equal(t, []any{"sre"}, spec["tags"], "fields no operation touched are kept")
+
+			elements := spec["elements"].(map[string]any)
+			assert.Len(t, elements, 2)
+			assert.Equal(t, "Edited text", elements["markdown"].(map[string]any)["spec"].(map[string]any)["content"].(map[string]any)["spec"].(map[string]any)["text"])
+			assert.NotContains(t, elements, "markdown-b")
+			assert.Equal(t, panel, elements["visualization-1"])
+
+			layout := spec["layout"].(map[string]any)
+			assert.Equal(t, notebookLayoutKind, layout["kind"])
+			cells := layout["spec"].(map[string]any)["cells"].([]any)
+			require.Len(t, cells, 2)
+			var names []string
+			for _, c := range cells {
+				names = append(names, c.(map[string]any)["spec"].(map[string]any)["element"].(map[string]any)["name"].(string))
+			}
+			assert.Equal(t, []string{"markdown", "visualization-1"}, names)
+
+			require.NoError(t, json.NewEncoder(w).Encode(notebooksTestResource("nb-1", "New title", nil, 1)))
+		default:
+			t.Fatalf("unexpected request %d", requests)
+		}
+	})
+
+	_, err := updateNotebook(notebooksTestContext(ts), UpdateNotebookParams{
+		UID: "nb-1",
+		Operations: []NotebookPatchOperation{
+			{Op: "replace", Path: "$.title", Value: "New title"},
+			{Op: "replace", Path: "$.elements.markdown.spec.content.spec.text", Value: "Edited text"},
+			{Op: "remove", Path: "$.elements.markdown-b"},
+			{Op: "remove", Path: "$.layout.spec.cells[1]"},
+			{Op: "add", Path: "$.elements.visualization-1", Value: panel},
+			{Op: "add", Path: "$.layout.spec.cells/-", Value: map[string]any{
+				"kind": "NotebookLayoutItem",
+				"spec": map[string]any{
+					"element": map[string]any{"kind": "ElementReference", "name": "visualization-1"},
+					"source":  "user",
+				},
+			}},
+		},
+		ExpectedResourceVersion: "42",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 2, requests)
+}
+
+// A patch replaces the whole resource just like a full spec does, so a patch
+// that leaves the spec without a NotebookLayout is rejected before the PUT.
+func TestUpdateNotebook_PatchedSpecIsValidated(t *testing.T) {
+	var wrote bool
+	ts := notebooksTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			wrote = true
+		}
+		w.Header().Set("Content-Type", "application/json")
+		require.NoError(t, json.NewEncoder(w).Encode(notebooksTestResource("nb-1", "Current title", nil, 1)))
+	})
+
+	_, err := updateNotebook(notebooksTestContext(ts), UpdateNotebookParams{
+		UID:        "nb-1",
+		Operations: []NotebookPatchOperation{{Op: "replace", Path: "$.layout", Value: map[string]any{"kind": "GridLayout"}}},
+	})
+	require.ErrorContains(t, err, `patched spec: spec.layout.kind must be "NotebookLayout", got "GridLayout"`)
+	assert.False(t, wrote, "an invalid patched spec must not reach the PUT")
+}
+
+func TestUpdateNotebook_PatchFailsOnBadPath(t *testing.T) {
+	var wrote bool
+	ts := notebooksTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			wrote = true
+		}
+		w.Header().Set("Content-Type", "application/json")
+		require.NoError(t, json.NewEncoder(w).Encode(notebooksTestResource("nb-1", "Current title", nil, 1)))
+	})
+
+	_, err := updateNotebook(notebooksTestContext(ts), UpdateNotebookParams{
+		UID:        "nb-1",
+		Operations: []NotebookPatchOperation{{Op: "remove", Path: "$.layout.spec.cells[5]"}},
+	})
+	require.ErrorContains(t, err, "operation 0 (remove at $.layout.spec.cells[5])")
+	require.ErrorContains(t, err, "out of bounds")
+	assert.False(t, wrote, "a failed patch must not reach the PUT")
+}
+
+// Removing the same index twice is almost certainly a mistake; it is rejected
+// before the notebook is even read.
+func TestUpdateNotebook_PatchRejectsDuplicateRemoves(t *testing.T) {
+	ts := notebooksTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+	})
+
+	_, err := updateNotebook(notebooksTestContext(ts), UpdateNotebookParams{
+		UID: "nb-1",
+		Operations: []NotebookPatchOperation{
+			{Op: "remove", Path: "$.layout.spec.cells[0]"},
+			{Op: "remove", Path: "$.layout.spec.cells[0]"},
+		},
+	})
+	require.ErrorContains(t, err, "duplicate remove at index 0")
 }
 
 // A spec is only ever meant to replace an existing notebook's spec, so an

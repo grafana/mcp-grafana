@@ -564,9 +564,21 @@ var CreateNotebook = mcpgrafana.MustTool(
 	mcpgrafana.RequiresPermissions("notebooks:create", "dashboard.grafana.app/notebooks:create"),
 )
 
+// NotebookPatchOperation is a PatchOperation with paths relative to the
+// notebook spec, so its schema can describe notebook paths rather than
+// dashboard ones.
+type NotebookPatchOperation struct {
+	Op    string `json:"op" jsonschema:"required,description=Operation type: 'replace'\\, 'add'\\, 'remove'"`
+	Path  string `json:"path" jsonschema:"required,description=JSONPath into the notebook spec. Examples: '$.title'\\, '$.elements.<name>.spec.content.spec.text' (a markdown cell's text)\\, '$.elements.<name>' (a whole element)\\, '$.layout.spec.cells/-' (append a cell)\\, '$.layout.spec.cells[3]' (one cell). Element names such as 'markdown-1' or 'visualization-2' are used as plain keys."`
+	Value any    `json:"value,omitempty" jsonschema:"description=New value for replace/add operations."`
+}
+
 type UpdateNotebookParams struct {
-	UID  string         `json:"uid" jsonschema:"required,description=The UID of the notebook to update."`
-	Spec map[string]any `json:"spec" jsonschema:"required,description=The complete notebook spec to write; the layout kind must remain NotebookLayout."`
+	UID string `json:"uid" jsonschema:"required,description=The UID of the notebook to update."`
+	// Spec replaces the whole spec; Operations change parts of it. Exactly one
+	// of the two is required.
+	Spec       map[string]any           `json:"spec,omitempty" jsonschema:"description=The complete notebook spec to write; the layout kind must remain NotebookLayout. Use for complete rewrites; for changes to an existing notebook prefer 'operations'."`
+	Operations []NotebookPatchOperation `json:"operations,omitempty" jsonschema:"description=Patch operations applied in order to the notebook's current spec\\, instead of sending the whole spec. Adding a cell takes two operations: add the element under '$.elements.<name>' and append a NotebookLayoutItem referencing it to '$.layout.spec.cells/-'. Removing one takes both removes too."`
 	// ExpectedResourceVersion, when set, fails the update instead of overwriting
 	// a notebook someone else changed after the caller read it.
 	ExpectedResourceVersion string `json:"expectedResourceVersion,omitempty" jsonschema:"description=Optional resourceVersion the spec was read from; the update is rejected if the notebook has changed since."`
@@ -576,11 +588,29 @@ func updateNotebook(ctx context.Context, args UpdateNotebookParams) (json.RawMes
 	if args.UID == "" {
 		return nil, fmt.Errorf("uid is required")
 	}
-	if args.Spec == nil {
-		return nil, fmt.Errorf("spec is required")
+	if args.Spec != nil && len(args.Operations) > 0 {
+		return nil, fmt.Errorf("provide either spec or operations, not both")
 	}
-	if err := validateNotebookSpec(args.Spec); err != nil {
-		return nil, err
+	if args.Spec == nil && len(args.Operations) == 0 {
+		return nil, fmt.Errorf("spec or operations is required")
+	}
+
+	var operations []PatchOperation
+	if args.Spec != nil {
+		if err := validateNotebookSpec(args.Spec); err != nil {
+			return nil, err
+		}
+	} else {
+		operations = make([]PatchOperation, len(args.Operations))
+		for i, op := range args.Operations {
+			operations[i] = PatchOperation(op)
+		}
+		// Sorting first rejects duplicate removes before any request is made.
+		sorted, err := sortArrayRemovesDescending(operations)
+		if err != nil {
+			return nil, err
+		}
+		operations = sorted
 	}
 
 	// The API replaces the whole resource, so read the current one and send its
@@ -594,6 +624,7 @@ func updateNotebook(ctx context.Context, args UpdateNotebookParams) (json.RawMes
 
 	var resource struct {
 		Metadata json.RawMessage `json:"metadata"`
+		Spec     map[string]any  `json:"spec"`
 	}
 	if err := json.Unmarshal(current, &resource); err != nil {
 		return nil, fmt.Errorf("decode notebook %s: %w", args.UID, err)
@@ -607,11 +638,27 @@ func updateNotebook(ctx context.Context, args UpdateNotebookParams) (json.RawMes
 			args.UID, metadata.ResourceVersion, args.ExpectedResourceVersion)
 	}
 
+	spec := args.Spec
+	if spec == nil {
+		spec = resource.Spec
+		if spec == nil {
+			return nil, fmt.Errorf("notebook %s has no spec to patch", args.UID)
+		}
+		if err := applyPatchOperations(spec, operations); err != nil {
+			return nil, err
+		}
+		// The patched spec replaces the whole resource just like a full one,
+		// so it gets the same check.
+		if err := validateNotebookSpec(spec); err != nil {
+			return nil, fmt.Errorf("patched spec: %w", err)
+		}
+	}
+
 	body, err := notebooksRequest(ctx, http.MethodPut, args.UID, nil, map[string]any{
 		"apiVersion": notebooksAPIVersion,
 		"kind":       notebooksKind,
 		"metadata":   resource.Metadata,
-		"spec":       args.Spec,
+		"spec":       spec,
 	}, "notebooks:write")
 	if err != nil {
 		return nil, err
@@ -639,7 +686,12 @@ func validateNotebookSpec(spec map[string]any) error {
 
 var UpdateNotebook = mcpgrafana.MustTool(
 	"update_notebook",
-	"Update a Grafana notebook by replacing its spec. Send the complete spec, and optionally the resourceVersion it was read at. "+
+	"Update a Grafana notebook. Two modes: (1) Full spec — provide 'spec' to replace the whole spec. "+
+		"(2) Patch — provide 'operations' to change parts of the current spec; prefer this for edits to an existing notebook, since the spec of a notebook with charts is large. "+
+		"Patch paths are JSONPaths relative to the spec, such as '$.title', '$.elements.<name>.spec.content.spec.text', '$.elements.<name>' and '$.layout.spec.cells/-'. "+
+		"Append to arrays with '/- ' syntax; remove by index, e.g. {\"op\": \"remove\", \"path\": \"$.layout.spec.cells[2]\"}; several removes on the same array are reordered automatically. "+
+		"Only numeric array indices are supported; filter expressions and wildcards are not. "+
+		"Either mode optionally takes the resourceVersion the notebook was read at. "+
 		"The notebook's labels and annotations are preserved. Returns the updated notebook resource.",
 	updateNotebook,
 	mcpgrafana.WithTitleAnnotation("Update notebook"),

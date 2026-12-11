@@ -503,22 +503,11 @@ func updateDashboardWithPatches(ctx context.Context, args UpdateDashboardParams)
 	// accidental mutation by patch operations (classic v1 dashboards only).
 	origID := dashboardMap["id"]
 
-	// Apply each patch operation. The JSONPath engine is schema-agnostic, so
-	// the same code patches both classic v1 bodies and v2 specs; only the paths
-	// differ (e.g. $.panels[0].title vs $.elements.<name>.spec.title).
-	for i, op := range args.Operations {
-		switch op.Op {
-		case "replace", "add":
-			if err := applyJSONPath(dashboardMap, op.Path, op.Value, false); err != nil {
-				return nil, fmt.Errorf("operation %d (%s at %s): %w", i, op.Op, op.Path, err)
-			}
-		case "remove":
-			if err := applyJSONPath(dashboardMap, op.Path, nil, true); err != nil {
-				return nil, fmt.Errorf("operation %d (%s at %s): %w", i, op.Op, op.Path, err)
-			}
-		default:
-			return nil, fmt.Errorf("operation %d: unsupported operation '%s'", i, op.Op)
-		}
+	// The JSONPath engine is schema-agnostic, so the same code patches both
+	// classic v1 bodies and v2 specs; only the paths differ (e.g.
+	// $.panels[0].title vs $.elements.<name>.spec.title).
+	if err := applyPatchOperations(dashboardMap, args.Operations); err != nil {
+		return nil, err
 	}
 
 	// Grafana rejects direct writes to Git Sync managed dashboards; commit the
@@ -942,6 +931,26 @@ func createOrUpdateDashboardV2(ctx context.Context, args UpdateDashboardParams) 
 		createdUID = k8sNestedString(created, "metadata", "name")
 	}
 	return postDashboardOKBodyFromK8s(created, createdUID), nil
+}
+
+// applyPatchOperations applies replace, add and remove operations to obj in
+// order. Callers sort the operations with sortArrayRemovesDescending first.
+func applyPatchOperations(obj map[string]interface{}, operations []PatchOperation) error {
+	for i, op := range operations {
+		switch op.Op {
+		case "replace", "add":
+			if err := applyJSONPath(obj, op.Path, op.Value, false); err != nil {
+				return fmt.Errorf("operation %d (%s at %s): %w", i, op.Op, op.Path, err)
+			}
+		case "remove":
+			if err := applyJSONPath(obj, op.Path, nil, true); err != nil {
+				return fmt.Errorf("operation %d (%s at %s): %w", i, op.Op, op.Path, err)
+			}
+		default:
+			return fmt.Errorf("operation %d: unsupported operation '%s'", i, op.Op)
+		}
+	}
+	return nil
 }
 
 // sortArrayRemovesDescending reorders remove operations on the same array
