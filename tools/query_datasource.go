@@ -320,9 +320,9 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		return nil, fmt.Errorf("the data source %s returned no results", args.DatasourceUID)
 	}
 
-	chart, alternatives, mismatch := chooseDSChart(results, args.Type, args.Unit, args.Title.text())
+	chart, alternatives, code, mismatch := chooseDSChart(results, args.Type, args.Unit, args.Title.text())
 	if mismatch != "" {
-		return dsToolError("type-mismatch", mismatch), nil
+		return dsToolError(code, mismatch), nil
 	}
 	result := &QueryDatasourceResult{
 		Chart:        chart.Name,
@@ -358,26 +358,33 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 }
 
 // chooseDSChart gives the chart of the type, or the chart of the pick, and the other charts that fit the frames
-// (tool.18 to tool.23). If the model gave a type and the frames have rows, the frames must fit it (tool.20). If they
-// do not, the message of type-mismatch is the third value.
-func chooseDSChart(results map[string]vizResult, chartType dsChartType, unit, title string) (*vizChart, []dsAlternative, string) {
+// (tool.18 to tool.23). If the frames have rows, they must fit the chart: a type that does not fit gives
+// type-mismatch (tool.20), and a pick falls back to the first chart that fits, or gives pick-mismatch (tool.68).
+// On a tool error, the third and fourth values are its code and message.
+func chooseDSChart(results map[string]vizResult, chartType dsChartType, unit, title string) (*vizChart, []dsAlternative, string, string) {
 	summary := vizSummary(results)
-	picked := vizPick(summary)
-	chart := picked
+	var fitting []string
+	for _, c := range vizCharts {
+		if vizFits(summary, c) {
+			fitting = append(fitting, c.Name)
+		}
+	}
+	hasRows := summary["rowCountTotal"].(int) > 0
+	chart := vizPick(summary)
 	if chartType != "" {
 		chart = vizChartByName(vizCharts, string(chartType))
-		if summary["rowCountTotal"].(int) > 0 && !vizFits(summary, *chart) {
-			var fitting []string
-			for _, c := range vizCharts {
-				if vizFits(summary, c) {
-					fitting = append(fitting, c.Name)
-				}
+		if hasRows && !vizFits(summary, *chart) {
+			names := "none"
+			if len(fitting) > 0 {
+				names = strings.Join(fitting, ", ")
 			}
-			if len(fitting) == 0 {
-				fitting = []string{picked.Name}
-			}
-			return nil, nil, fmt.Sprintf("%s needs %s. Charts that fit: %s.", chart.Name, chart.DataShape, strings.Join(fitting, ", "))
+			return nil, nil, "type-mismatch", fmt.Sprintf("%s needs %s. Charts that fit: %s.", chart.Name, chart.DataShape, names)
 		}
+	} else if hasRows && !vizFits(summary, *chart) {
+		if len(fitting) == 0 {
+			return nil, nil, "pick-mismatch", fmt.Sprintf("No chart fits the data. With no type, the chart is %s, and it needs %s.", chart.Name, chart.DataShape)
+		}
+		chart = vizChartByName(vizCharts, fitting[0])
 	}
 	alternatives := []dsAlternative{}
 	for _, c := range vizCharts {
@@ -385,7 +392,7 @@ func chooseDSChart(results map[string]vizResult, chartType dsChartType, unit, ti
 			alternatives = append(alternatives, dsAlternative{Chart: c.Name, Panel: dsPanelOf(c, unit, title)})
 		}
 	}
-	return chart, alternatives, ""
+	return chart, alternatives, "", ""
 }
 
 // decodeDSResults gives the entries of the results object of a response, for the summary and the notes, and the

@@ -356,7 +356,7 @@ describe('pickVizChart', () => {
     expect(state.getSnapshot().vizArgs).toEqual(fixture('args.json'));
   });
 
-  describe('with options of the chart of the model (refresh.18)', () => {
+  describe('with options of the chart of the model (refresh.20)', () => {
     const typed = { ...fixture('args.json'), type: 'timeseries' };
     const withOptions = { ...typed, options: { lineWidth: 2 }, fieldConfig: {} };
 
@@ -385,6 +385,51 @@ describe('pickVizChart', () => {
       await h.state.refreshViz({ id: 'r1', cause: 'refresh' });
       expect(refreshed(h)).toEqual(withOptions);
       expect(h.state.getSnapshot().vizArgs).toEqual(withOptions);
+    });
+  });
+
+  describe('options on a switch (fixtures.47)', () => {
+    const args = readVizFixture('options', 'args.json');
+    const { options: _options, fieldConfig: _fieldConfig, ...bare } = args;
+
+    function shownOptions(callServerTool: Mock) {
+      const h = shown(callServerTool);
+      h.app.ontoolinput?.({ arguments: { toolName: 'query_datasource', arguments: args } });
+      h.app.ontoolresult?.(ok(readVizFixture('options', 'result.json')));
+      return h;
+    }
+    const sent = (call: Mock, i: number) => call.mock.calls[i][0].arguments.arguments;
+
+    it('keeps the options after a refresh of an alternative that fails (refresh.11)', async () => {
+      const call = vi.fn(async () => ({ isError: true, content: [{ type: 'text', text: 'query-failed: down' }] }));
+      const { state } = shownOptions(call);
+      state.pickVizChart('barchart');
+      await state.refreshViz({ id: 'r1', cause: 'refresh' });
+      expect(sent(call, 0)).toEqual({ ...bare, type: 'barchart' });
+      state.pickVizChart('timeseries');
+      await state.refreshViz({ id: 'r2', cause: 'refresh' });
+      expect(sent(call, 1)).toEqual(args);
+    });
+
+    it('drops the options after a refresh of an alternative that draws (refresh.20)', async () => {
+      // The answer of the Source: prometheus-line with barchart as the chart and timeseries as an alternative.
+      const line = fixture('result.json');
+      const bar = line.alternatives.find((a: { chart: string }) => a.chart === 'barchart');
+      const answer = {
+        ...line,
+        chart: bar.chart,
+        panel: bar.panel,
+        alternatives: line.alternatives.map((a: { chart: string }) =>
+          a.chart === 'barchart' ? { chart: line.chart, panel: line.panel } : a,
+        ),
+      };
+      const call = vi.fn(async () => ok(answer));
+      const { state } = shownOptions(call);
+      state.pickVizChart('barchart');
+      await state.refreshViz({ id: 'r1', cause: 'refresh' });
+      state.pickVizChart('timeseries');
+      await state.refreshViz({ id: 'r2', cause: 'refresh' });
+      expect(sent(call, 1)).toEqual(bare);
     });
   });
 

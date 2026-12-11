@@ -21,7 +21,7 @@ export function withType(args: VizArgs, type: string | undefined): VizArgs {
   return type === undefined ? rest : { ...rest, type };
 }
 
-/** `args` with no `options` and no `fieldConfig`. They belong to the chart of `type` (refresh.18). */
+/** `args` with no `options` and no `fieldConfig`. They belong to the chart of `type` (refresh.20). */
 export function withoutOptions(args: VizArgs): VizArgs {
   const { options: _options, fieldConfig: _fieldConfig, ...rest } = args;
   return rest as VizArgs;
@@ -30,8 +30,7 @@ export function withoutOptions(args: VizArgs): VizArgs {
 /**
  * `args` for the chart on screen, with that chart as `type`. The options belong to the chart of `type` (tool.36), so
  * another chart gets none. The App keeps them in `args`: when the user switches back, the chart of `type` still shows
- * them from the last result, and a refresh or a save then sends what the user sees. refresh.18 removes them at the
- * switch instead, so a save after a switch back then loses options that are on screen.
+ * them from the last result, and a refresh or a save then sends what the user sees (refresh.20).
  */
 export function forChart(args: VizArgs, chart: string): VizArgs {
   return withType(chart === args.type ? args : withoutOptions(args), chart);
@@ -81,7 +80,7 @@ export async function runVizRefresh(
   }
   const mismatch = !!response.isError && !!next.type && toolError(response).code === 'type-mismatch';
   if (mismatch && !stale()) {
-    // The options belong to the chart of type, so they go with it (refresh.18).
+    // The options belong to the chart of type, so they go with it (refresh.20).
     next = withoutOptions(withType(next, undefined));
     response = await call(next);
   }

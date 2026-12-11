@@ -66,12 +66,21 @@ describe('runVizRefresh', () => {
     );
   });
 
-  it('sends no options when the Source picks the chart after type-mismatch (refresh.18)', async () => {
+  it('sends no options when the Source picks the chart after type-mismatch (refresh.20)', async () => {
     const call = vi.fn().mockResolvedValueOnce(failed('type-mismatch: …')).mockResolvedValueOnce(ok());
     await runVizRefresh(call, { ...args, options: { lineWidth: 2 }, fieldConfig: {} }, 'timeseries', refresh, never);
 
     const { type: _type, ...untyped } = args;
     expect(call).toHaveBeenLastCalledWith(untyped);
+  });
+
+  it('gives the pick-mismatch of the second call to the Renderer as a failed refresh (refresh.11)', async () => {
+    const text = 'pick-mismatch: No chart fits the data. With no type, the chart is barchart, and it needs number fields.';
+    const call = vi.fn().mockResolvedValueOnce(failed('type-mismatch: …')).mockResolvedValueOnce(failed(text));
+    const outcome = await runVizRefresh(call, args, 'timeseries', refresh, never);
+
+    expect(call).toHaveBeenCalledTimes(2);
+    expect(outcome).toEqual({ error: text.replace(/^pick-mismatch: /, '') });
   });
 
   it('keeps the options for the chart of type only (tool.36)', () => {
