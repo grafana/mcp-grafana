@@ -143,6 +143,18 @@ const SEARCH_LIMIT = 20;
 const SEARCH_UNAVAILABLE = 'Search is not available on this server.';
 /** The start of the localStorage key of each saved view (#1845). */
 const VIEW_PREFIX = 'grafana-viz-view:';
+/** The time limit of a saved view, from its last save or restore. Another App that starts later removes the view. */
+const VIEW_TTL_MS = 24 * 60 * 60 * 1000;
+/** The most characters of one saved view, less than half of the smallest store (about 5 million characters). */
+const VIEW_MAX_CHARS = 2 << 20;
+
+/** The saved views in the store, the oldest first. A record with no time is the oldest. Throws with no store. */
+function savedViews(): Array<{ key: string; savedAt: number }> {
+  return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '')
+    .filter((key) => key.startsWith(VIEW_PREFIX))
+    .map((key) => ({ key, savedAt: Number(/^\{"savedAt":(\d+)/.exec(localStorage.getItem(key) ?? '')?.[1] ?? 0) }))
+    .sort((a, b) => a.savedAt - b.savedAt);
+}
 
 /** The fields that hold a view. A new call or a failure clears all of them, so no old view stays under the new one. */
 const NO_VIEW = {
@@ -176,9 +188,14 @@ export function createAppHostState(app: App): AppHostState {
 
   /**
    * Parse a tool result onto the snapshot. Shared by the first render and refresh.
-   * `patch` rides along in the same update, so listeners see one change.
+   * `patch` rides along in the same update, so listeners see one change. `saved` is the saved view of a
+   * query_datasource result (#1845): it replaces the result and the arguments in that update.
    */
-  const applyResult = (response: unknown, patch: Partial<AppHostSnapshot> = {}): boolean => {
+  const applyResult = (
+    response: unknown,
+    patch: Partial<AppHostSnapshot> = {},
+    saved?: Pick<AppHostSnapshot, 'vizArgs' | 'viz' | 'vizChart'>,
+  ): boolean => {
     const { payload, channel } = extractToolPayload(response);
 
     if (channel === 'oversized') {
@@ -203,7 +220,7 @@ export function createAppHostState(app: App): AppHostState {
     if (snapshot.toolName === 'query_datasource') {
       const viz = parseVizResult(payload);
       if (viz && snapshot.vizArgs) {
-        set({ ...patch, ...NO_VIEW, viz, isError: false });
+        set({ ...patch, ...NO_VIEW, viz, isError: false, ...saved });
         return true;
       }
       set({ ...patch, isError: true, status: UNAVAILABLE });
@@ -269,35 +286,56 @@ export function createAppHostState(app: App): AppHostState {
   const saveView = () => {
     const { vizArgs, vizChart, viz } = snapshot;
     if (!viewKey || !vizArgs || !viz) return;
-    const record = JSON.stringify({ vizArgs, vizChart, viz });
+    // savedAt comes first, so savedViews reads it with no parse of the result.
+    const record = JSON.stringify({ savedAt: Date.now(), vizArgs, vizChart, viz });
+    // A view over the limit keeps its older record, and removes no other view.
+    if (record.length > VIEW_MAX_CHARS) return;
     try {
-      localStorage.setItem(viewKey, record);
-    } catch {
-      // A full store, or none. All saved views go, also the older record of this view, and this view is saved again.
-      // A view with no record starts from its tool call after a remount.
-      try {
-        const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '');
-        for (const key of keys) if (key.startsWith(VIEW_PREFIX)) localStorage.removeItem(key);
-        localStorage.setItem(viewKey, record);
-      } catch {
-        // The host gives no store, or the record does not fit in an empty one.
+      for (;;) {
+        try {
+          localStorage.setItem(viewKey, record);
+          return;
+        } catch (cause) {
+          // Only a full store frees space: the oldest other view goes, and the save runs again. With no other view
+          // to remove, the older record of this view stays.
+          const full = (cause as { name?: string } | null)?.name === 'QuotaExceededError';
+          const oldest = full ? savedViews().find(({ key }) => key !== viewKey) : undefined;
+          if (!oldest) return;
+          localStorage.removeItem(oldest.key);
+        }
       }
+    } catch {
+      // The host gives no store.
     }
   };
 
-  /** Puts the saved range, chart and result over the result that the host replayed. */
-  const restoreView = (key: string) => {
+  /** The saved range, chart and result of a view, to draw in place of the result that the host replayed. */
+  const loadView = (key: string): Pick<AppHostSnapshot, 'vizArgs' | 'viz' | 'vizChart'> | undefined => {
     let saved: { vizArgs?: unknown; vizChart?: unknown; viz?: unknown } | null;
     try {
       saved = JSON.parse(localStorage.getItem(key) ?? 'null');
     } catch {
-      return;
+      return undefined;
     }
     const vizArgs = parseVizArgs(saved?.vizArgs);
     const viz = parseVizResult(saved?.viz);
-    if (!vizArgs || !viz) return;
-    set({ vizArgs, viz, vizChart: typeof saved?.vizChart === 'string' ? saved.vizChart : undefined });
-    restored = true;
+    if (!vizArgs || !viz) return undefined;
+    return { vizArgs, viz, vizChart: typeof saved?.vizChart === 'string' ? saved.vizChart : undefined };
+  };
+
+  /**
+   * Removes the saved views that no App opened or changed within the time limit, so their results do not stay in the
+   * storage of the host. `keep` is the view of this App: the user came back to it, and to remove it then only makes
+   * the user run its query again.
+   */
+  const pruneViews = (keep?: string) => {
+    try {
+      for (const { key, savedAt } of savedViews()) {
+        if (key !== keep && Date.now() - savedAt > VIEW_TTL_MS) localStorage.removeItem(key);
+      }
+    } catch {
+      // The host gives no store.
+    }
   };
 
   // The old Renderer stays mounted until React commits the new call, so it can still report.
@@ -381,11 +419,17 @@ export function createAppHostState(app: App): AppHostState {
       return;
     }
     // An unreadable result replaces the previous chart rather than sitting under it.
-    const shown = applyResult(response, { ...nextCall(), ...NO_VIEW });
+    const patch = { ...nextCall(), ...NO_VIEW };
     const viewUUID = response._meta?.viewUUID;
-    if (shown && snapshot.viz && typeof viewUUID === 'string') {
-      viewKey = VIEW_PREFIX + viewUUID;
-      restoreView(viewKey);
+    const key = typeof viewUUID === 'string' ? VIEW_PREFIX + viewUUID : undefined;
+    const saved = key ? loadView(key) : undefined;
+    pruneViews(key);
+    // The saved view goes in the same update as the result, so no listener gets the replayed result first.
+    if (applyResult(response, patch, saved) && snapshot.viz) {
+      viewKey = key;
+      restored = !!saved;
+      // A restored view is in use, so its time limit starts again.
+      if (saved) saveView();
     }
   };
 

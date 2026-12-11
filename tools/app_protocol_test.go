@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -246,9 +247,11 @@ func assertAppDisplayResult(t *testing.T, source string, query, view *mcp.CallTo
 	require.False(t, view.IsError)
 	require.NotNil(t, query.StructuredContent)
 	assert.Equal(t, query.StructuredContent, view.StructuredContent)
-	// The view adds only the id of the saved view state.
+	// The view adds only the id of the saved view state, and keeps the _meta of the source as it is.
 	assert.NoError(t, uuid.Validate(fmt.Sprint(view.Meta["viewUUID"])))
-	assert.Len(t, view.Meta, len(query.Meta)+1)
+	rest := maps.Clone(view.Meta)
+	delete(rest, "viewUUID")
+	assert.True(t, maps.EqualFunc(rest, query.Meta, assert.ObjectsAreEqual), "source _meta %v, view _meta %v", query.Meta, rest)
 	require.Len(t, query.Content, 1)
 	assert.True(t, json.Valid([]byte(query.Content[0].(*mcp.TextContent).Text)))
 	require.Len(t, view.Content, 1)

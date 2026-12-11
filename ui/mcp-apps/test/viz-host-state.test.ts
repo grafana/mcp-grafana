@@ -1,5 +1,5 @@
 import type { App } from '@modelcontextprotocol/ext-apps';
-import { afterEach, describe, expect, it, type Mock, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { createAppHostState } from '../app/appHostState';
 import { vectorSingleUnbounded } from './metricsFixtures';
@@ -181,22 +181,31 @@ describe('saved view state (#1845)', () => {
       updateModelContext,
     } as unknown as App & Handlers;
     const state = createAppHostState(app);
+    // The result of each update that the listeners get.
+    const seen: unknown[] = [];
+    state.subscribe(() => seen.push(state.getSnapshot().viz));
     app.ontoolinput?.(vizCall);
     app.ontoolresult?.({ ...ok(fixture('result.json')), ...(viewUUID && { _meta: { viewUUID } }) });
-    return { app, state, callServerTool, updateModelContext };
+    return { app, state, callServerTool, updateModelContext, seen };
   }
 
-  /** A store that is full while it has a saved view other than the one to write. */
-  function fullWithOtherViews() {
+  /** A store with space for `most` saved views: one more view gives the quota error. */
+  function storeOf(most: number) {
     const setItem = Storage.prototype.setItem;
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
-      const keys = Array.from({ length: this.length }, (_, i) => this.key(i));
-      if (keys.some((other) => other?.startsWith('grafana-viz-view:') && other !== key)) {
-        throw new DOMException('full', 'QuotaExceededError');
-      }
+      const views = Array.from({ length: this.length }, (_, i) => this.key(i)).filter((k) => k?.startsWith(VIEW));
+      if (!views.includes(key) && views.length >= most) throw new DOMException('full', 'QuotaExceededError');
       setItem.call(this, key, value);
     });
   }
+
+  const VIEW = 'grafana-viz-view:';
+  /** Sets the clock to a number of hours after the start of the test. */
+  let now: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    now = vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000);
+  });
+  const at = (hours: number) => now.mockReturnValue(1_800_000_000_000 + hours * 3_600_000);
 
   async function changed(viewUUID: string | undefined) {
     const { state } = mount(viewUUID);
@@ -234,26 +243,82 @@ describe('saved view state (#1845)', () => {
     expect(updateModelContext.mock.calls[0][0].content[0].text).toContain('Time range of the arguments: now-6h to now.');
   });
 
-  it('removes the other saved views when the store is full, and saves this view', async () => {
+  it('gives the saved view in the same update as the result, never the replayed result first', async () => {
     await changed('view-1');
-    fullWithOtherViews();
-    await changed('view-2');
-
-    expect(localStorage.getItem('grafana-viz-view:view-1')).toBeNull();
-    expect(mount('view-2').state.getSnapshot().vizChart).toBe('barchart');
-    expect(mount('view-1').state.getSnapshot().vizArgs).toEqual(fixture('args.json'));
+    expect(mount('view-1').seen).toEqual([undefined, refreshed]);
   });
 
-  it('saves nothing, with no error, when the store takes no record', async () => {
+  it('removes only the oldest other view when the store is full', async () => {
+    await changed('view-1');
+    at(1);
+    await changed('view-2');
+    storeOf(2);
+    at(2);
+    await changed('view-3');
+
+    expect(localStorage.getItem(`${VIEW}view-1`)).toBeNull();
+    expect(mount('view-2').state.getSnapshot().vizChart).toBe('barchart');
+    expect(mount('view-3').state.getSnapshot().vizChart).toBe('barchart');
+  });
+
+  it('keeps the older record of the view when the store is full with no other view to remove', async () => {
+    const { state } = mount('view-1');
+    await state.refreshViz({ id: 'r1', cause: 'timeRange', from: 'now-6h', to: 'now' });
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    state.pickVizChart('barchart');
+
+    const restored = mount('view-1').state.getSnapshot();
+    expect(restored.vizArgs).toMatchObject({ from: 'now-6h' });
+    expect(restored.vizChart).toBeUndefined();
+  });
+
+  it('removes no view for an error that is not a full store', async () => {
+    await changed('view-1');
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('denied', 'SecurityError');
     });
+    await changed('view-2');
+
+    expect(localStorage.getItem(`${VIEW}view-1`)).not.toBeNull();
+    expect(mount('view-2').state.getSnapshot().viz).toEqual(fixture('result.json'));
+  });
+
+  it('does not save a view over the size limit, and keeps its older record and the other views', async () => {
     await changed('view-1');
-    expect(mount('view-1').state.getSnapshot().viz).toEqual(fixture('result.json'));
+    const large = { ...refreshed, grafanaUrl: 'x'.repeat(2 << 20) };
+    const { state } = mount('view-2', vi.fn().mockResolvedValueOnce(ok(refreshed)).mockResolvedValueOnce(ok(large)));
+    await state.refreshViz({ id: 'r1', cause: 'timeRange', from: 'now-6h', to: 'now' });
+    await state.refreshViz({ id: 'r2', cause: 'timeRange', from: 'now-12h', to: 'now' });
+    expect(state.getSnapshot().viz).toEqual(large);
+
+    expect(mount('view-2').state.getSnapshot().vizArgs).toMatchObject({ from: 'now-6h' });
+    expect(localStorage.getItem(`${VIEW}view-1`)).not.toBeNull();
+  });
+
+  it('removes a view that no App opened or changed within the time limit, when another view starts', async () => {
+    await changed('view-1');
+    at(23);
+    mount('view-2');
+    expect(localStorage.getItem(`${VIEW}view-1`)).not.toBeNull();
+    at(25);
+    mount('view-2');
+    expect(localStorage.getItem(`${VIEW}view-1`)).toBeNull();
+  });
+
+  it('restores a view that the user opens after the time limit, and starts its time limit again', async () => {
+    await changed('view-1');
+    at(25);
+    expect(mount('view-1').state.getSnapshot().vizChart).toBe('barchart');
+    // 15 hours after the restore, and 40 hours after the last change.
+    at(40);
+    mount('view-2');
+    expect(mount('view-1').state.getSnapshot().viz).toEqual(refreshed);
   });
 
   it('ignores a record that is not JSON', () => {
-    localStorage.setItem('grafana-viz-view:view-1', '{');
+    localStorage.setItem(`${VIEW}view-1`, '{');
     expect(mount('view-1').state.getSnapshot().viz).toEqual(fixture('result.json'));
   });
 });
