@@ -223,23 +223,30 @@ func (b *prometheusBackend) Query(ctx context.Context, expr string, queryType st
 		"maxDataPoints": prometheusMaxPointsPerSeries,
 	}
 
-	resp, err := doDSQuery(ctx, b.httpClient, b.baseURL, dsQueryPayload(start, end, query))
+	batch, err := executeDatasourceBatch(ctx, b.httpClient, b.baseURL, b.dsUID, []map[string]any{query}, fmt.Sprint(start.UnixMilli()), fmt.Sprint(end.UnixMilli()), defaultResponseLimitBytes)
+	var resp backend.QueryDataResponse
+	if err == nil && batch.status != http.StatusOK {
+		err = dsQueryStatusError(batch.status, batch.body)
+	}
+	if err == nil {
+		err = json.Unmarshal(batch.body, &resp)
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("querying Prometheus %s: %w", queryType, err)
 	}
-	if hasStringFrames(resp) {
+	if hasStringFrames(&resp) {
 		return nil, nil, fmt.Errorf("querying Prometheus %s: string results are not supported through Grafana's query service", queryType)
 	}
 
-	warnings := frameWarnings(resp)
-	histograms := takeHistogramFrames(resp)
+	warnings := frameWarnings(&resp)
+	histograms := takeHistogramFrames(&resp)
 	resultShape := queryType
-	if hasMatrixFrames(resp) {
+	if hasMatrixFrames(&resp) {
 		// An instant query on a range vector selector or a subquery returns a
 		// matrix: keep every sample, not just the last one of each series.
 		resultShape = "range"
 	}
-	v, err := framesToPrometheusValue(resp, resultShape)
+	v, err := framesToPrometheusValue(&resp, resultShape)
 	if err != nil {
 		return nil, nil, err
 	}

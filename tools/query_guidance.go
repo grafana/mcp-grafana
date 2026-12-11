@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-
 	"strings"
 	"time"
 
@@ -35,13 +34,11 @@ func emptyResultSuggestions(ctx context.Context, ds *models.DataSource, queries 
 			start = time.Time{}
 		}
 		b, err := newPrometheusBackend(ctx, ds.UID, ds)
-		var cause *EmptyCause
 		if err == nil {
-			cause = promEmptyCause(ctx, b, expr, start, to, 0)
-		}
-		if cause != nil {
-			hints := GenerateEmptyResultHints(HintContext{DatasourceType: "prometheus", Query: expr, StartTime: start, EndTime: to, Cause: cause})
-			suggestions[ref] = hints.SuggestedActions
+			hints := prometheusEmptyHints(ctx, b, expr, start, to, start, 0)
+			if hints.Reason != "" {
+				suggestions[ref] = hints.SuggestedActions
+			}
 		}
 		diagnosed++
 		if diagnosed >= maxEmptyQueries || ctx.Err() != nil {
