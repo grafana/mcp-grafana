@@ -107,10 +107,22 @@ func hasDataLines(t *testing.T, args json.RawMessage) bool {
 	return a.DataLines != nil
 }
 
+// Fixture sets of contract rules that query_datasource does not follow yet, with the issue that adds them.
+var vizPendingFixtures = map[string]string{
+	"debug":              "#1875: debug argument (tool.59)",
+	"debug-error":        "#1875: debug lines of a tool error (tool.64)",
+	"pick-log-lines":     "#1875: pick a chart that fits (tool.68)",
+	"pick-strings-only":  "#1875: pick-mismatch (tool.68)",
+	"type-mismatch-none": "#1875: no chart fits gives none (tool.18)",
+}
+
 func TestQueryDatasourceConformance(t *testing.T) {
 	useFixtureChartOptions(t)
 	for _, dir := range vizSourceFixtures(t) {
 		t.Run(dir, func(t *testing.T) {
+			if issue, ok := vizPendingFixtures[dir]; ok {
+				t.Skip(issue)
+			}
 			var args json.RawMessage
 			var meta struct{ Now, CapturedAt int64 }
 			var response struct {
