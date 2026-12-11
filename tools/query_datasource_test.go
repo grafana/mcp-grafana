@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -498,6 +499,18 @@ func TestDatasourceExecutionParity(t *testing.T) {
 	}
 }
 
+func TestQueryDatasourceDirectReturnsValues(t *testing.T) {
+	args, err := os.ReadFile("testdata/direct-query/values-args.json")
+	require.NoError(t, err)
+	expected, err := os.ReadFile("testdata/direct-query/values-result.json")
+	require.NoError(t, err)
+	result, _, err := runDatasourceTool(t, queryDatasourceValues, string(args), string(expected))
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	require.Len(t, result.Content, 1)
+	require.JSONEq(t, string(expected), result.Content[0].(*mcp.TextContent).Text)
+	require.Nil(t, result.StructuredContent)
+}
 func TestInstantDatasourceQueryPreservesRangeMacro(t *testing.T) {
 	matchers, err := ParseEnforcedMatchers(`tenant="example"`)
 	require.NoError(t, err)

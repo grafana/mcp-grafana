@@ -22,7 +22,6 @@ type kind uint8
 const (
 	listed kind = iota
 	appSource
-	appSourceOnly
 	appViewer
 	// appCompanion is listed only next to a render_grafana_app that draws query_datasource (save.26, tool.43).
 	appCompanion
@@ -69,11 +68,6 @@ func asAppSource(s toolSpec) toolSpec {
 
 func asAppCompanion(s toolSpec) toolSpec {
 	s.kind = appCompanion
-	return s
-}
-
-func asAppSourceOnly(s toolSpec) toolSpec {
-	s.kind = appSourceOnly
 	return s
 }
 
@@ -253,8 +247,8 @@ var catalog = []category{
 			query(QueryGraphite), query(QueryGraphiteDensity),
 		},
 	},
-	{name: "dsquery", description: "Data source queries: Chart the queries of any data source with render_grafana_app (query_datasource).", tools: []toolSpec{
-		asAppSourceOnly(writeQuery(QueryDatasource)), asAppCompanion(write(SaveChart)), asAppCompanion(read(GetChartOptions)),
+	{name: "dsquery", description: "Data source queries: Get values with query_datasource or chart them with render_grafana_app.", tools: []toolSpec{
+		asAppSource(writeQuery(queryDatasourceValues)), asAppCompanion(write(SaveChart)), asAppCompanion(read(GetChartOptions)),
 	}},
 	{name: "plugin", description: "Plugins: Check whether Grafana plugins are installed and fetch plugin details.", tools: []toolSpec{
 		read(SearchPlugins), read(GetPlugin),

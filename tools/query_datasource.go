@@ -23,9 +23,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// query_datasource is a source of render_grafana_app: it charts the queries of any data source. It is not
-// registered, so the model reaches it only through render_grafana_app (viz-contract tool.3).
-
+// query_datasource has a direct values handler and an App source that adds chart presentation.
 const (
 	defaultDSFrom          = "now-1h"
 	defaultDSTo            = "now"
@@ -53,6 +51,13 @@ func (t *dsTime) UnmarshalJSON(data []byte) error {
 
 func (dsTime) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{AnyOf: []*jsonschema.Schema{{Type: "string"}, {Type: "integer"}}}
+}
+
+type datasourceValuesParams struct {
+	DatasourceUID string           `json:"datasourceUid" jsonschema:"required,description=UID of the data source. All queries use this data source."`
+	Queries       []map[string]any `json:"queries" jsonschema:"required,description=The queries of /api/ds/query: a unique refId and the fields of the data source\\, for example expr and legendFormat for Prometheus."`
+	From          dsTime           `json:"from,omitempty" jsonschema:"description=Start of the time range\\, in a format that /api/ds/query accepts\\, for example now-6h or epoch milliseconds. Defaults to now-1h."`
+	To            dsTime           `json:"to,omitempty" jsonschema:"description=End of the time range\\, in a format that /api/ds/query accepts\\, for example now or epoch milliseconds. Defaults to now."`
 }
 
 type QueryDatasourceParams struct {
@@ -586,7 +591,53 @@ func prepareDSQueries(uid string, queries []map[string]any, from, to time.Time) 
 	return out, nil
 }
 
-// QueryDatasource is not a registered tool: render_grafana_app runs it.
+type datasourceValuesResult struct {
+	Results     json.RawMessage     `json:"results"`
+	Suggestions map[string][]string `json:"suggestions,omitempty"`
+}
+
+// queryDatasourceValues is the direct entry point. The App uses its own presentation
+// schema under the same source name.
+var queryDatasourceValues = mcpgrafana.MustTool(
+	"query_datasource",
+	"Return Grafana datasource query values as frames, with field names, labels and samples, without opening a chart.",
+	func(ctx context.Context, args datasourceValuesParams) (*mcp.CallToolResult, error) {
+		if args.DatasourceUID == "" {
+			return nil, fmt.Errorf("datasourceUid is required")
+		}
+		from, to, err := resolveDSRange(args.From, args.To, dsNow())
+		if err != nil {
+			return nil, err
+		}
+		queries, err := prepareDSQueries(args.DatasourceUID, args.Queries, from, to)
+		if err != nil {
+			return nil, err
+		}
+		batch, err := queryGrafanaBatch(ctx, args.DatasourceUID, queries, args.From, args.To, from, to)
+		if errors.Is(err, errResponseBodyTooLarge) {
+			return dsTooLarge(), nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		body, err := json.Marshal(datasourceValuesResult{Results: batch.raw, Suggestions: batch.suggestions})
+		if err != nil {
+			return nil, err
+		}
+		if len(body) > maxDSResultBytes {
+			return dsTooLarge(), nil
+		}
+		return mcpgrafana.NewToolResultText(string(body)), nil
+	},
+	mcpgrafana.WithTitleAnnotation("Query datasource values"),
+	mcpgrafana.WithIdempotentHintAnnotation(true),
+	mcpgrafana.WithReadOnlyHintAnnotation(false),
+	mcpgrafana.WithDestructiveHintAnnotation(true),
+	mcpgrafana.WithOpenWorldHintAnnotation(false),
+	mcpgrafana.RequiresPermissions(datasourceQuery...),
+)
+
+// QueryDatasource is the chart-producing source used by render_grafana_app.
 var QueryDatasource = newQueryDatasource(saveListing{})
 
 // newQueryDatasource makes query_datasource. Its results say if the user can save to the listed targets (tool.51).

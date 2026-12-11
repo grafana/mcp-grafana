@@ -89,7 +89,7 @@ const appToolName = "render_grafana_app"
 // grafanaBeyondHint stands in the tool list for the schema of query_datasource, so a user who does not ask for
 // Grafana Beyond does not pay for that schema in each conversation.
 // It is in the description of toolName: some hosts drop the anyOf of arguments from the schema that the model gets.
-const grafanaBeyondHint = ". Grafana Beyond is query_datasource: it charts a query of any data source. Call it once with empty arguments to get its schema."
+const grafanaBeyondHint = ". Grafana Beyond charts datasource queries. Select the datasource source with empty arguments for its chart schema."
 
 // schemaAnswerMarker is in the text of the schema answer. The App reads it to tell that answer from a failed query
 // (SCHEMA_ANSWER in ui/mcp-apps/app/appHostState.ts), so the two must stay the same.
