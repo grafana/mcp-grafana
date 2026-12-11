@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"sync/atomic"
 	"testing"
 )
@@ -591,6 +592,34 @@ func TestKubernetesClient_Update(t *testing.T) {
 	}
 	if want := "/apis/dashboard.grafana.app/v2beta1/namespaces/default/dashboards/my-dash"; gotPath != want {
 		t.Errorf("path = %q, want %q", gotPath, want)
+	}
+}
+
+func TestKubernetesClient_WriteOptions(t *testing.T) {
+	var gotQueries []string
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotQueries = append(gotQueries, r.URL.RawQuery)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"metadata":{"name":"d"}}`))
+	}))
+	defer ts.Close()
+
+	client := &KubernetesClient{BaseURL: ts.URL, HTTPClient: ts.Client()}
+	obj := map[string]interface{}{"metadata": map[string]interface{}{"name": "d"}}
+	ctx := context.Background()
+	if _, err := client.Create(ctx, testDashboardDesc, "default", obj); err != nil {
+		t.Fatalf("Create() error: %v", err)
+	}
+	if _, err := client.Create(ctx, testDashboardDesc, "default", obj, WithFieldValidation("Ignore")); err != nil {
+		t.Fatalf("Create() error: %v", err)
+	}
+	if _, err := client.Update(ctx, testDashboardDesc, "default", "d", obj, WithFieldValidation("Ignore")); err != nil {
+		t.Fatalf("Update() error: %v", err)
+	}
+
+	want := []string{"", "fieldValidation=Ignore", "fieldValidation=Ignore"}
+	if !slices.Equal(gotQueries, want) {
+		t.Errorf("queries = %q, want %q", gotQueries, want)
 	}
 }
 

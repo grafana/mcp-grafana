@@ -420,6 +420,7 @@ func TestPreferredV2Version(t *testing.T) {
 // hardcoded one.
 func TestCreateOrUpdateDashboardV2_CreatesAtServedVersion(t *testing.T) {
 	var postPath, postAPIVersion string
+	var postMetadata map[string]interface{}
 	ts := httptest.NewServer(withFrontendSettings("default", func(w http.ResponseWriter, r *http.Request) {
 		if serveDashboardDiscovery(w, r, "v1beta1", "v2alpha1") {
 			return
@@ -429,6 +430,7 @@ func TestCreateOrUpdateDashboardV2_CreatesAtServedVersion(t *testing.T) {
 			var body map[string]interface{}
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			postAPIVersion, _ = body["apiVersion"].(string)
+			postMetadata, _ = body["metadata"].(map[string]interface{})
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"metadata": map[string]interface{}{"name": "generated", "generation": 1},
@@ -450,6 +452,8 @@ func TestCreateOrUpdateDashboardV2_CreatesAtServedVersion(t *testing.T) {
 	assert.Equal(t, "generated", *res.UID)
 	assert.Contains(t, postPath, "/v2alpha1/")
 	assert.Equal(t, "dashboard.grafana.app/v2alpha1", postAPIVersion)
+	assert.Equal(t, "d", postMetadata["generateName"], "a create with no uid needs a generateName")
+	assert.NotContains(t, postMetadata, "name")
 }
 
 // TestUpdateDashboard_RejectsV1BodyOverV2Stored verifies a classic v1 full-JSON
@@ -518,9 +522,15 @@ func TestRejectV1BodyOverV2Stored_AllowsNewAndV1(t *testing.T) {
 	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: ts.URL})
 	ctx = mcpgrafana.WithKubernetesClient(ctx, k8s)
 
-	assert.NoError(t, rejectV1BodyOverV2Stored(ctx, map[string]interface{}{"uid": "classic", "panels": []interface{}{}}))
-	assert.NoError(t, rejectV1BodyOverV2Stored(ctx, map[string]interface{}{"uid": "missing", "panels": []interface{}{}}))
-	assert.NoError(t, rejectV1BodyOverV2Stored(ctx, map[string]interface{}{"title": "no uid"}))
+	stored, err := rejectV1BodyOverV2Stored(ctx, map[string]interface{}{"uid": "classic", "panels": []interface{}{}})
+	assert.NoError(t, err)
+	assert.NotNil(t, stored, "an existing v1 dashboard is returned")
+	stored, err = rejectV1BodyOverV2Stored(ctx, map[string]interface{}{"uid": "missing", "panels": []interface{}{}})
+	assert.NoError(t, err)
+	assert.Nil(t, stored)
+	stored, err = rejectV1BodyOverV2Stored(ctx, map[string]interface{}{"title": "no uid"})
+	assert.NoError(t, err)
+	assert.Nil(t, stored)
 }
 
 // TestRejectNewV1Dashboard walks the decision table of --dashboard-schema=v2:
@@ -751,7 +761,7 @@ func TestRejectV1BodyOverV2Stored_StaleV1StoredVersion(t *testing.T) {
 	ts := staleStoredVersionServer(t, map[string]interface{}{"layout": autoGridWithConditionalRendering}, &writes)
 	defer ts.Close()
 
-	err := rejectV1BodyOverV2Stored(staleCtx(ts), map[string]interface{}{"uid": "stale", "panels": []interface{}{}})
+	_, err := rejectV1BodyOverV2Stored(staleCtx(ts), map[string]interface{}{"uid": "stale", "panels": []interface{}{}})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "stored as v2beta1")
 	assert.Empty(t, writes)
@@ -776,7 +786,7 @@ func TestFetchDashboardViaK8s_V2CheckErrorAllowsReadsRefusesWrites(t *testing.T)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cannot confirm")
 
-	err = rejectV1BodyOverV2Stored(ctx, map[string]interface{}{"uid": "stale", "panels": []interface{}{}})
+	_, err = rejectV1BodyOverV2Stored(ctx, map[string]interface{}{"uid": "stale", "panels": []interface{}{}})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cannot confirm")
 	assert.Empty(t, writes)
@@ -840,7 +850,7 @@ func TestStaleV1StoredVersion_LossyRowSettings(t *testing.T) {
 			defer ts.Close()
 			ctx := staleCtx(ts)
 
-			err := rejectV1BodyOverV2Stored(ctx, map[string]interface{}{"uid": "stale", "panels": []interface{}{}})
+			_, err := rejectV1BodyOverV2Stored(ctx, map[string]interface{}{"uid": "stale", "panels": []interface{}{}})
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), "stored as v2beta1")
 
