@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/grafana/grafana-plugin-sdk-go/backend"
@@ -247,7 +249,7 @@ func doDSQueryWithLimit(ctx context.Context, client *http.Client, baseURL string
 		return nil, err
 	}
 	if status != http.StatusOK {
-		return nil, dsQueryStatusError(status, body)
+		return nil, dsQueryFailure(status, body)
 	}
 
 	var queryResp backend.QueryDataResponse
@@ -291,9 +293,44 @@ func doDSQueryRaw(ctx context.Context, client *http.Client, baseURL string, payl
 	return resp.StatusCode, body, nil
 }
 
+// dsQueryFailure is the error of a failed /api/ds/query call. Grafana answers with a status other than 200 and a body of
+// {"results":{"<refId>":{"error":"...","status":N}}}; when the body has that shape the error is the message of each
+// failed query, without the envelope and its per-query status, which can differ from the HTTP status. Any other body
+// is passed on as dsQueryStatusError does.
+func dsQueryFailure(status int, body []byte) error {
+	var env struct {
+		Results map[string]struct {
+			Error string `json:"error"`
+		} `json:"results"`
+	}
+	if json.Unmarshal(body, &env) == nil {
+		var msgs []string
+		for _, refID := range slices.Sorted(maps.Keys(env.Results)) {
+			if msg := strings.TrimSpace(env.Results[refID].Error); msg != "" {
+				msgs = append(msgs, msg)
+			}
+		}
+		if len(msgs) > 0 {
+			return fmt.Errorf("query returned status %d: %s", status, truncateDSQueryError(strings.Join(msgs, "; ")))
+		}
+	}
+	return dsQueryStatusError(status, body)
+}
+
 // dsQueryStatusError is the error of a response with a status other than 200, with the start of its body.
 func dsQueryStatusError(status int, body []byte) error {
-	return fmt.Errorf("query returned status %d: %s", status, body[:min(len(body), 1024)])
+	return fmt.Errorf("query returned status %d: %s", status, body[:min(len(body), dsQueryErrorMaxBytes)])
+}
+
+// dsQueryErrorMaxBytes is how much of a failed call's body or message an error carries.
+const dsQueryErrorMaxBytes = 1024
+
+// truncateDSQueryError cuts a message to dsQueryErrorMaxBytes, as dsQueryStatusError cuts a body.
+func truncateDSQueryError(msg string) string {
+	if len(msg) <= dsQueryErrorMaxBytes {
+		return msg
+	}
+	return strings.ToValidUTF8(msg[:dsQueryErrorMaxBytes], "")
 }
 
 func trimTrailingSlash(s string) string {
