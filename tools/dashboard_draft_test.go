@@ -153,6 +153,34 @@ func TestCreateOrUpdateDashboardV2_DraftLabelOnCreate(t *testing.T) {
 	}
 }
 
+// TestCreateOrUpdateDashboardV2_GrantsPermissionsAtRoot checks that a v2
+// dashboard created at the root asks for default permissions, so the Editor
+// that creates it can open it. One created in a folder inherits the folder's.
+func TestCreateOrUpdateDashboardV2_GrantsPermissionsAtRoot(t *testing.T) {
+	tests := map[string]struct {
+		folderUID string
+		want      map[string]interface{}
+	}{
+		"root":   {"", map[string]interface{}{annoKeyGrantPermissions: "default"}},
+		"folder": {"f1", map[string]interface{}{annoKeyFolder: "f1"}},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			var created map[string]interface{}
+			ts := v2CreateServer(t, draftModeOff, &created)
+			defer ts.Close()
+
+			_, err := createOrUpdateDashboardV2(k8sTestCtx(ts), UpdateDashboardParams{
+				Dashboard: map[string]interface{}{"uid": "u1", "title": "t", "elements": map[string]interface{}{}},
+				FolderUID: tc.folderUID,
+			})
+			require.NoError(t, err)
+			require.NotNil(t, created, "the dashboard should be created")
+			assert.Equal(t, tc.want, created["annotations"])
+		})
+	}
+}
+
 // TestCreateOrUpdateDashboardV2_UpdateKeepsLabels checks that replacing a v2
 // dashboard sends its stored labels back, so a draft stays a draft and a
 // published dashboard stays published, and that it doesn't read the setting.

@@ -81,6 +81,15 @@ func setDraftLabel(obj map[string]interface{}) {
 // nested dashboards inherit their folder's.
 const annoKeyGrantPermissions = "grafana.app/grant-permissions"
 
+// grantDefaultPermissions asks Grafana to give a dashboard created at the root
+// its default permissions. Without it, the Editor that creates the dashboard
+// can't open it.
+func grantDefaultPermissions(obj map[string]interface{}, folderUID string) {
+	if folderUID == "" {
+		setDashboardAnnotation(obj, annoKeyGrantPermissions, "default")
+	}
+}
+
 // v1FieldValidation is how strictly Grafana checks a v1 body written through
 // the Kubernetes API. Its default, Strict, refuses bodies the legacy save takes
 // (an older schemaVersion, say), so v1 writes ask for Ignore, as the legacy save
@@ -140,9 +149,7 @@ func createV1Draft(ctx context.Context, uid string, args UpdateDashboardParams) 
 		"spec":       spec,
 	}
 	applyV2WriteMetadata(obj, args)
-	if args.FolderUID == "" {
-		setDashboardAnnotation(obj, annoKeyGrantPermissions, "default")
-	}
+	grantDefaultPermissions(obj, args.FolderUID)
 	setDraftLabel(obj)
 	created, err := k8s.Create(ctx, dashboardDescriptor(dashboardReadVersion), ns, obj, v1FieldValidation)
 	if err != nil {

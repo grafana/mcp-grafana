@@ -956,6 +956,7 @@ func createOrUpdateDashboardV2(ctx context.Context, args UpdateDashboardParams) 
 		"spec":       spec,
 	}
 	applyV2WriteMetadata(obj, args)
+	grantDefaultPermissions(obj, args.FolderUID)
 	if draftModeEnabled(ctx) {
 		setDraftLabel(obj)
 	}
