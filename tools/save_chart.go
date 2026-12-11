@@ -281,8 +281,26 @@ func createSavedDashboard(ctx context.Context, title string, folderUID *string, 
 		"time":          map[string]any{"from": from, "to": to},
 		"panels":        []any{savedV1Panel(chart, core, 1, 0)},
 	}
+	// The legacy save can't set labels, so a dashboard that must start as a draft is created through the Kubernetes
+	// API, as update_dashboard does.
+	if draftModeEnabled(ctx) {
+		uid, err := createSavedV1Draft(ctx, dashboard, folder)
+		return saveDashboard{UID: uid, Title: title}, err
+	}
 	uid, err := postSavedDashboard(ctx, dashboard, folder, "folder")
 	return saveDashboard{UID: uid, Title: title}, err
+}
+
+// createSavedV1Draft creates a v1 dashboard as a draft, and gives its UID.
+func createSavedV1Draft(ctx context.Context, dashboard map[string]any, folderUID string) (string, error) {
+	saved, err := createV1Draft(ctx, "", UpdateDashboardParams{Dashboard: dashboard, FolderUID: folderUID, Message: saveMessage})
+	if err != nil {
+		return "", saveRefusal(err, "folder")
+	}
+	if saved == nil || saved.UID == nil || *saved.UID == "" {
+		return "", fmt.Errorf("writing the dashboard: the answer has no uid")
+	}
+	return *saved.UID, nil
 }
 
 // createSavedDashboardV2 creates a v2 dashboard with a grid layout that holds the panel, and gives its UID.
