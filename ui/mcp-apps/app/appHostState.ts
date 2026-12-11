@@ -37,6 +37,9 @@ import {
 
 // Attach handlers before connecting: hosts may deliver results before React's first commit.
 /** Source query inputs retained for refresh and range selection. */
+/** The longest wait for the draw of a new spec before a context goes with no chart report (state.53). */
+const REPORT_DRAW_WAIT_MS = 5000;
+
 /** Gives the chart report of the Renderer (renderer.102), or nothing if the Renderer has no toReport. */
 export type VizReport = () => Promise<string> | undefined;
 
@@ -104,6 +107,8 @@ export type AppHostState = {
   reportVizState: (state: RenderState, generation: number, report?: VizReport) => void;
   /** Takes the message of a Renderer that did not load or whose render threw, for the model context (state.14). */
   reportVizFailure: (message: string, generation: number) => void;
+  /** Takes the end of each draw of the Renderer, also one with the same state, so a held context can get its report. */
+  reportVizDrawn: (generation: number) => void;
   /** Sends a point of the chart to the conversation (state.21 to state.27). */
   askVizPoint: (spec: VizSpec, request: MessageRequest) => void;
   /** Sends the queries of the chart to the chat with Ask in chat (state.39). */
@@ -342,11 +347,37 @@ export function createAppHostState(app: App): AppHostState {
     );
   };
 
-  const sendVizContext = () => {
+  // A context that waits for the draw of a new spec, so its chart report is of the chart on screen (state.53).
+  let heldContext: ReturnType<typeof setTimeout> | undefined;
+  const releaseHeld = () => {
+    clearTimeout(heldContext);
+    heldContext = undefined;
+  };
+
+  /**
+   * The context after a refresh or a pick. The Renderer draws the new spec after this call, and gives no onState for
+   * a draw with the same state (state.12). So the context waits for the end of the draw, or for REPORT_DRAW_WAIT_MS.
+   */
+  const sendVizContextAfterDraw = () => {
+    if (!vizReport || vizState?.state !== 'ready') return sendVizContext();
+    releaseHeld();
+    heldContext = setTimeout(() => {
+      heldContext = undefined;
+      sendVizContext(false);
+    }, REPORT_DRAW_WAIT_MS);
+  };
+
+  const reportVizDrawn = (generation: number) => {
+    if (isStale(generation) || heldContext === undefined) return;
+    sendVizContext();
+  };
+
+  const sendVizContext = (withReport = true) => {
+    releaseHeld();
     const { vizArgs, viz, vizChart } = snapshot;
     const state = vizState;
     // The Renderer gives a chart report only in the state ready (renderer.110).
-    const report = state?.state === 'ready' ? vizReport : undefined;
+    const report = withReport && state?.state === 'ready' ? vizReport : undefined;
     if (vizArgs && viz && state) sendModelContext(() => vizModelContext(vizArgs, viz, state, vizChart), report);
   };
 
@@ -444,7 +475,7 @@ export function createAppHostState(app: App): AppHostState {
     set({ vizChart: chart, vizNotices: undefined });
     saveView();
     // Uses the last state; the Renderer reports again only on a change (state.12).
-    sendVizContext();
+    sendVizContextAfterDraw();
   };
 
   const reportVizState = (state: RenderState, generation: number, report?: VizReport) => {
@@ -471,6 +502,7 @@ export function createAppHostState(app: App): AppHostState {
     if (contextSent) void updateModelContext({ content: [] }).catch(() => {});
     vizState = undefined;
     vizReport = undefined;
+    releaseHeld();
     contextSent = false;
     restored = false;
     viewKey = undefined;
@@ -635,7 +667,7 @@ export function createAppHostState(app: App): AppHostState {
       saveView();
       // Tell the model of a new range (state.14), or of a new chart once it has a context. Uses the last state.
       const changed = contextSent && shownChart(outcome.viz, snapshot.vizChart) !== before;
-      if (request.cause === 'timeRange' || changed) sendVizContext();
+      if (request.cause === 'timeRange' || changed) sendVizContextAfterDraw();
       return undefined;
     } catch (cause) {
       // A host may decline the call, or require an approval the user dismissed.
@@ -782,6 +814,7 @@ export function createAppHostState(app: App): AppHostState {
     refresh,
     refreshViz,
     reportVizState,
+    reportVizDrawn,
     reportVizFailure,
     askVizPoint,
     askVizQuery,

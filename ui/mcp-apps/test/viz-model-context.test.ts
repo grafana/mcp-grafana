@@ -284,6 +284,35 @@ describe('chart report in the model context (state.53)', () => {
     expect(sent()).toEqual([vizModelContext(args, viz, noData)]);
   });
 
+  it('after a time range refresh, waits for the end of the draw, then sends the report of the new chart', async () => {
+    const { state, sent } = shown();
+    state.reportVizState(ready, state.getSnapshot().generation, async () => chartReport);
+    await state.refreshViz({ id: 'r1', cause: 'timeRange', from: 'now-6h', to: 'now' });
+    expect(sent()).toEqual([]);
+    state.reportVizDrawn(state.getSnapshot().generation);
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toContain('Time range of the arguments: now-6h to now.');
+    expect(sent()[0].endsWith(chartReport)).toBe(true);
+  });
+
+  it('sends the context of a pick with no report if no draw ends in time', async () => {
+    vi.useFakeTimers();
+    try {
+      const { state, sent } = shown();
+      const toReport = vi.fn(async () => chartReport);
+      state.reportVizState(ready, state.getSnapshot().generation, toReport);
+      state.pickVizChart(viz.alternatives[0].chart);
+      expect(sent()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(sent()).toHaveLength(1);
+      expect(toReport).not.toHaveBeenCalled();
+      state.reportVizDrawn(state.getSnapshot().generation);
+      expect(sent()).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('drops a report that settles after a new tool call', async () => {
     const { app, state, updateModelContext } = shown();
     let settle: (text: string) => void = () => {};

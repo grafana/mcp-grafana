@@ -209,6 +209,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
           onLog={host.logViz}
           logLevel={host.vizLogLevel()}
           onFailure={(message) => host.reportVizFailure(message, state.generation)}
+          onDrawn={() => host.reportVizDrawn(state.generation)}
         />
       ) : null}
       {controls &&
@@ -255,6 +256,7 @@ function RendererView({
   onLog,
   logLevel,
   onFailure,
+  onDrawn,
 }: {
   spec: VizSpec;
   load: () => Promise<Renderer>;
@@ -271,6 +273,8 @@ function RendererView({
   logLevel: LogLevel;
   /** A failed load, render or update, for the model; the banner and AppErrorBoundary show it to the user. */
   onFailure: (message: string) => void;
+  /** The end of each draw: data-viz-state goes from rendering to a final state (state.1). */
+  onDrawn: () => void;
 }) {
   const el = useRef<HTMLDivElement>(null);
   const handle = useRef<RenderHandle | null>(null);
@@ -327,6 +331,20 @@ function RendererView({
       handle.current?.destroy();
       handle.current = null;
     };
+  }, []);
+
+  // The Renderer gives no onState for a draw that ends in the same state (state.12), so the attribute tells the end.
+  // https://developer.mozilla.org/en-US/docs/Web/API/MutationObserver
+  useEffect(() => {
+    const node = el.current;
+    if (!node) return;
+    // A record with the old value rendering is the end of a draw, also when both changes came in one task.
+    const observer = new MutationObserver((records) => {
+      const ended = records.some((record) => record.oldValue === 'rendering');
+      if (ended && node.getAttribute('data-viz-state') !== 'rendering') onDrawn();
+    });
+    observer.observe(node, { attributes: true, attributeFilter: ['data-viz-state'], attributeOldValue: true });
+    return () => observer.disconnect();
   }, []);
 
   useEffect(() => {
