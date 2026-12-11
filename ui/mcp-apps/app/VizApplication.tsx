@@ -9,6 +9,7 @@ import { QueryBlock, type QueryBlockQuery } from '../src/QueryBlock';
 import '../styles.css';
 import type { AppHostState } from './appHostState';
 import { ChartPicker } from './ChartPicker';
+import { DebugReport } from './DebugReport';
 import { SaveChart } from './SaveChart';
 import { VizMessageError } from './VizMessageError';
 import { vizQueryMessageText } from './vizMessage';
@@ -228,6 +229,8 @@ export function VizApplication({ host }: { host: AppHostState }) {
               onSendToChat={sendSaveToChat}
               search={host.searchVizSave}
             />
+            {/* In each final state, also with no debug (state.46). */}
+            {renderState && <DebugReport onDownload={(dataValues) => host.downloadVizReport(spec, dataValues)} />}
           </>,
           toolbarStart,
         )}

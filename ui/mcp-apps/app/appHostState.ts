@@ -10,6 +10,7 @@ import { applyHostContext } from './hostContext';
 import { loadRenderer, type Renderer } from './loadRenderer';
 import { extractToolPayload, parsePrometheusResult } from './parsePrometheusResult';
 import { parseTraceResult } from './parseTraceResult';
+import { buildVizDebugReport, DEBUG_REPORT_URI } from './vizDebugReport';
 import { createVizLog, debugContextLines, type LogEntry, type LogLevel, vizLogLevel } from './vizLog';
 import { vizMessageText, vizQueryMessageText } from './vizMessage';
 import { vizFailureContext, vizModelContext } from './vizModelContext';
@@ -135,6 +136,11 @@ export type AppHostState = {
   vizLogLevel: () => LogLevel;
   /** The entries of the log, oldest first (state.43). */
   vizLogEntries: () => string[];
+  /**
+   * Gives the debug report of `spec`, the viz spec on screen, to the user (state.47 to state.52): as a file with
+   * ui/download-file, or as text for a text box when the Host has no downloadFile or refuses it.
+   */
+  downloadVizReport: (spec: VizSpec | undefined, dataValues: boolean) => Promise<{ text?: string }>;
   close: () => void;
 };
 
@@ -378,6 +384,32 @@ export function createAppHostState(app: App): AppHostState {
     const { vizArgs, viz, vizChart } = snapshot;
     vizState = undefined;
     if (vizArgs && viz) sendModelContext(() => vizFailureContext(vizArgs, viz, message, vizChart));
+  };
+
+  const downloadVizReport = async (spec: VizSpec | undefined, dataValues: boolean) => {
+    const report = buildVizDebugReport({
+      hostInfo: app.getHostVersion(),
+      hostCapabilities: app.getHostCapabilities(),
+      args: snapshot.vizArgs,
+      state: vizState,
+      spec,
+      dataValues,
+      entries: log.entries(),
+    });
+    const text = JSON.stringify(report, null, 2);
+    // The report goes only to the user, never to the model (state.52).
+    if (!app.getHostCapabilities()?.downloadFile) return { text };
+    try {
+      const result = await logged(
+        'ui/download-file',
+        app.downloadFile({
+          contents: [{ type: 'resource', resource: { uri: DEBUG_REPORT_URI, mimeType: 'application/json', text } }],
+        }),
+      );
+      return result.isError ? { text } : {};
+    } catch {
+      return { text };
+    }
   };
 
   const pickVizChart = (chart: string) => {
@@ -740,6 +772,7 @@ export function createAppHostState(app: App): AppHostState {
     logViz: (entry) => log.renderer(entry),
     vizLogLevel: () => vizLogLevel(vizDebug()),
     vizLogEntries: () => log.entries(),
+    downloadVizReport,
     close: () => void app.close(),
   };
 }
