@@ -1757,7 +1757,6 @@ func TestSOCKS5ProxyFromEnv(t *testing.T) {
 // data. --disable-query removes them; --disable-write must not.
 var safeQueryToolNames = []string{
 	"query_prometheus",
-	"render_grafana_app",
 	"query_prometheus_histogram",
 	"query_loki_logs",
 	"query_loki_patterns",
@@ -1875,6 +1874,22 @@ func TestProcessTools_DisableQueryRemovesOnlyQueryTools(t *testing.T) {
 	}
 	// --disable-query is independent of --disable-write: write tools stay.
 	assert.True(t, names["update_dashboard"], "write tools should be unaffected by --disable-query")
+}
+
+func TestProcessTools_DisableQueryLeavesTheAppOnlyErrorTracking(t *testing.T) {
+	app := listAllCategoryTools(t, disabledTools{query: true})["render_grafana_app"]
+	require.NotNil(t, app)
+	var schema struct {
+		Properties struct {
+			ToolName struct {
+				Enum []string `json:"enum"`
+			} `json:"toolName"`
+		} `json:"properties"`
+	}
+	raw, err := json.Marshal(app.InputSchema)
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(raw, &schema))
+	assert.Equal(t, []string{"error_tracking_errors_read"}, schema.Properties.ToolName.Enum)
 }
 
 func TestProcessTools_DisableWriteRemovesMutatingQueryTools(t *testing.T) {

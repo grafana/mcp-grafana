@@ -1,18 +1,19 @@
 # MCP Apps
 
-MCP Apps render interactive views inside compatible MCP hosts. Metrics and traces share one explicit `render_grafana_app` tool in the `rendering` category:
+MCP Apps render interactive views inside compatible MCP hosts. Metrics, traces and Error Tracking errors share one explicit `render_grafana_app` tool in the `rendering` category:
 
 ```sh
 mcp-grafana --enabled-tools=tempo,prometheus,rendering
 ```
 
-Add other categories to the comma-separated list as needed. `--disable-query` removes source queries and the App tool. Disabling a source category removes it from the App tool; the App tool is omitted when no supported source remains. `--disable-rendering` leaves data queries available. `--disable-write` retains these read-only tools.
+Add other categories to the comma-separated list as needed. `--disable-query` removes source queries, and the App tool unless the `errortracking` category gives it a source. Disabling a source category removes it from the App tool; the App tool is omitted when no supported source remains. `--disable-rendering` leaves data queries available. `--disable-write` retains these read-only tools.
 
 ## Tools
 
 - `get_tempo_trace(trace_id, datasourceUid, focus_span_id?, start?, end?)` returns trace text and structured data for analysis. The optional focus span selects an initial span without filtering the trace. The datasource must be Tempo.
 - `query_prometheus(expr, datasourceUid, …)` returns data for analysis without opening a view.
-- `render_grafana_app(toolName, arguments)` executes an enabled `query_prometheus` or `get_tempo_trace` call through its existing handler and displays its result. `arguments` reuses the selected tool's input schema. Set a dynamic `orgId` on the outer call. Trace results display a waterfall with span filtering, attributes and exception details. Metrics select a visualization from the response shape and unit:
+- `error_tracking_errors_read(operation: "inspect", project, error_id)` returns one Error Tracking error, with the stack frames of its latest event, as text and structured data.
+- `render_grafana_app(toolName, arguments)` executes an enabled `query_prometheus`, `get_tempo_trace` or `error_tracking_errors_read` call through its existing handler and displays its result. `arguments` reuses the selected tool's input schema. Set a dynamic `orgId` on the outer call. Trace results display a waterfall with span filtering, attributes and exception details. Metrics select a visualization from the response shape and unit:
 
   | Response | View |
   | --- | --- |

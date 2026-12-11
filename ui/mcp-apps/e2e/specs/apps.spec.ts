@@ -101,6 +101,13 @@ test('trace selection updates span details', async ({ page }) => {
   await expect(app.getByRole('region', { name: 'Selected span' })).toContainText('POST /checkout/batch');
 });
 
+test('error tracking card shows the stack trace', async ({ page }) => {
+  await page.goto('/?scenario=errortracking');
+  const app = page.frameLocator('#app').frameLocator('iframe');
+  await expect(app.getByRole('heading', { level: 1, name: 'KeyError' })).toBeVisible();
+  await expect(app.getByRole('list', { name: 'Stack frames' })).toContainText('shop/catalog.py:42');
+});
+
 test('theme and width updates keep chart usable', async ({ page }) => {
   await page.goto('/');
   const app = page.frameLocator('#app').frameLocator('iframe');
