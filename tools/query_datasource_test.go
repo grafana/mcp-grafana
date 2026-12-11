@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -494,9 +495,14 @@ func TestDatasourceExecutionParity(t *testing.T) {
 }
 
 func TestQueryDatasourceDirectReturnsValues(t *testing.T) {
-	result, _, err := runDatasourceTool(t, queryDatasourceValues, `{"datasourceUid":"prom","queries":[{"refId":"A","expr":"up"},{"refId":"B","expr":"x("}]}`, dsQueryResponse)
+	args, err := os.ReadFile("testdata/direct-query/values-args.json")
+	require.NoError(t, err)
+	expected, err := os.ReadFile("testdata/direct-query/values-result.json")
+	require.NoError(t, err)
+	result, _, err := runDatasourceTool(t, queryDatasourceValues, string(args), string(expected))
 	require.NoError(t, err)
 	require.False(t, result.IsError)
-	require.JSONEq(t, dsQueryResponse, result.Content[0].(*mcp.TextContent).Text)
+	require.Len(t, result.Content, 1)
+	require.JSONEq(t, string(expected), result.Content[0].(*mcp.TextContent).Text)
 	require.Nil(t, result.StructuredContent)
 }

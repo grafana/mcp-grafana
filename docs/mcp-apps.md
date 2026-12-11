@@ -38,9 +38,11 @@ resource domains; trace sharing requests host-controlled clipboard permission.
 
 The `dsquery` category is on by default. It adds `query_datasource` as a source of `render_grafana_app`, which charts a query of any data source, `save_chart`, which the Save button of the App calls, and `get_chart_options`, which lists the options that the model can set in the `options` and `fieldConfig` of a chart. `--disable-dsquery` turns them off.
 
-To keep the tool list small for users who do not ask for it, the server does not list the schema of `query_datasource`. `render_grafana_app` lists the name, with a one-line hint in the description of `toolName`. When a user asks for "Grafana Beyond", the model calls `render_grafana_app` with `toolName: "query_datasource"` and empty `arguments`. The answer is a tool error that carries the schema, and the model calls again with real arguments. The server lists `save_chart` for the model and the App, as before.
+Direct `query_datasource` accepts `datasourceUid`, `queries`, and optional `from` and `to`. Its single MCP text item contains JSON with Grafana’s `results` keyed by refId, including partial target errors, and optional ordered `suggestions` per refId. The direct tool requires datasource read and query permissions and follows the same query and write gates as the chart source. It works with rendering disabled. mcp-grafana defines this interface.
 
-`query_datasource` sends PromQL unfiltered. When `--prometheus-enforced-matchers` is set and the operator does not name the categories, the server turns `dsquery` off.
+The chart-specific schema is available on demand. `render_grafana_app` lists the name, with a one-line hint in the description of `toolName`. When a user asks for "Grafana Beyond", the model calls `render_grafana_app` with `toolName: "query_datasource"` and empty `arguments`. The answer is a tool error that carries the schema, and the model calls again with real arguments. The server lists `save_chart` for the model and the App, as before.
+
+When `--prometheus-enforced-matchers` is set and the operator does not name the categories, the server turns `dsquery` off.
 
 The `query_datasource` view draws with the viz Renderer, which is not in the App HTML. On its first chart the App reads the Renderer resource through the host (`resources/read`) and runs it as an inline script, so metrics and trace views never load it. This needs a host that passes resource reads to the server (the `serverResources` host capability). Claude Desktop, Cursor and VS Code do. In a host without it, the view shows an error and keeps the link to open the query in Grafana.
 

@@ -601,6 +601,11 @@ func prepareDSQueries(uid string, queries []map[string]any, from, to time.Time) 
 	return out, nil
 }
 
+type datasourceValuesResult struct {
+	Results     json.RawMessage     `json:"results"`
+	Suggestions map[string][]string `json:"suggestions,omitempty"`
+}
+
 // queryDatasourceValues is the direct entry point. The App uses its own presentation
 // schema under the same source name.
 var queryDatasourceValues = mcpgrafana.MustTool(
@@ -625,10 +630,7 @@ var queryDatasourceValues = mcpgrafana.MustTool(
 		if err != nil {
 			return nil, err
 		}
-		body, err := json.Marshal(struct {
-			Results     json.RawMessage     `json:"results"`
-			Suggestions map[string][]string `json:"suggestions,omitempty"`
-		}{batch.raw, batch.suggestions})
+		body, err := json.Marshal(datasourceValuesResult{Results: batch.raw, Suggestions: batch.suggestions})
 		if err != nil {
 			return nil, err
 		}
