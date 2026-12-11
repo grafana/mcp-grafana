@@ -320,6 +320,10 @@ func newDSQueryHTTPClient(ctx context.Context) (*http.Client, string, error) {
 // framesToTabularRows converts SDK data frames into row-oriented maps — the
 // common format returned by ClickHouse, Snowflake, and Athena tools.
 func framesToTabularRows(resp *backend.QueryDataResponse) ([]string, []map[string]interface{}, error) {
+	return framesToTabularRowsWithLimit(resp, 0)
+}
+
+func framesToTabularRowsWithLimit(resp *backend.QueryDataResponse, maxRows int) ([]string, []map[string]interface{}, error) {
 	columns := []string{}
 	rows := []map[string]interface{}{}
 
@@ -329,6 +333,9 @@ func framesToTabularRows(resp *backend.QueryDataResponse) ([]string, []map[strin
 		}
 
 		for _, frame := range r.Frames {
+			if maxRows > 0 && len(rows) >= maxRows {
+				break
+			}
 			cols := make([]string, len(frame.Fields))
 			for i, field := range frame.Fields {
 				cols[i] = field.Name
@@ -336,6 +343,9 @@ func framesToTabularRows(resp *backend.QueryDataResponse) ([]string, []map[strin
 			columns = cols
 
 			rowCount := frame.Rows()
+			if maxRows > 0 {
+				rowCount = min(rowCount, maxRows-len(rows))
+			}
 			for i := 0; i < rowCount; i++ {
 				row := make(map[string]interface{})
 				for colIdx, colName := range cols {
