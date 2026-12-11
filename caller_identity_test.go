@@ -166,8 +166,7 @@ func TestBearerJWTExpired(t *testing.T) {
 	}{
 		{name: "expired", authorization: "Bearer " + exp(-time.Hour), want: true},
 		{name: "expires now", authorization: "Bearer " + exp(0), want: true},
-		{name: "inside the leeway", authorization: "Bearer " + exp(bearerExpiryLeeway-time.Second), want: true},
-		{name: "outside the leeway", authorization: "Bearer " + exp(bearerExpiryLeeway+time.Second), want: false},
+		{name: "expires in one second", authorization: "Bearer " + exp(time.Second), want: false},
 		{name: "valid", authorization: "Bearer " + exp(time.Hour), want: false},
 		{name: "lower-case scheme", authorization: "bearer " + exp(-time.Hour), want: true},
 		{name: "exp beyond int64", authorization: "Bearer " + unsignedJWT(`{"exp":1e300}`), want: false},

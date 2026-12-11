@@ -118,11 +118,7 @@ func RequireUserCredentials(identityHeaders []string, logger *slog.Logger) func(
 	}
 }
 
-// bearerExpiryLeeway treats a token as expired this long before its exp, so it does not
-// expire between this check and Grafana's own.
-const bearerExpiryLeeway = 30 * time.Second
-
-// bearerJWTExpired reports whether the Authorization header holds a JWT whose exp has passed.
+// bearerJWTExpired reports whether the Authorization header holds a JWT that has reached its exp.
 // It does not check the signature: Grafana still verifies the token. Rejecting an expired token here
 // turns the 401 Grafana would return inside a tool result into an HTTP 401 an OAuth client refreshes on.
 func bearerJWTExpired(r *http.Request, now time.Time) bool {
@@ -147,7 +143,7 @@ func bearerJWTExpired(r *http.Request, now time.Time) bool {
 		return false
 	}
 	// Compared as float64: converting an out-of-range exp to int64 is implementation-defined.
-	return float64(now.Add(bearerExpiryLeeway).Unix()) >= *claims.Exp
+	return float64(now.Unix()) >= *claims.Exp
 }
 
 // hasUserCredentials checks the request's own credentials; forwarded holds
