@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/grafana/mcp-grafana/v2/tools/sql"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -25,6 +26,15 @@ func TestVariableInterpolatorSinglePass(t *testing.T) {
 		in := newVariableInterpolator(values, nil)
 		require.Equal(t, "$b/x/${a}/[[b]]/$b/x", in.interpolate("$a/$b/$c/$d/${a}/[[b]]"))
 	}
+}
+
+func TestTrinoVariableInterpolation(t *testing.T) {
+	in := newVariableInterpolator(templateVariableValues{"value": {`a"b`, `it's\fine`}}, nil)
+	for _, query := range []string{"${value:sqlstring}", "[[value:sqlstring]]"} {
+		assert.Equal(t, `'a"b','it''s\fine'`, in.interpolateQuery(query, sql.TrinoDatasourceType))
+	}
+	assert.Equal(t, `a"b,it's\fine`, in.interpolateQuery("${value:csv}", sql.TrinoDatasourceType))
+	assert.Equal(t, `'a\"b','it''s\fine'`, in.interpolateQuery("${value:sqlstring}", "postgres"))
 }
 
 func TestVariableInterpolatorReferences(t *testing.T) {

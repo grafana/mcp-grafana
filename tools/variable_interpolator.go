@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/grafana/mcp-grafana/v2/tools/sql"
 )
 
 // templateVariableValues holds every selected value of each template variable.
@@ -252,6 +254,8 @@ func formatForDatasource(datasourceType string) datasourceFormat {
 		f.explicit = formatBigQueryTemplateVariable
 	}
 	switch lower {
+	case sql.TrinoDatasourceType:
+		f.explicit = formatTrinoTemplateVariable
 	case "prometheus":
 		f.multi = func(values []string) string { return regexAlternation(values, true) }
 		f.single = prometheusRegularEscape
@@ -354,6 +358,14 @@ func formatSQLLiteralList(values []string) string {
 		quoted[i] = "'" + strings.ReplaceAll(value, "'", "''") + "'"
 	}
 	return strings.Join(quoted, ",")
+}
+
+func formatTrinoTemplateVariable(values []string, format string) string {
+	name, _, _ := strings.Cut(format, ":")
+	if name == "sqlstring" {
+		return formatSQLLiteralList(values)
+	}
+	return formatTemplateVariable(values, format)
 }
 
 func firstTemplateVariableValue(values []string) string {

@@ -21,9 +21,10 @@ import (
 type queryRunner struct {
 	client  *http.Client
 	baseURL string
+	maxRows int
 }
 
-func newQueryRunner(ctx context.Context) (sql.QueryRunner, error) {
+func newQueryRunner(ctx context.Context) (*queryRunner, error) {
 	client, baseURL, err := newDSQueryHTTPClient(ctx)
 	if err != nil {
 		return nil, err
@@ -50,7 +51,7 @@ func (qr *queryRunner) RunSQL(ctx context.Context, uid, dsType string, rawSQL st
 	if err != nil {
 		return nil, nil, err
 	}
-	return framesToTabularRows(resp)
+	return framesToTabularRowsWithLimit(resp, qr.maxRows)
 }
 
 func (qr *queryRunner) ResourceRequest(ctx context.Context, uid, path string, body map[string]string) ([]byte, error) {
@@ -199,6 +200,9 @@ func querySQLHandler(ctx context.Context, args sql.QuerySQLParams) (*sql.SQLQuer
 	}
 
 	extra := dialect.ExtraQueryPayloadFields(args)
+	if ds.Type == sql.TrinoDatasourceType {
+		qr.maxRows = sql.TrinoResultLimit(processedQuery, args.Limit)
+	}
 
 	columns, rows, err := qr.RunSQL(ctx, args.DatasourceUID, ds.Type, processedQuery, dialect.DefaultFormat(), fromTime, toTime, extra)
 	if err != nil {
@@ -289,7 +293,7 @@ func describeSQLTableHandler(ctx context.Context, args sql.DescribeSQLTableParam
 
 var QuerySQL = mcpgrafana.MustTool(
 	"query_sql",
-	"Query ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, or BigQuery via Grafana. Supports datasource-specific time macros and template variables. BigQuery requires qualified project.dataset.table references; billing uses the datasource project.",
+	"Query ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery, or Trino via Grafana. Supports datasource-specific time macros and template variables. BigQuery requires qualified project.dataset.table references; billing uses the datasource project.",
 	querySQLHandler,
 	mcpgrafana.WithTitleAnnotation("Query SQL"),
 	mcpgrafana.WithIdempotentHintAnnotation(false),
@@ -301,7 +305,7 @@ var QuerySQL = mcpgrafana.MustTool(
 
 var ListSQLDatabases = mcpgrafana.MustTool(
 	"list_sql_databases",
-	"List databases, schemas, or catalogs. Athena: omit catalog to list catalogs; set it to list databases. BigQuery: list datasets in database (project), defaulting to datasource config.",
+	"List databases, schemas, or catalogs. Athena and Trino: omit catalog to list catalogs; set it to list databases or schemas. BigQuery: list datasets in database (project), defaulting to datasource config.",
 	listSQLDatabasesHandler,
 	mcpgrafana.WithTitleAnnotation("List SQL databases"),
 	mcpgrafana.WithIdempotentHintAnnotation(true),
