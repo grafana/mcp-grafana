@@ -146,8 +146,9 @@ export function DebugReport({ onDownload }: { onDownload: (dataValues: boolean) 
         Debug report
       </h2>
       <p className={styles.text}>
-        The file has the query, and names and labels of the data source with their values. A label value can name a
-        host, a namespace or a customer. Check the file before you attach it to a public issue.
+        The file has the address of Grafana, the query, and names and labels of the data source with their values.
+        The address can name your Grafana Cloud stack. A label value can name a host, a namespace or a customer. Check
+        the file before you attach it to a public issue.
       </p>
       <label className={styles.check}>
         <input
