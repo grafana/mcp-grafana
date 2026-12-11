@@ -420,6 +420,7 @@ func TestPreferredV2Version(t *testing.T) {
 // hardcoded one.
 func TestCreateOrUpdateDashboardV2_CreatesAtServedVersion(t *testing.T) {
 	var postPath, postAPIVersion string
+	var postMetadata map[string]interface{}
 	ts := httptest.NewServer(withFrontendSettings("default", func(w http.ResponseWriter, r *http.Request) {
 		if serveDashboardDiscovery(w, r, "v1beta1", "v2alpha1") {
 			return
@@ -429,6 +430,7 @@ func TestCreateOrUpdateDashboardV2_CreatesAtServedVersion(t *testing.T) {
 			var body map[string]interface{}
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			postAPIVersion, _ = body["apiVersion"].(string)
+			postMetadata, _ = body["metadata"].(map[string]interface{})
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
 				"metadata": map[string]interface{}{"name": "generated", "generation": 1},
@@ -450,6 +452,8 @@ func TestCreateOrUpdateDashboardV2_CreatesAtServedVersion(t *testing.T) {
 	assert.Equal(t, "generated", *res.UID)
 	assert.Contains(t, postPath, "/v2alpha1/")
 	assert.Equal(t, "dashboard.grafana.app/v2alpha1", postAPIVersion)
+	assert.Equal(t, "d", postMetadata["generateName"], "a create with no uid needs a generateName")
+	assert.NotContains(t, postMetadata, "name")
 }
 
 // TestUpdateDashboard_RejectsV1BodyOverV2Stored verifies a classic v1 full-JSON

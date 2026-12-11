@@ -945,14 +945,10 @@ func createOrUpdateDashboardV2(ctx context.Context, args UpdateDashboardParams) 
 	if version == "" {
 		return nil, fmt.Errorf("this Grafana does not serve a v2 version of %s (served: %v), so a v2 (elements/layout) dashboard cannot be created; send a classic v1 (panels[]) body instead", dashboardAPIGroup, versions)
 	}
-	metadata := map[string]interface{}{"namespace": ns}
-	if uid != "" {
-		metadata["name"] = uid
-	}
 	obj := map[string]interface{}{
 		"apiVersion": dashboardAPIGroup + "/" + version,
 		"kind":       "Dashboard",
-		"metadata":   metadata,
+		"metadata":   newDashboardMetadata(ns, uid),
 		"spec":       spec,
 	}
 	applyV2WriteMetadata(obj, args)

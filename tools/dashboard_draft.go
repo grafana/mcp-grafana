@@ -81,6 +81,18 @@ func setDraftLabel(obj map[string]interface{}) {
 // nested dashboards inherit their folder's.
 const annoKeyGrantPermissions = "grafana.app/grant-permissions"
 
+// newDashboardMetadata names a dashboard to create. With no uid, Grafana
+// generates a name from a short prefix, as its frontend does.
+func newDashboardMetadata(ns, uid string) map[string]interface{} {
+	metadata := map[string]interface{}{"namespace": ns}
+	if uid != "" {
+		metadata["name"] = uid
+	} else {
+		metadata["generateName"] = "d"
+	}
+	return metadata
+}
+
 // grantDefaultPermissions asks Grafana to give a dashboard created at the root
 // its default permissions. Without it, the Editor that creates the dashboard
 // can't open it.
@@ -136,12 +148,7 @@ func createV1Draft(ctx context.Context, uid string, args UpdateDashboardParams) 
 	}
 	spec := maps.Clone(args.Dashboard)
 	delete(spec, "id") // a new dashboard must not carry another's id
-	metadata := map[string]interface{}{"namespace": ns}
-	if uid != "" {
-		metadata["name"] = uid
-	} else {
-		metadata["generateName"] = "d"
-	}
+	metadata := newDashboardMetadata(ns, uid)
 	obj := map[string]interface{}{
 		"apiVersion": dashboardAPIGroup + "/" + dashboardReadVersion,
 		"kind":       "Dashboard",
