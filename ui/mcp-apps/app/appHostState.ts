@@ -696,19 +696,18 @@ export function createAppHostState(app: App): AppHostState {
 
   const searchVizSave = async (kind: SaveSearchKind, query: string) => {
     const result = await callServerTool(
-        kind === 'dashboard'
-          ? { name: 'search_dashboards', arguments: withOrg({ ...(query ? { query } : {}), limit: SEARCH_LIMIT }) }
-          : kind === 'folder'
-            ? { name: 'search_folders', arguments: withOrg({ query }) }
-            : // search_notebooks needs a query; with none, the newest notebooks.
-              query
-              ? { name: 'search_notebooks', arguments: withOrg({ query, limit: SEARCH_LIMIT }) }
-              : { name: 'list_notebooks', arguments: withOrg({ limit: SEARCH_LIMIT }) },
-      )
-      .catch(() => {
-        // A JSON-RPC error: the server has no search tools, or the Host refused the call.
-        throw new Error(SEARCH_UNAVAILABLE);
-      });
+      kind === 'dashboard'
+        ? { name: 'search_dashboards', arguments: withOrg({ ...(query ? { query } : {}), limit: SEARCH_LIMIT }) }
+        : kind === 'folder'
+          ? { name: 'search_folders', arguments: withOrg({ query }) }
+          : // search_notebooks needs a query; with none, the newest notebooks.
+            query
+            ? { name: 'search_notebooks', arguments: withOrg({ query, limit: SEARCH_LIMIT }) }
+            : { name: 'list_notebooks', arguments: withOrg({ limit: SEARCH_LIMIT }) },
+    ).catch(() => {
+      // A JSON-RPC error: the server has no search tools, or the Host refused the call.
+      throw new Error(SEARCH_UNAVAILABLE);
+    });
     if (result.isError) throw new Error(toolError(result).message || 'The search failed.');
     const hits = parseSearchHits(extractToolPayload(result).payload, kind);
     if (!hits) throw new Error('The App cannot read the search result.');
@@ -724,17 +723,16 @@ export function createAppHostState(app: App): AppHostState {
     const from = new Date(fromMs).toISOString();
     const to = new Date(toMs).toISOString();
     void sendMessage({
-        role: 'user',
-        content: [
-          {
-            type: 'text',
-            text:
-              `Look at \`${expr}\` between ${from} and ${to} and explain what happened in that window. ` +
-              `Check related metrics if the cause is not visible in this one.`,
-          },
-        ],
-      })
-      .catch(() => set({ notice: error('Could not send the selection to the agent.') }));
+      role: 'user',
+      content: [
+        {
+          type: 'text',
+          text:
+            `Look at \`${expr}\` between ${from} and ${to} and explain what happened in that window. ` +
+            `Check related metrics if the cause is not visible in this one.`,
+        },
+      ],
+    }).catch(() => set({ notice: error('Could not send the selection to the agent.') }));
   };
 
   const openInGrafana = ({ url }: { url: string }) => {
