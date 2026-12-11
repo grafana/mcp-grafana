@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/grafana/grafana-openapi-client-go/models"
 	"github.com/grafana/grafana-plugin-sdk-go/backend/gtime"
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 	"github.com/grafana/mcp-grafana/v2/internal/datasource"
@@ -127,8 +128,9 @@ type QueryDatasourceResult struct {
 	Data         dsData          `json:"data"`
 	GrafanaURL   string          `json:"grafanaUrl,omitempty"`
 	// DatasourceName is the display name of the data source, for the App to show in place of its UID.
-	DatasourceName string `json:"datasourceName,omitempty"`
-	Save           dsSave `json:"save"`
+	DatasourceName string              `json:"datasourceName,omitempty"`
+	Suggestions    map[string][]string `json:"suggestions,omitempty"`
+	Save           dsSave              `json:"save"`
 
 	// notes are for render_grafana_app, not for the App (tool.28, tool.29).
 	notes []string
@@ -169,22 +171,28 @@ func failedQueryNotes(results map[string]vizResult) []string {
 	return notes
 }
 
-// emptyQueryNotes makes a note for each query that returned no rows and no error, in the order of the refIds, when
-// the server lists get_query_schema: a field that a data source does not know gives no rows rather than an error, so
-// no rows can mean a wrong query object as well as no data.
-func emptyQueryNotes(results map[string]vizResult, listed saveListing) []string {
-	if !listed.querySchema {
-		return nil
-	}
+// emptyQueryNotes shows the first suggestion per empty target, falling back to the schema tool when listed.
+func emptyQueryNotes(results map[string]vizResult, listed saveListing, suggestions map[string][]string) []string {
 	var refIDs []string
 	for refID, e := range results {
-		if e.Error == "" && !hasRows(e) {
+		if e.Error == "" && !hasRows(e) && (listed.querySchema || len(suggestions[refID]) > 0) {
 			refIDs = append(refIDs, refID)
 		}
 	}
 	slices.Sort(refIDs)
 	notes := make([]string, 0, len(refIDs))
 	for _, refID := range refIDs {
+		if actions := suggestions[refID]; len(actions) > 0 {
+			note := fmt.Sprintf("Query %s: %s", refID, actions[0])
+			if utf8.RuneCountInString(note) > maxAppNoteChars {
+				note = fmt.Sprintf("Query %s returned no rows. See suggestions for the full diagnostic.", refID)
+				if utf8.RuneCountInString(note) > maxAppNoteChars {
+					note = "An empty query has a diagnostic in suggestions, keyed by refId."
+				}
+			}
+			notes = append(notes, note)
+			continue
+		}
 		notes = append(notes, fmt.Sprintf("Query %s returned no rows. If data was expected, get_query_schema describes the query object of the data source.", refID))
 	}
 	return notes
@@ -318,14 +326,14 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		return nil, err
 	}
 	// Best effort, and alongside the query so the chart does not wait for it: without the name the App shows the UID.
-	name := make(chan string, 1)
+	source := make(chan *models.DataSource, 1)
 	go func() {
-		defer close(name)
+		defer close(source)
 		if mcpgrafana.GrafanaClientFromContext(ctx) == nil {
 			return
 		}
 		if ds, err := datasource.ByUID(ctx, args.DatasourceUID); err == nil {
-			name <- ds.Name
+			source <- ds
 		}
 	}()
 	// The raw body, so that data.results is the results object of the response with no change (tool.15). The
@@ -370,14 +378,18 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 			Results:    rawResults,
 		},
 		Save:   <-canSave,
-		notes:  append(failedQueryNotes(results), emptyQueryNotes(results, listed)...),
+		notes:  failedQueryNotes(results),
 		listed: listed,
 	}
 	// The App links to Grafana when the Source knows a URL a browser can open (tool.27).
 	if url, err := grafanaBaseURLFromContext(ctx); err == nil {
 		result.GrafanaURL = url
 	}
-	result.DatasourceName = <-name
+	if ds := <-source; ds != nil {
+		result.DatasourceName = ds.Name
+		result.Suggestions = emptyResultSuggestions(ctx, ds, queries, results, from, to)
+	}
+	result.notes = append(result.notes, emptyQueryNotes(results, listed, result.Suggestions)...)
 	// Past the budget the Source gives the too-large tool error, and no structured content (tool.24). The size is that
 	// of the result with the results as they came, so they are not encoded again here; json.Marshal compacts them
 	// later, so the result is never larger.
