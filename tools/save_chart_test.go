@@ -183,12 +183,16 @@ func TestSaveChartAvailable(t *testing.T) {
 // read "rows" gives a dashboard of the old rows layout. With v2, the dashboard that exists is stored with the v2
 // schema, and the Source reads and writes it with the Kubernetes API. With k8sV1, it is stored with the v1 schema and
 // read with the Kubernetes API, as Grafana 12.3 and newer serve it. With schemaV2, the server requires the v2 schema
-// for new dashboards (--dashboard-schema).
+// for new dashboards (--dashboard-schema). settings, when set, is the answer of the draft mode setting read, and with
+// it the Source has a Kubernetes client; when nil, the read is not found, as on a Grafana without the feature. With
+// draft, the k8sV1 dashboard is a draft, and with provisioned, a provisioning tool manages it.
 type fakeSaveGrafana struct {
-	read, write string
-	v2, k8sV1   bool
-	schemaV2    bool
-	version     string
+	read, write        string
+	v2, k8sV1          bool
+	draft, provisioned bool
+	schemaV2           bool
+	version            string
+	settings           *lifecycleSettings
 	// notebook is the answer of the notebooks API: "" for ok, or forbidden, not-found or conflict.
 	notebook string
 
@@ -217,6 +221,9 @@ func (f *fakeSaveGrafana) serve(t *testing.T) *httptest.Server {
 			require.NoError(t, json.NewDecoder(r.Body).Decode(&f.written))
 		}
 		path := r.URL.Path
+		if f.settings != nil && f.settings.serve(w, r, nil) {
+			return
+		}
 		switch {
 		case strings.Contains(path, "/notebooks"):
 			f.serveNotebook(w, r, decode, answer)
@@ -238,11 +245,43 @@ func (f *fakeSaveGrafana) serve(t *testing.T) *httptest.Server {
 					spec := saveV1Dashboard()
 					delete(spec, "uid")
 					delete(spec, "version")
-					answer(200, map[string]any{"metadata": map[string]any{"name": saveTestUID, "generation": 3}, "spec": spec})
+					metadata := map[string]any{"name": saveTestUID, "generation": 3, "resourceVersion": "17",
+						"annotations": map[string]any{annoKeyFolder: "ops", annoKeyMessage: "an earlier save"}}
+					if f.draft {
+						metadata["labels"] = map[string]any{labelKeyLifecycle: labelLifecycleDraft, "team": "web"}
+					}
+					if f.provisioned {
+						metadata["annotations"].(map[string]any)["grafana.app/managedBy"] = "classic-file-provisioning"
+					}
+					answer(200, map[string]any{"apiVersion": dashboardAPIGroup + "/v1beta1", "kind": "Dashboard", "metadata": metadata, "spec": spec})
 					return
 				}
 				answer(200, map[string]any{"metadata": map[string]any{"name": saveTestUID}, "spec": map[string]any{"title": "HTTP overview"},
 					"status": map[string]any{"conversion": map[string]any{"storedVersion": "v2beta1"}}})
+			}
+		case strings.HasPrefix(path, "/apis/"+dashboardAPIGroup+"/v1beta1/") && r.Method == http.MethodPost:
+			decode()
+			switch f.write {
+			case "forbidden":
+				k8sStatus(403, "Forbidden")
+			case "not-found":
+				k8sStatus(404, "NotFound")
+			default:
+				created := maps.Clone(f.written)
+				created["metadata"] = map[string]any{"name": "new-draft-uid", "generation": 1}
+				answer(201, created)
+			}
+		case strings.HasPrefix(path, "/apis/"+dashboardAPIGroup+"/v1beta1/") && r.Method == http.MethodPut:
+			decode()
+			switch f.write {
+			case "conflict":
+				k8sStatus(409, "Conflict")
+			case "forbidden":
+				k8sStatus(403, "Forbidden")
+			case "not-found":
+				k8sStatus(404, "NotFound")
+			default:
+				answer(200, f.written)
 			}
 		case strings.HasPrefix(path, "/apis/"+dashboardAPIGroup+"/v2beta1/") && r.Method == http.MethodGet:
 			// With k8sV1, the v2 view of a v1 dashboard: a grid layout, which a v1 write does not lose.
@@ -341,7 +380,7 @@ func callSaveChart(t *testing.T, f *fakeSaveGrafana, args json.RawMessage) *mcp.
 	}
 	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), config)
 	ctx = mcpgrafana.WithGrafanaClient(ctx, mcpgrafana.NewGrafanaClient(ctx, server.URL, "test-api-key", nil))
-	if f.v2 || f.k8sV1 || f.schemaV2 {
+	if f.v2 || f.k8sV1 || f.schemaV2 || f.settings != nil {
 		ctx = mcpgrafana.WithKubernetesClient(ctx, &mcpgrafana.KubernetesClient{BaseURL: server.URL, HTTPClient: server.Client()})
 	}
 	got, err := SaveChart.Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: SaveChart.Tool.Name, Arguments: args}})
@@ -438,6 +477,74 @@ func TestSaveChartNewDashboard(t *testing.T) {
 	assert.NotContains(t, panel, "timeFrom", "a saved panel follows the time range of its dashboard (save.21)")
 }
 
+// While the org has draft mode on, a new v1 dashboard is created through the Kubernetes API with the draft label,
+// because the legacy save can't set labels.
+func TestSaveChartNewDashboardDraftMode(t *testing.T) {
+	for name, tc := range map[string]struct {
+		target     map[string]any
+		folder     any
+		permission any
+	}{
+		"in a folder": {target: map[string]any{"title": "HTTP requests", "folderUid": "ops"}, folder: "ops"},
+		"at the root": {target: map[string]any{"title": "HTTP requests"}, permission: "default"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeSaveGrafana{settings: &draftModeOn, version: "12.3.0"}
+			got := callSaveChart(t, f, saveArgs(t, tc.target, saveTestChart()))
+			require.False(t, got.IsError, saveResultText(got))
+			result := got.StructuredContent.(SaveChartResult)
+			assert.Equal(t, "new-draft-uid", result.Dashboard.UID)
+			assert.True(t, strings.HasSuffix(result.Dashboard.URL, "/d/new-draft-uid?from=now-15m&to=now"), result.Dashboard.URL)
+			assert.Equal(t, 1, f.writes, "one write, through the Kubernetes API only")
+			require.Contains(t, f.written, "metadata", "the write went through the Kubernetes API")
+
+			metadata := f.written["metadata"].(map[string]any)
+			assert.Equal(t, map[string]any{labelKeyLifecycle: labelLifecycleDraft}, metadata["labels"])
+			assert.Equal(t, "d", metadata["generateName"], "Grafana names the dashboard, as the legacy save picks a uid")
+			assert.NotContains(t, metadata, "name")
+			annotations := metadata["annotations"].(map[string]any)
+			assert.Equal(t, tc.folder, annotations[annoKeyFolder])
+			assert.Equal(t, tc.permission, annotations[annoKeyGrantPermissions])
+			assert.Equal(t, saveMessage, annotations[annoKeyMessage])
+			spec := f.written["spec"].(map[string]any)
+			assert.Equal(t, "HTTP requests", spec["title"])
+			assert.Equal(t, map[string]any{"from": "now-15m", "to": "now"}, spec["time"])
+			require.Len(t, spec["panels"].([]any), 1)
+		})
+	}
+}
+
+// A draft created in a missing folder is the save-not-found refusal of the folder, as a legacy create is.
+func TestSaveChartNewDashboardDraftModeRefusals(t *testing.T) {
+	for write, want := range map[string]string{
+		"not-found": errSaveNotFound("folder").Error(),
+		"forbidden": errSaveForbidden.Error(),
+	} {
+		t.Run(write, func(t *testing.T) {
+			f := &fakeSaveGrafana{settings: &draftModeOn, write: write, version: "12.3.0"}
+			got := callSaveChart(t, f, saveArgs(t, map[string]any{"title": "HTTP requests", "folderUid": "gone"}, saveTestChart()))
+			require.True(t, got.IsError)
+			assert.Equal(t, want, saveResultText(got))
+			assert.Contains(t, f.written, "metadata", "the refused write went through the Kubernetes API")
+		})
+	}
+}
+
+// With draft mode off or not served, a new dashboard is published through the legacy save, even with a Kubernetes
+// client.
+func TestSaveChartNewDashboardNoDraftMode(t *testing.T) {
+	for name, settings := range map[string]lifecycleSettings{"off": draftModeOff, "not served": draftModeAbsent} {
+		t.Run(name, func(t *testing.T) {
+			f := &fakeSaveGrafana{settings: &settings, version: "12.3.0"}
+			got := callSaveChart(t, f, saveArgs(t, map[string]any{"title": "HTTP requests"}, saveTestChart()))
+			require.False(t, got.IsError, saveResultText(got))
+			assert.Equal(t, "new-uid", got.StructuredContent.(SaveChartResult).Dashboard.UID)
+			assert.Contains(t, f.written, "dashboard", "the write is a legacy save command")
+			assert.NotContains(t, f.written, "metadata")
+		})
+	}
+}
+
 func TestSaveChartExistingV1Dashboard(t *testing.T) {
 	f := &fakeSaveGrafana{read: "ok", write: "ok", version: "12.3.0"}
 	got := callSaveChart(t, f, saveArgs(t, map[string]any{"dashboardUid": saveTestUID}, saveTestChart()))
@@ -470,6 +577,71 @@ func TestSaveChartExistingV1DashboardViaK8s(t *testing.T) {
 	assert.EqualValues(t, 3, dash["version"], "the write has the version of the read")
 	assert.NotEqual(t, true, f.written["overwrite"])
 	assert.Len(t, dash["panels"].([]any), 3)
+}
+
+// A v1 draft is written back through the Kubernetes API from its stored object, so it stays a draft in its folder.
+// The legacy save would drop the label and publish it.
+func TestSaveChartExistingV1Draft(t *testing.T) {
+	f := &fakeSaveGrafana{read: "ok", write: "ok", k8sV1: true, draft: true, version: "12.3.0"}
+	got := callSaveChart(t, f, saveArgs(t, map[string]any{"dashboardUid": saveTestUID}, saveTestChart()))
+	require.False(t, got.IsError, saveResultText(got))
+	result := got.StructuredContent.(SaveChartResult)
+	assert.Equal(t, saveTestUID, result.Dashboard.UID)
+	assert.Equal(t, "HTTP overview", result.Dashboard.Title)
+	assert.Equal(t, 7, result.Panel.ID)
+	assert.Equal(t, 1, f.writes, "one write, through the Kubernetes API only")
+	require.Contains(t, f.written, "metadata", "the write went through the Kubernetes API")
+
+	metadata := f.written["metadata"].(map[string]any)
+	assert.Equal(t, saveTestUID, metadata["name"])
+	assert.Equal(t, "17", metadata["resourceVersion"], "the write has the resourceVersion of the read (save.37)")
+	assert.Equal(t, map[string]any{labelKeyLifecycle: labelLifecycleDraft, "team": "web"}, metadata["labels"])
+	annotations := metadata["annotations"].(map[string]any)
+	assert.Equal(t, "ops", annotations[annoKeyFolder], "the dashboard stays in its folder")
+	assert.Equal(t, saveMessage, annotations[annoKeyMessage])
+	spec := f.written["spec"].(map[string]any)
+	assert.Equal(t, saveTestUID, spec["uid"])
+	panels := spec["panels"].([]any)
+	require.Len(t, panels, 3, "a save only adds (save.36)")
+	assert.EqualValues(t, 7, panels[2].(map[string]any)["id"])
+}
+
+// A refusal of the Kubernetes API is the tool error of states.json that a legacy refusal is.
+func TestSaveChartExistingV1DraftRefusals(t *testing.T) {
+	for write, want := range map[string]string{
+		"conflict":  errSaveConflict.Error(),
+		"forbidden": errSaveForbidden.Error(),
+		"not-found": errSaveNotFound("dashboard").Error(),
+	} {
+		t.Run(write, func(t *testing.T) {
+			f := &fakeSaveGrafana{read: "ok", write: write, k8sV1: true, draft: true, version: "12.3.0"}
+			got := callSaveChart(t, f, saveArgs(t, map[string]any{"dashboardUid": saveTestUID}, saveTestChart()))
+			require.True(t, got.IsError)
+			assert.Equal(t, want, saveResultText(got))
+			assert.Contains(t, f.written, "metadata", "the refused write went through the Kubernetes API")
+		})
+	}
+}
+
+// The legacy save refuses a provisioned dashboard and the Kubernetes API doesn't, so a provisioned draft is refused
+// before any write.
+func TestSaveChartProvisionedV1Draft(t *testing.T) {
+	f := &fakeSaveGrafana{read: "ok", write: "ok", k8sV1: true, draft: true, provisioned: true, version: "12.3.0"}
+	got := callSaveChart(t, f, saveArgs(t, map[string]any{"dashboardUid": saveTestUID}, saveTestChart()))
+	require.True(t, got.IsError)
+	assert.Contains(t, saveResultText(got), "Cannot save provisioned dashboard")
+	assert.Zero(t, f.writes)
+}
+
+// A published dashboard stays published: with draft mode on, it is still written with the legacy save.
+func TestSaveChartExistingV1PublishedDraftMode(t *testing.T) {
+	f := &fakeSaveGrafana{read: "ok", write: "ok", k8sV1: true, settings: &draftModeOn, version: "12.3.0"}
+	got := callSaveChart(t, f, saveArgs(t, map[string]any{"dashboardUid": saveTestUID}, saveTestChart()))
+	require.False(t, got.IsError, saveResultText(got))
+	assert.Contains(t, f.written, "dashboard", "the write is a legacy save command")
+	assert.NotContains(t, f.written, "metadata")
+	assert.Equal(t, "ops", f.written["folderUid"])
+	assert.NotEqual(t, true, f.written["overwrite"])
 }
 
 func TestSaveChartLegacyRows(t *testing.T) {
@@ -611,6 +783,17 @@ func TestSaveChartListing(t *testing.T) {
 	assert.False(t, save, "no render_grafana_app, no save_chart")
 	save, _ = listed(Policy{Categories: all, Deny: []string{SaveChart.Tool.Name}})
 	assert.False(t, save)
+}
+
+// A new v2 dashboard, or a draft, is created through the Kubernetes API, so on-behalf-of tokens need its create action.
+func TestSaveChart_DeclaresDashboardPermissions(t *testing.T) {
+	perms, ok := mcpgrafana.ToolRequiredPermissions(SaveChart.Tool)
+	require.True(t, ok)
+	assert.Subset(t, perms, []string{
+		"dashboards:read", "dashboards:write", "dashboards:create",
+		"dashboard.grafana.app/dashboards:get", "dashboard.grafana.app/dashboards:update",
+		"dashboard.grafana.app/dashboards:create",
+	})
 }
 
 // A notebook save reads, writes or creates a notebook, so on-behalf-of tokens need those actions too.
