@@ -14,8 +14,8 @@ const prometheusNotes = `Query object fields:
   format: "time_series" (default), "table" or "heatmap". Optional.
   interval: the smallest step, e.g. "1m". Optional.
   exemplar: true to also return exemplars. Optional.
-Example: {"expr":"sum by (job) (up)","range":false,"instant":true}
-Example: {"expr":"sum by (job) (up)","range":true,"instant":false,"legendFormat":"{{job}}"}`
+Example: {"refId":"A","expr":"sum by (job) (up)","range":false,"instant":true}
+Example: {"refId":"B","expr":"sum by (job) (up)","range":true,"instant":false,"legendFormat":"{{job}}"}`
 
 const lokiNotes = `Query object fields:
   expr: the LogQL expression: a log query such as {job="api"} |= "error", or a metric query such as sum(rate({job="api"}[5m])).

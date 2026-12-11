@@ -183,7 +183,14 @@ func emptyQueryNotes(results map[string]vizResult, listed saveListing, suggestio
 	notes := make([]string, 0, len(refIDs))
 	for _, refID := range refIDs {
 		if actions := suggestions[refID]; len(actions) > 0 {
-			notes = append(notes, fmt.Sprintf("Query %s: %s", refID, actions[0]))
+			note := fmt.Sprintf("Query %s: %s", refID, actions[0])
+			if utf8.RuneCountInString(note) > maxAppNoteChars {
+				note = fmt.Sprintf("Query %s returned no rows. See suggestions for the full diagnostic.", refID)
+				if utf8.RuneCountInString(note) > maxAppNoteChars {
+					note = "An empty query has a diagnostic in suggestions, keyed by refId."
+				}
+			}
+			notes = append(notes, note)
 			continue
 		}
 		notes = append(notes, fmt.Sprintf("Query %s returned no rows. If data was expected, get_query_schema describes the query object of the data source.", refID))

@@ -4,6 +4,8 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,4 +31,27 @@ func TestEmptyQueryNotesUsesFirstSuggestion(t *testing.T) {
 	require.Equal(t, "Query A: First action.", notes[0])
 	require.Contains(t, notes[1], "get_query_schema")
 	require.Equal(t, notes[:1], emptyQueryNotes(results, saveListing{}, suggestions))
+}
+
+func TestLongDiagnosticNote(t *testing.T) {
+	action := "Check label names: " + strings.Repeat("long_label_name, ", 20)
+	result := &QueryDatasourceResult{Suggestions: map[string][]string{"A": {action}}}
+	result.notes = emptyQueryNotes(map[string]vizResult{"A": {}}, saveListing{}, result.Suggestions)
+	require.Contains(t, appText("query_datasource", result), "Query A returned no rows. See suggestions for the full diagnostic.")
+	require.Equal(t, action, result.Suggestions["A"][0])
+}
+
+func TestPrometheusSchemaExamplesPrepareUnchanged(t *testing.T) {
+	var queries []map[string]any
+	for _, line := range strings.Split(prometheusNotes, "\n") {
+		if example, ok := strings.CutPrefix(line, "Example: "); ok {
+			var target map[string]any
+			require.NoError(t, json.Unmarshal([]byte(example), &target))
+			queries = append(queries, target)
+		}
+	}
+	require.Len(t, queries, 2)
+	now := time.Now()
+	_, err := prepareDSQueries("prom", queries, now.Add(-time.Hour), now)
+	require.NoError(t, err)
 }
