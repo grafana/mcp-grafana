@@ -36,12 +36,22 @@ type appChartLiner interface {
 	AppChartLine() string
 }
 
-// appText is the text line of the tool result, then the chart line, the debug lines and the notes of the source
-// (tool.28, tool.30, tool.46, tool.60). The view draws after the result, so the line does not say that it drew (#1655).
+// appDataLiner is a result with data lines (tool.53).
+type appDataLiner interface {
+	AppDataLines() []string
+}
+
+// appText is the text line of the tool result, then the chart line, the data lines, the debug lines and the notes of
+// the source (tool.28, tool.30, tool.46, tool.53, tool.60). The view draws after the result, so the line does not say that it drew (#1655).
 func appText(toolName string, content any, debug []string) string {
 	text := fmt.Sprintf("Sent the %s result to the Grafana App. The view draws after this result.", toolName)
 	if liner, ok := content.(appChartLiner); ok {
 		text += "\n" + liner.AppChartLine()
+	}
+	if liner, ok := content.(appDataLiner); ok {
+		for _, line := range liner.AppDataLines() {
+			text += "\n" + line
+		}
 	}
 	for _, line := range debug {
 		text += "\n" + line
