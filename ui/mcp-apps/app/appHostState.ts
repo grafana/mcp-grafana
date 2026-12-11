@@ -143,15 +143,23 @@ const SEARCH_LIMIT = 20;
 const SEARCH_UNAVAILABLE = 'Search is not available on this server.';
 /** The start of the localStorage key of each saved view (#1845). */
 const VIEW_PREFIX = 'grafana-viz-view:';
-/** The time limit of a saved view, from its last save or restore. Another App that starts later removes the view. */
-const VIEW_TTL_MS = 24 * 60 * 60 * 1000;
+/**
+ * The most saved views in the store. A save removes the views that the user changed or opened least recently. There
+ * is no time limit: a limit that removes the other views runs before those views load their records (#1854).
+ */
+const VIEW_MAX_COUNT = 10;
 /** The most characters of one saved view, less than half of the smallest store (about 5 million characters). */
 const VIEW_MAX_CHARS = 2 << 20;
 
+/** The keys of the saved views in the store. Throws with no store. */
+const viewKeys = (): string[] =>
+  Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '').filter((key) =>
+    key.startsWith(VIEW_PREFIX),
+  );
+
 /** The saved views in the store, the oldest first. A record with no time is the oldest. Throws with no store. */
 function savedViews(): Array<{ key: string; savedAt: number }> {
-  return Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '')
-    .filter((key) => key.startsWith(VIEW_PREFIX))
+  return viewKeys()
     .map((key) => ({ key, savedAt: Number(/^\{"savedAt":(\d+)/.exec(localStorage.getItem(key) ?? '')?.[1] ?? 0) }))
     .sort((a, b) => a.savedAt - b.savedAt);
 }
@@ -294,6 +302,12 @@ export function createAppHostState(app: App): AppHostState {
       for (;;) {
         try {
           localStorage.setItem(viewKey, record);
+          // The store keeps the views of the last saves only, so the results of old views do not stay in it. The
+          // records are read only when there are too many.
+          if (viewKeys().length > VIEW_MAX_COUNT) {
+            const others = savedViews().filter(({ key }) => key !== viewKey);
+            for (const { key } of others.slice(0, others.length + 1 - VIEW_MAX_COUNT)) localStorage.removeItem(key);
+          }
           return;
         } catch (cause) {
           // Only a full store frees space: the oldest other view goes, and the save runs again. With no other view
@@ -321,21 +335,6 @@ export function createAppHostState(app: App): AppHostState {
     const viz = parseVizResult(saved?.viz);
     if (!vizArgs || !viz) return undefined;
     return { vizArgs, viz, vizChart: typeof saved?.vizChart === 'string' ? saved.vizChart : undefined };
-  };
-
-  /**
-   * Removes the saved views that no App opened or changed within the time limit, so their results do not stay in the
-   * storage of the host. `keep` is the view of this App: the user came back to it, and to remove it then only makes
-   * the user run its query again.
-   */
-  const pruneViews = (keep?: string) => {
-    try {
-      for (const { key, savedAt } of savedViews()) {
-        if (key !== keep && Date.now() - savedAt > VIEW_TTL_MS) localStorage.removeItem(key);
-      }
-    } catch {
-      // The host gives no store.
-    }
   };
 
   // The old Renderer stays mounted until React commits the new call, so it can still report.
@@ -423,12 +422,11 @@ export function createAppHostState(app: App): AppHostState {
     const viewUUID = response._meta?.viewUUID;
     const key = typeof viewUUID === 'string' ? VIEW_PREFIX + viewUUID : undefined;
     const saved = key ? loadView(key) : undefined;
-    pruneViews(key);
     // The saved view goes in the same update as the result, so no listener gets the replayed result first.
     if (applyResult(response, patch, saved) && snapshot.viz) {
       viewKey = key;
       restored = !!saved;
-      // A restored view is in use, so its time limit starts again.
+      // A restored view is in use, so it is saved again as the newest view.
       if (saved) saveView();
     }
   };

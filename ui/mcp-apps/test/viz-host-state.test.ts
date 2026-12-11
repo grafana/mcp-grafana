@@ -297,24 +297,38 @@ describe('saved view state (#1845)', () => {
     expect(localStorage.getItem(`${VIEW}view-1`)).not.toBeNull();
   });
 
-  it('removes a view that no App opened or changed within the time limit, when another view starts', async () => {
-    await changed('view-1');
-    at(23);
-    mount('view-2');
-    expect(localStorage.getItem(`${VIEW}view-1`)).not.toBeNull();
-    at(25);
-    mount('view-2');
-    expect(localStorage.getItem(`${VIEW}view-1`)).toBeNull();
+  /** The view ids of the records in the store. */
+  const savedIds = () =>
+    Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!.slice(VIEW.length)).sort();
+
+  it('keeps the 10 views that the user changed last, and removes the older ones', async () => {
+    for (let i = 0; i < 12; i++) {
+      at(i);
+      await changed(`view-${String(i).padStart(2, '0')}`);
+    }
+    expect(savedIds()).toEqual(['02', '03', '04', '05', '06', '07', '08', '09', '10', '11'].map((n) => `view-${n}`));
   });
 
-  it('restores a view that the user opens after the time limit, and starts its time limit again', async () => {
-    await changed('view-1');
-    at(25);
-    expect(mount('view-1').state.getSnapshot().vizChart).toBe('barchart');
-    // 15 hours after the restore, and 40 hours after the last change.
-    at(40);
-    mount('view-2');
-    expect(mount('view-1').state.getSnapshot().viz).toEqual(refreshed);
+  it('counts a restored view as the newest, so a later save removes another view', async () => {
+    for (let i = 0; i < 10; i++) {
+      at(i);
+      await changed(`view-${String(i).padStart(2, '0')}`);
+    }
+    at(100);
+    expect(mount('view-00').state.getSnapshot().vizChart).toBe('barchart');
+    at(101);
+    await changed('view-10');
+    expect(savedIds()).toEqual(['00', '02', '03', '04', '05', '06', '07', '08', '09', '10'].map((n) => `view-${n}`));
+  });
+
+  it('removes no view when the Apps of many old views start, whatever their age (#1854)', async () => {
+    for (let i = 0; i < 5; i++) {
+      at(i);
+      await changed(`view-0${i}`);
+    }
+    // A session with five charts, opened again after a long time: each App starts before the next one loads.
+    at(1000);
+    for (let i = 0; i < 5; i++) expect(mount(`view-0${i}`).state.getSnapshot().vizChart).toBe('barchart');
   });
 
   it('ignores a record that is not JSON', () => {
