@@ -492,3 +492,11 @@ func TestDatasourceExecutionParity(t *testing.T) {
 		})
 	}
 }
+
+func TestQueryDatasourceDirectReturnsValues(t *testing.T) {
+	result, _, err := runDatasourceTool(t, queryDatasourceValues, `{"datasourceUid":"prom","queries":[{"refId":"A","expr":"up"},{"refId":"B","expr":"x("}]}`, dsQueryResponse)
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	require.JSONEq(t, dsQueryResponse, result.Content[0].(*mcp.TextContent).Text)
+	require.Nil(t, result.StructuredContent)
+}

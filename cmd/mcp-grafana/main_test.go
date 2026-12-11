@@ -974,7 +974,7 @@ func TestWarnPrometheusEnforcementDatasourceApp(t *testing.T) {
 	}{
 		{name: "source enabled", dt: disabledTools{enabledTools: "rendering,dsquery"}, want: true},
 		{name: "datasource source disabled", dt: disabledTools{enabledTools: "rendering,dsquery", dsquery: true}},
-		{name: "rendering disabled", dt: disabledTools{enabledTools: "rendering,dsquery", rendering: true}},
+		{name: "rendering disabled", dt: disabledTools{enabledTools: "rendering,dsquery", rendering: true}, want: true},
 		{name: "write disabled", dt: disabledTools{enabledTools: "rendering,dsquery", write: true}},
 		{name: "write disabled with query override", dt: disabledTools{enabledTools: "rendering,dsquery", write: true, enableQuery: true}, want: true},
 		{name: "query disabled", dt: disabledTools{enabledTools: "rendering,dsquery", query: true}},

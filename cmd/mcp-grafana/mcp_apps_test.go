@@ -107,8 +107,8 @@ func TestDSQueryCategoryFollowsItsSource(t *testing.T) {
 		{"read only", disabledTools{enabledTools: "rendering,dsquery", write: true}, false},
 		{"read only, enable-query", disabledTools{enabledTools: "rendering,dsquery", write: true, enableQuery: true}, true},
 		{"query disabled", disabledTools{enabledTools: "rendering,dsquery", query: true}, false},
-		{"no rendering", disabledTools{enabledTools: "dsquery"}, false},
-		{"rendering disabled", disabledTools{enabledTools: "rendering,dsquery", rendering: true}, false},
+		{"no rendering", disabledTools{enabledTools: "dsquery"}, true},
+		{"rendering disabled", disabledTools{enabledTools: "rendering,dsquery", rendering: true}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			enabled, _ := tc.config.categoryReport()
@@ -164,6 +164,8 @@ func TestDsqueryIsOnByDefaultWithoutTheSchema(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(schema), `"query_datasource"`)
 	require.NotContains(t, string(schema), "/api/ds/query", "the schema of query_datasource is not in the tool list")
+	require.Contains(t, listed, "query_datasource")
+	require.NotContains(t, listed["query_datasource"].Meta, "ui")
 	require.Contains(t, listed, "save_chart")
 	require.NotContains(t, listed["save_chart"].Meta, "ui", "the model can call save_chart")
 }

@@ -233,7 +233,7 @@ func (dt *disabledTools) addFlags() {
 	flag.BoolVar(&dt.sql, "disable-athena", false, "Deprecated: use --disable-sql instead")
 	flag.BoolVar(&dt.runpanelquery, "disable-runpanelquery", false, "Disable run panel query tools")
 	flag.BoolVar(&dt.graphite, "disable-graphite", false, "Disable Graphite tools")
-	flag.BoolVar(&dt.dsquery, "disable-dsquery", false, "Disable the query_datasource source of render_grafana_app")
+	flag.BoolVar(&dt.dsquery, "disable-dsquery", false, "Disable direct and charted datasource queries")
 	flag.BoolVar(&dt.plugin, "disable-plugin", false, "Disable plugin tools")
 	flag.BoolVar(&dt.api, "disable-api", false, "Disable API tools")
 	flag.BoolVar(&dt.config, "disable-config", false, "Disable config-generation tools")
@@ -929,7 +929,7 @@ func (dt *disabledTools) keepPrometheusEnforcement(matchers string, categoriesSe
 		return
 	}
 	dt.dsquery = true
-	slog.Info("dsquery is off: query_datasource does not apply --prometheus-enforced-matchers. Name dsquery in --enabled-tools to turn it on.")
+	slog.Info("dsquery is off: datasource queries can reach plugins outside the native Prometheus policy. Name dsquery in --enabled-tools to turn it on.")
 }
 
 // warnPrometheusEnforcementBypasses logs, at startup, every enabled tool through
@@ -940,7 +940,7 @@ func warnPrometheusEnforcementBypasses(dt disabledTools) {
 	for _, b := range []struct{ category, flag, reason string }{
 		{"api", "--disable-api", "grafana_api_request can query the Prometheus datasource proxy directly, fully bypassing enforcement"},
 		{"rendering", "--disable-rendering", "get_panel_image renders Prometheus panels server-side via the Grafana renderer, producing images that contain unrestricted metrics"},
-		{"dsquery", "--disable-dsquery", "render_grafana_app can use query_datasource to send unfiltered Prometheus queries"},
+		{"dsquery", "--disable-dsquery", "query_datasource can run queries through plugins outside the native Prometheus policy"},
 		{"assistant", "--disable-assistant", "ask_assistant delegates to Grafana Assistant, which reads Prometheus server-side across all series; enforced matchers are not applied to what it reports back"},
 		{"dbo11y", "--disable-dbo11y", "the Database Observability tools read Prometheus through the Database Observability API, which runs its own queries server-side without these matchers"},
 	} {

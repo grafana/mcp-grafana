@@ -90,10 +90,9 @@ type Selection struct {
 
 type resolvedCategory struct {
 	*category
-	reduced       bool
-	listed        bool
-	hostsViewer   bool
-	appSourceOnly bool
+	reduced     bool
+	listed      bool
+	hostsViewer bool
 }
 
 // Resolve picks, for every tool in an enabled category, the most capable
@@ -133,12 +132,8 @@ func Resolve(p Policy) Selection {
 				continue
 			}
 			tool := spec.variants[picked].tool
-			if spec.kind == appSource || spec.kind == appSourceOnly {
+			if spec.kind == appSource {
 				sources = append(sources, tool)
-			}
-			if spec.kind == appSourceOnly {
-				r.appSourceOnly = true
-				continue
 			}
 			if spec.kind == appCompanion {
 				if tool.Tool.Name == SaveChart.Tool.Name {
@@ -169,7 +164,7 @@ func Resolve(p Policy) Selection {
 		}
 	}
 	for _, r := range resolved {
-		exposed := r.listed || viewerBuilt && (r.hostsViewer || r.appSourceOnly)
+		exposed := r.listed || viewerBuilt && r.hostsViewer
 		if !exposed {
 			continue
 		}
