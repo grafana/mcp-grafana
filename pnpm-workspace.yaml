@@ -9,3 +9,12 @@ pmOnFail: error
 
 minimumReleaseAgeExclude:
   - '@grafana/viz-contract'
+
+# Pin patched transitive dependencies used by the standalone MCP App bundle.
+overrides:
+  cross-spawn: 7.1.1
+  minimatch: 11.0.10
+  dompurify: 3.5.0
+  i18next-pseudo>i18next: 26.7.2
+  # Grafana UI imports only Link from this bridge; this app has no Grafana host router.
+  '@grafana/ui>react-router-dom-v5-compat': npm:react-router-dom@7.18.7
