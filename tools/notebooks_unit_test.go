@@ -724,6 +724,46 @@ func TestUpdateNotebook_PatchRejectsDuplicateRemoves(t *testing.T) {
 	require.ErrorContains(t, err, "duplicate remove at index 0")
 }
 
+func copyTestSpec(t *testing.T, spec map[string]any) map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(spec)
+	require.NoError(t, err)
+	var out map[string]any
+	require.NoError(t, json.Unmarshal(raw, &out))
+	return out
+}
+
+// A patch writes back every field it does not touch exactly as stored, so a
+// large integer in a panel is not rounded through float64.
+func TestUpdateNotebook_PatchKeepsLargeIntegers(t *testing.T) {
+	const big = "9007199254740993" // 2^53 + 1: float64 would store 9007199254740992
+	stored := notebooksTestResource("nb-1", "Title", nil, 1)
+	raw, err := json.Marshal(stored)
+	require.NoError(t, err)
+	raw = []byte(strings.Replace(string(raw), `"text":`, `"limit":`+big+`,"text":`, 1))
+	require.Contains(t, string(raw), big)
+
+	var written string
+	ts := notebooksTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPut {
+			body, err := io.ReadAll(r.Body)
+			require.NoError(t, err)
+			written = string(body)
+		}
+		_, err := w.Write(raw)
+		require.NoError(t, err)
+	})
+
+	_, err = updateNotebook(notebooksTestContext(ts), UpdateNotebookParams{
+		UID:        "nb-1",
+		Operations: []NotebookPatchOperation{{Op: "replace", Path: "$.title", Value: "New title"}},
+	})
+	require.NoError(t, err)
+	assert.Contains(t, written, `"limit":`+big)
+	assert.Contains(t, written, `"title":"New title"`)
+}
+
 func notebookCellItem(name string) map[string]any {
 	return map[string]any{
 		"kind": "NotebookLayoutItem",
@@ -748,8 +788,7 @@ func notebookMarkdownElement(text string) map[string]any {
 func TestUpdateNotebook_RejectsDanglingReferences(t *testing.T) {
 	stored := notebooksTestResource("nb-1", "Title", nil, 2) // elements "markdown" and "markdown-b"
 	fullSpec := func(mutate func(spec map[string]any)) map[string]any {
-		spec, err := copyJSONObject(stored["spec"].(map[string]any))
-		require.NoError(t, err)
+		spec := copyTestSpec(t, stored["spec"].(map[string]any))
 		mutate(spec)
 		return spec
 	}
@@ -862,8 +901,7 @@ func TestUpdateNotebook_RejectsFieldsGrafanaWouldDrop(t *testing.T) {
 		{
 			name: "full spec",
 			args: func(stored map[string]any) UpdateNotebookParams {
-				spec, err := copyJSONObject(stored["spec"].(map[string]any))
-				require.NoError(t, err)
+				spec := copyTestSpec(t, stored["spec"].(map[string]any))
 				spec["bogus"] = "x"
 				return UpdateNotebookParams{Spec: spec}
 			},
@@ -942,6 +980,7 @@ func TestCollectDroppedFields_IgnoresEmptyValues(t *testing.T) {
 		"tags":        []any{},
 		"links":       map[string]any{},
 		"hidden":      false,
+		"interval":    json.Number("0"),
 		"cells":       []any{map[string]any{"name": "a", "extra": "x"}},
 	}
 	got := map[string]any{

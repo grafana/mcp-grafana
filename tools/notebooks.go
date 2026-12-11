@@ -628,7 +628,11 @@ func updateNotebook(ctx context.Context, args UpdateNotebookParams) (json.RawMes
 		Metadata json.RawMessage `json:"metadata"`
 		Spec     map[string]any  `json:"spec"`
 	}
-	if err := json.Unmarshal(current, &resource); err != nil {
+	// Numbers stay json.Number, so a patch writes the fields it does not touch
+	// back exactly as stored: as float64, integers above 2^53 would be rounded.
+	decoder := json.NewDecoder(bytes.NewReader(current))
+	decoder.UseNumber()
+	if err := decoder.Decode(&resource); err != nil {
 		return nil, fmt.Errorf("decode notebook %s: %w", args.UID, err)
 	}
 	var metadata notebookMetadata
@@ -642,21 +646,16 @@ func updateNotebook(ctx context.Context, args UpdateNotebookParams) (json.RawMes
 
 	spec := args.Spec
 	if spec == nil {
-		if resource.Spec == nil {
+		spec = resource.Spec
+		if spec == nil {
 			return nil, fmt.Errorf("notebook %s has no spec to patch", args.UID)
 		}
-		// Patch a copy, so the stored spec stays available for the checks below.
-		patched, err := copyJSONObject(resource.Spec)
-		if err != nil {
-			return nil, fmt.Errorf("copy notebook %s spec: %w", args.UID, err)
-		}
-		if err := applyPatchOperations(patched, operations); err != nil {
+		if err := applyPatchOperations(spec, operations); err != nil {
 			return nil, err
 		}
-		if err := validateNotebookSpec(patched); err != nil {
+		if err := validateNotebookSpec(spec); err != nil {
 			return nil, fmt.Errorf("patched spec: %w", err)
 		}
-		spec = patched
 	}
 
 	// Both modes replace the whole spec, so both get the same checks.
@@ -688,18 +687,6 @@ func updateNotebook(ctx context.Context, args UpdateNotebookParams) (json.RawMes
 		return nil, err
 	}
 	return body, nil
-}
-
-func copyJSONObject(obj map[string]any) (map[string]any, error) {
-	raw, err := json.Marshal(obj)
-	if err != nil {
-		return nil, err
-	}
-	var out map[string]any
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 // notebookReferences returns the element names the layout's cells reference,
@@ -782,6 +769,9 @@ func checkNoDroppedFields(spec map[string]any, preview []byte) error {
 
 // collectDroppedFields appends the path of every field in sent that got lacks.
 // Empty values are skipped, since Grafana omits those without losing anything.
+// Only missing keys are looked for: Grafana decodes a notebook into typed
+// structs, which reject a value of the wrong type instead of changing it, and
+// keep every array item.
 func collectDroppedFields(sent, got any, path string, dropped *[]string) {
 	switch s := sent.(type) {
 	case map[string]any:
@@ -819,6 +809,9 @@ func isEmptyJSONValue(v any) bool {
 		return len(x) == 0
 	case []any:
 		return len(x) == 0
+	case json.Number:
+		f, err := x.Float64()
+		return err == nil && f == 0
 	}
 	return reflect.ValueOf(v).IsZero()
 }
@@ -849,7 +842,7 @@ var UpdateNotebook = mcpgrafana.MustTool(
 		"Append to arrays with '/- ' syntax; remove by index, e.g. {\"op\": \"remove\", \"path\": \"$.layout.spec.cells[2]\"}; several removes on the same array are reordered automatically. "+
 		"Only numeric array indices are supported; filter expressions and wildcards are not. "+
 		"Either mode optionally takes the resourceVersion the notebook was read at. "+
-		"Nothing is saved if the result has a layout cell without its element or an element without a cell, or fields Grafana does not know and would drop, such as a mistyped path. "+
+		"Nothing is saved if the result has a layout cell without its element or an element without a cell, or non-empty fields Grafana does not know and would drop, such as a mistyped path. "+
 		"The notebook's labels and annotations are preserved. Returns the updated notebook resource.",
 	updateNotebook,
 	mcpgrafana.WithTitleAnnotation("Update notebook"),
