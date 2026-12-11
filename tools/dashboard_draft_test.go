@@ -405,7 +405,8 @@ func TestSaveV1_LegacyWhenNoDraftIsInvolved(t *testing.T) {
 }
 
 // TestSaveV1_ReplaceDraft checks that a full-JSON save of a stored draft keeps
-// it a draft whatever the setting says, and doesn't read the setting.
+// it a draft whatever the setting says, and doesn't read the setting. With no
+// folderUid it moves the draft to the root, as the legacy save does.
 func TestSaveV1_ReplaceDraft(t *testing.T) {
 	for name, settings := range map[string]lifecycleSettings{
 		"draft mode on":      draftModeOn,
@@ -431,8 +432,8 @@ func TestSaveV1_ReplaceDraft(t *testing.T) {
 			metadata := safeObject(write.body, "metadata")
 			assert.Equal(t, draftLabels, metadata["labels"])
 			assert.Equal(t, "17", metadata["resourceVersion"])
-			assert.Equal(t, map[string]interface{}{annoKeyFolder: "f1"}, metadata["annotations"],
-				"the folder is kept and the earlier message dropped")
+			assert.Empty(t, metadata["annotations"],
+				"no folderUid moves the draft to the root, and the earlier message is dropped")
 			assert.Equal(t, "New", safeObject(write.body, "spec")["title"])
 			assert.Equal(t, "u1", *res.UID)
 		})
@@ -489,6 +490,36 @@ func TestSaveV1_MoveAndMessageOnDraft(t *testing.T) {
 	require.Len(t, g.k8sWrites, 1)
 	assert.Equal(t, map[string]interface{}{annoKeyFolder: "f2", annoKeyMessage: "moved"},
 		safeObject(g.k8sWrites[0].body, "metadata")["annotations"])
+}
+
+// TestSaveV1_NoFolderMovesToRoot checks that a full-JSON save with no folderUid
+// moves a dashboard in a folder to the root, draft or not.
+func TestSaveV1_NoFolderMovesToRoot(t *testing.T) {
+	body := func() map[string]interface{} {
+		return map[string]interface{}{"uid": "u1", "title": "New", "panels": []interface{}{}}
+	}
+
+	t.Run("published dashboard", func(t *testing.T) {
+		g := &v1Grafana{settings: draftModeOn, stored: storedV1(nil)}
+		ctx := g.start(t)
+
+		_, err := updateDashboardContent(ctx, UpdateDashboardParams{Dashboard: body(), Overwrite: true})
+		require.NoError(t, err)
+		require.Len(t, g.legacySaves, 1)
+		assert.Empty(t, g.legacySaves[0]["folderUid"], "the legacy save reads an empty folderUid as the root")
+	})
+
+	t.Run("draft", func(t *testing.T) {
+		g := &v1Grafana{settings: draftModeOn, stored: storedV1(draftLabels)}
+		ctx := g.start(t)
+
+		res, err := updateDashboardContent(ctx, UpdateDashboardParams{Dashboard: body(), Overwrite: true})
+		require.NoError(t, err)
+		require.Len(t, g.k8sWrites, 1)
+		annotations, _ := safeObject(g.k8sWrites[0].body, "metadata")["annotations"].(map[string]interface{})
+		assert.NotContains(t, annotations, annoKeyFolder)
+		assert.Empty(t, res.FolderUID)
+	})
 }
 
 func TestSaveV1_IDWithoutUIDRefusedWhileDraftModeOn(t *testing.T) {

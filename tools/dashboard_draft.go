@@ -165,13 +165,22 @@ func createV1Draft(ctx context.Context, uid string, args UpdateDashboardParams) 
 	return postDashboardOKBodyFromK8s(created, k8sNestedString(created, "metadata", "name")), nil
 }
 
-// replaceV1Draft replaces a stored v1 draft with a full-JSON body. Without
-// overwrite, the body's version must be the stored one, as in the legacy save.
+// replaceV1Draft replaces a stored v1 draft with a full-JSON body, as the
+// legacy save would: without overwrite, the body's version must be the stored
+// one, and an empty folderUid moves the draft to the root.
 func replaceV1Draft(ctx context.Context, uid string, stored *dashboardResult, args UpdateDashboardParams) (*models.PostDashboardOKBody, error) {
 	if !args.Overwrite {
 		version, ok := jsonInt64(args.Dashboard["version"])
 		if !ok || stored.Meta == nil || version != stored.Meta.Version {
 			return nil, fmt.Errorf("%s", errMsgVersionConflict)
+		}
+	}
+	// The root folder's uid is empty, so the legacy save reads an empty
+	// folderUid as a move to the root. A dashboard at the root has no folder
+	// annotation.
+	if args.FolderUID == "" {
+		if annotations, ok := safeObject(stored.Object, "metadata")["annotations"].(map[string]interface{}); ok {
+			delete(annotations, annoKeyFolder)
 		}
 	}
 	spec := maps.Clone(args.Dashboard)
