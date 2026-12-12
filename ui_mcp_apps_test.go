@@ -182,3 +182,28 @@ func TestVizRendererTool(t *testing.T) {
 		require.NotContains(t, tools, vizRendererToolName)
 	})
 }
+
+func TestEmbeddedBundlesCarryThirdPartyLicenseNotices(t *testing.T) {
+	t.Run("app.html", func(t *testing.T) {
+		require.Contains(t, grafanaAppHTML, "Third-party license notices")
+		require.Contains(t, grafanaAppHTML, "react@")
+		require.Contains(t, grafanaAppHTML, "@modelcontextprotocol/ext-apps@")
+		require.Contains(t, grafanaAppHTML, "MIT License")
+		require.Contains(t, grafanaAppHTML, "@fontsource/inter@")
+		require.Contains(t, grafanaAppHTML, "SIL OPEN FONT LICENSE")
+	})
+
+	t.Run("viz-renderer.js", func(t *testing.T) {
+		require.Contains(t, vizRendererJS, "Third-party license notices")
+		require.Contains(t, vizRendererJS, "echarts@")
+		require.Contains(t, vizRendererJS, "Apache ECharts")
+		require.Contains(t, vizRendererJS, "Apache License")
+		require.Contains(t, vizRendererJS, "topojson-client")
+		require.Contains(t, vizRendererJS, "@grafana/ui@")
+	})
+
+	t.Run("panel-viewer mcp-app.html", func(t *testing.T) {
+		require.Contains(t, panelViewerAppHTML, "Third-party license notices")
+		require.Contains(t, panelViewerAppHTML, "@modelcontextprotocol/ext-apps@")
+	})
+}

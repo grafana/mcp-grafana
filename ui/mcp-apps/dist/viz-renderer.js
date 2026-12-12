@@ -213,4 +213,2859 @@ In order to be iterable, non-array objects must have a [Symbol.iterator]() metho
 `).map((e,t)=>Z.default.createElement(`div`,{key:t},e)))},cMe=e=>({view:(0,i8.css)({display:`flex`,flexDirection:`column`,alignItems:`center`,justifyContent:`center`,gap:e.spacing(.5),width:`100%`,height:`100%`,padding:e.spacing(1),color:e.colors.text.secondary,textAlign:`center`,overflow:`auto`})}),lMe=({title:e})=>{let t=(0,$.useStyles2)(uMe);return Z.default.createElement(`div`,{className:t.header},Z.default.createElement(`h2`,{className:t.text,title:e},e))},uMe=e=>({header:(0,i8.css)({display:`flex`,alignItems:`center`,height:32,padding:e.spacing(0,1)}),text:(0,i8.css)({...e.typography.base,fontWeight:e.typography.fontWeightMedium,minWidth:0,margin:0,overflow:`hidden`,textOverflow:`ellipsis`,whiteSpace:`nowrap`})}),dMe=()=>{},fMe=({busy:e,onRequest:t})=>Z.default.createElement($.RefreshPicker,{noIntervalPicker:!0,text:x3(`renderer.refresh`,`Refresh`),isLoading:e,onIntervalChanged:dMe,onRefresh:()=>t({cause:`refresh`})}),j8=typeof document<`u`?Z.useLayoutEffect:function(){},pMe={...b4}.useInsertionEffect||(e=>e());function M8(){return typeof window<`u`}function N8(e){return mMe(e)?(e.nodeName||``).toLowerCase():`#document`}function P8(e){var t;return(e==null||(t=e.ownerDocument)==null?void 0:t.defaultView)||window}function F8(e){return((mMe(e)?e.ownerDocument:e.document)||window.document)?.documentElement}function mMe(e){return!!M8()&&(e instanceof Node||e instanceof P8(e).Node)}function I8(e){return!!M8()&&(e instanceof Element||e instanceof P8(e).Element)}function L8(e){return!!M8()&&(e instanceof HTMLElement||e instanceof P8(e).HTMLElement)}function hMe(e){return!(!M8()||typeof ShadowRoot>`u`)&&(e instanceof ShadowRoot||e instanceof P8(e).ShadowRoot)}function R8(e){let{overflow:t,overflowX:n,overflowY:r,display:i}=W8(e);return/auto|scroll|overlay|hidden|clip/.test(t+r+n)&&i!==`inline`&&i!==`contents`}function gMe(e){return/^(table|td|th)$/.test(N8(e))}function z8(e){try{if(e.matches(`:popover-open`))return!0}catch{}try{return e.matches(`:modal`)}catch{return!1}}var _Me=/transform|translate|scale|rotate|perspective|filter/,vMe=/paint|layout|strict|content/,B8=e=>!!e&&e!==`none`,yMe;function V8(e){let t=I8(e)?W8(e):e;return B8(t.transform)||B8(t.translate)||B8(t.scale)||B8(t.rotate)||B8(t.perspective)||!H8()&&(B8(t.backdropFilter)||B8(t.filter))||_Me.test(t.willChange||``)||vMe.test(t.contain||``)}function H8(){return yMe??=typeof CSS<`u`&&CSS.supports&&CSS.supports(`-webkit-backdrop-filter`,`none`),yMe}function U8(e){return/^(html|body|#document)$/.test(N8(e))}function W8(e){return P8(e).getComputedStyle(e)}function G8(e){return I8(e)?{scrollLeft:e.scrollLeft,scrollTop:e.scrollTop}:{scrollLeft:e.scrollX,scrollTop:e.scrollY}}function K8(e){if(N8(e)===`html`)return e;let t=e.assignedSlot||e.parentNode||hMe(e)&&e.host||F8(e);return hMe(t)?t.host:t}function bMe(e){let t=K8(e);return U8(t)?(e.ownerDocument||e).body:L8(t)&&R8(t)?t:bMe(t)}function q8(e,t,n){t===void 0&&(t=[]),n===void 0&&(n=!0);let r=bMe(e),i=r===e.ownerDocument?.body,a=P8(r);if(i){let e=J8(a);return t.concat(a,a.visualViewport||[],R8(r)?r:[],e&&n?q8(e):[])}return t.concat(r,q8(r,[],n))}function J8(e){return e.parent&&Object.getPrototypeOf(e.parent)?e.frameElement:null}var Y8=Math.min,X8=Math.max,Z8=Math.round,Q8=Math.floor,$8=e=>({x:e,y:e});function e5(e,t){return typeof e==`function`?e(t):e}function t5(e){return e.split(`-`)[0]}function n5(e){return e.split(`-`)[1]}function xMe(e){return e===`x`?`y`:`x`}function r5(e){let t=e[0];return t===`t`||t===`b`?`y`:`x`}function i5(e){let{x:t,y:n,width:r,height:i}=e;return{width:r,height:i,top:n,left:t,right:t+r,bottom:n+i,x:t,y:n}}function SMe(e,t,n){let{reference:r,floating:i}=e,a=r5(t),o=function(e){return xMe(r5(e))}(t),s=o===`y`?`height`:`width`,c=t5(t),l=a===`y`,u=r.x+r.width/2-i.width/2,d=r.y+r.height/2-i.height/2,f=r[s]/2-i[s]/2,p;switch(c){case`top`:p={x:u,y:r.y-i.height};break;case`bottom`:p={x:u,y:r.y+r.height};break;case`right`:p={x:r.x+r.width,y:d};break;case`left`:p={x:r.x-i.width,y:d};break;default:p={x:r.x,y:r.y}}let m=n5(t);return m&&(p[o]+=f*(m===`end`?1:-1)*(n&&l?-1:1)),p}async function CMe(e,t){var n;t===void 0&&(t={});let{x:r,y:i,platform:a,rects:o,elements:s,strategy:c}=e,{boundary:l=`clippingAncestors`,rootBoundary:u=`viewport`,elementContext:d=`floating`,altBoundary:f=!1,padding:p=0}=e5(t,e),m=function(e){return typeof e==`number`?{top:e,right:e,bottom:e,left:e}:function(e){return{top:e.top??0,right:e.right??0,bottom:e.bottom??0,left:e.left??0}}(e)}(p),h=s[f?d===`floating`?`reference`:`floating`:d],g=i5(await a.getClippingRect({element:(n=await(a.isElement==null?void 0:a.isElement(h)))==null||n?h:h.contextElement||await(a.getDocumentElement==null?void 0:a.getDocumentElement(s.floating)),boundary:l,rootBoundary:u,strategy:c})),_=d===`floating`?{x:r,y:i,width:o.floating.width,height:o.floating.height}:o.reference,v=await(a.getOffsetParent==null?void 0:a.getOffsetParent(s.floating)),y=await(a.isElement==null?void 0:a.isElement(v))&&await(a.getScale==null?void 0:a.getScale(v))||{x:1,y:1},b=i5(a.convertOffsetParentRelativeRectToViewportRelativeRect?await a.convertOffsetParentRelativeRectToViewportRelativeRect({elements:s,rect:_,offsetParent:v,strategy:c}):_);return{top:(g.top-b.top+m.top)/y.y,bottom:(b.bottom-g.bottom+m.bottom)/y.y,left:(g.left-b.left+m.left)/y.x,right:(b.right-g.right+m.right)/y.x}}var wMe=new Set([`left`,`top`]);function TMe(e){let t=W8(e),n=parseFloat(t.width)||0,r=parseFloat(t.height)||0,i=L8(e),a=i?e.offsetWidth:n,o=i?e.offsetHeight:r,s=Z8(n)!==a||Z8(r)!==o;return s&&(n=a,r=o),{width:n,height:r,$:s}}function a5(e){return I8(e)?e:e.contextElement}function o5(e){let t=a5(e);if(!L8(t))return $8(1);let n=t.getBoundingClientRect(),{width:r,height:i,$:a}=TMe(t),o=(a?Z8(n.width):n.width)/r,s=(a?Z8(n.height):n.height)/i;return o&&Number.isFinite(o)||(o=1),s&&Number.isFinite(s)||(s=1),{x:o,y:s}}var EMe=$8(0);function DMe(e){let t=P8(e);return H8()&&t.visualViewport?{x:t.visualViewport.offsetLeft,y:t.visualViewport.offsetTop}:EMe}function s5(e,t,n,r){t===void 0&&(t=!1),n===void 0&&(n=!1);let i=e.getBoundingClientRect(),a=a5(e),o=$8(1);t&&(r?I8(r)&&(o=o5(r)):o=o5(e));let s=function(e,t,n){return t===void 0&&(t=!1),!!n&&t&&n===P8(e)}(a,n,r)?DMe(a):$8(0),c=(i.left+s.x)/o.x,l=(i.top+s.y)/o.y,u=i.width/o.x,d=i.height/o.y;if(a&&r){let e=P8(a),t=I8(r)?P8(r):r,n=e,i=J8(n);for(;i&&t!==n;){let e=o5(i),t=i.getBoundingClientRect(),r=W8(i),a=t.left+(i.clientLeft+parseFloat(r.paddingLeft))*e.x,o=t.top+(i.clientTop+parseFloat(r.paddingTop))*e.y;c*=e.x,l*=e.y,u*=e.x,d*=e.y,c+=a,l+=o,n=P8(i),i=J8(n)}}return i5({width:u,height:d,x:c,y:l})}function c5(e,t){let n=G8(e).scrollLeft;return t?t.left+n:s5(F8(e)).left+n}function OMe(e,t){let n=e.getBoundingClientRect();return{x:n.left+t.scrollLeft-c5(e,n),y:n.top+t.scrollTop}}function kMe(e,t,n){let r;if(t===`viewport`||t===`layoutViewport`)r=function(e,t,n){n===void 0&&(n=`viewport`);let r=n===`layoutViewport`,i=P8(e),a=F8(e),o=i.visualViewport,s=a.clientWidth,c=a.clientHeight,l=0,u=0;if(o){let e=!H8()||t===`fixed`;r?e||(l=-o.offsetLeft,u=-o.offsetTop):(s=o.width,c=o.height,e&&(l=o.offsetLeft,u=o.offsetTop))}if(c5(a)<=0){let e=a.ownerDocument,t=e.body,n=getComputedStyle(t),r=e.compatMode===`CSS1Compat`&&parseFloat(n.marginLeft)+parseFloat(n.marginRight)||0,i=Math.abs(a.clientWidth-t.clientWidth-r),o=getComputedStyle(a).scrollbarGutter===`stable both-edges`?i/2:i;o<=25&&(s-=o)}return{width:s,height:c,x:l,y:u}}(e,n,t);else if(t===`document`)r=function(e){let t=G8(e),n=e.ownerDocument.body,r=X8(e.scrollWidth,e.clientWidth,n.scrollWidth,n.clientWidth),i=X8(e.scrollHeight,e.clientHeight,n.scrollHeight,n.clientHeight),a=-t.scrollLeft+c5(e),o=-t.scrollTop;return W8(n).direction===`rtl`&&(a+=X8(e.clientWidth,n.clientWidth)-r),{width:r,height:i,x:a,y:o}}(F8(e));else if(I8(t))r=function(e,t){let n=s5(e,!0,t===`fixed`),r=n.top+e.clientTop,i=n.left+e.clientLeft,a=o5(e);return{width:e.clientWidth*a.x,height:e.clientHeight*a.y,x:i*a.x,y:r*a.y}}(t,n);else{let n=DMe(e);r={x:t.x-n.x,y:t.y-n.y,width:t.width,height:t.height}}return i5(r)}function AMe(e,t,n){let r=L8(t),i=F8(t),a=n===`fixed`,o=s5(e,!0,a,t),s={scrollLeft:0,scrollTop:0},c=$8(0);if((r||!a)&&((N8(t)!==`body`||R8(i))&&(s=G8(t)),r)){let e=s5(t,!0,a,t);c.x=e.x+t.clientLeft,c.y=e.y+t.clientTop}!r&&i&&(c.x=c5(i));let l=!i||r||a?$8(0):OMe(i,s);return{x:o.left+s.scrollLeft-c.x-l.x,y:o.top+s.scrollTop-c.y-l.y,width:o.width,height:o.height}}function l5(e){return W8(e).position===`static`}function jMe(e,t){if(!L8(e)||W8(e).position===`fixed`)return null;if(t)return t(e);let n=e.offsetParent;return F8(e)===n&&(n=n.ownerDocument.body),n}function MMe(e,t){let n=P8(e);if(z8(e))return n;if(!L8(e)){let t=K8(e);for(;t&&!U8(t);){if(I8(t)&&!l5(t))return t;t=K8(t)}return n}let r=jMe(e,t);for(;r&&gMe(r)&&l5(r);)r=jMe(r,t);return r&&U8(r)&&l5(r)&&!V8(r)?n:r||function(e){let t=K8(e);for(;L8(t)&&!U8(t);){if(V8(t))return t;if(z8(t))return null;t=K8(t)}return null}(e)||n}var NMe={convertOffsetParentRelativeRectToViewportRelativeRect:function(e){let{elements:t,rect:n,offsetParent:r,strategy:i}=e,a=i===`fixed`,o=F8(r),s=!!t&&z8(t.floating);if(r===o||s&&a)return n;let c={scrollLeft:0,scrollTop:0},l=$8(1),u=$8(0),d=L8(r);if((d||!a)&&((N8(r)!==`body`||R8(o))&&(c=G8(r)),d)){let e=s5(r);l=o5(r),u.x=e.x+r.clientLeft,u.y=e.y+r.clientTop}let f=!o||d||a?$8(0):OMe(o,c);return{width:n.width*l.x,height:n.height*l.y,x:n.x*l.x-c.scrollLeft*l.x+u.x+f.x,y:n.y*l.y-c.scrollTop*l.y+u.y+f.y}},getDocumentElement:F8,getClippingRect:function(e){let{element:t,boundary:n,rootBoundary:r,strategy:i}=e,a=[...n===`clippingAncestors`?z8(t)?[]:function(e,t){let n=t.get(e);if(n)return n;let r=q8(e,[],!1).filter(e=>I8(e)&&N8(e)!==`body`),i=null,a=W8(e).position===`fixed`,o=a?K8(e):e;for(;I8(o)&&!U8(o);){let e=W8(o),t=V8(o),n=i?i.position:a?`fixed`:``;t||n!==`fixed`&&(n!==`absolute`||e.position!==`static`)?i=e:r=r.filter(e=>e!==o),o=K8(o)}return t.set(e,r),r}(t,this._c):[].concat(n),r],o=kMe(t,a[0],i),s=o.top,c=o.right,l=o.bottom,u=o.left;for(let e=1;e<a.length;e++){let n=kMe(t,a[e],i);s=X8(n.top,s),c=Y8(n.right,c),l=Y8(n.bottom,l),u=X8(n.left,u)}return{width:c-u,height:l-s,x:u,y:s}},getOffsetParent:MMe,getElementRects:async function(e){let t=this.getOffsetParent||MMe,n=this.getDimensions,r=await n(e.floating);return{reference:AMe(e.reference,await t(e.floating),e.strategy),floating:{x:0,y:0,width:r.width,height:r.height}}},getClientRects:function(e){return e.getClientRects?Array.from(e.getClientRects()):[]},getDimensions:function(e){let{width:t,height:n}=TMe(e);return{width:t,height:n}},getScale:o5,isElement:I8,isRTL:function(e){return W8(e).direction===`rtl`}};function PMe(e,t){return e.x===t.x&&e.y===t.y&&e.width===t.width&&e.height===t.height}function FMe(e,t,n,r){r===void 0&&(r={});let{ancestorScroll:i=!0,ancestorResize:a=!0,elementResize:o=typeof ResizeObserver==`function`,layoutShift:s=typeof IntersectionObserver==`function`,animationFrame:c=!1}=r,l=a5(e),u=i||a?[...l?q8(l):[],...t?q8(t):[]]:[];u.forEach(e=>{i&&e.addEventListener(`scroll`,n),a&&e.addEventListener(`resize`,n)});let d=l&&s?function(e,t,n){let r,i=null,a=F8(e);function o(){var e;clearTimeout(r),(e=i)==null||e.disconnect(),i=null}function s(n,c){n===void 0&&(n=!1),c===void 0&&(c=1),o();let l=e.getBoundingClientRect(),{left:u,top:d,width:f,height:p}=l;if(n||t(),!f||!p)return;let m={rootMargin:-Q8(d)+`px `+-Q8(a.clientWidth-(u+f))+`px `+-Q8(a.clientHeight-(d+p))+`px `+-Q8(u)+`px`,threshold:X8(0,Y8(1,c))||1},h=!0;function g(t){let n=t[0].intersectionRatio;if(!PMe(l,e.getBoundingClientRect()))return s();if(n!==c){if(!h)return s();n?s(!1,n):r=setTimeout(()=>{s(!1,1e-7)},1e3)}h=!1}try{i=new IntersectionObserver(g,{...m,root:a.ownerDocument})}catch{i=new IntersectionObserver(g,m)}i.observe(e)}let c=P8(e),l=()=>s(n);return c.addEventListener(`resize`,l),s(!0),()=>{c.removeEventListener(`resize`,l),o()}}(l,n,a):null,f,p=-1,m=null;o&&(m=new ResizeObserver(e=>{let[r]=e;r&&r.target===l&&m&&t&&(m.unobserve(t),cancelAnimationFrame(p),p=requestAnimationFrame(()=>{var e;(e=m)==null||e.observe(t)})),n()}),l&&!c&&m.observe(l),t&&m.observe(t));let h=c?s5(e):null;return c&&function t(){let r=s5(e);h&&!PMe(h,r)&&n(),h=r,f=requestAnimationFrame(t)}(),n(),()=>{var e;u.forEach(e=>{i&&e.removeEventListener(`scroll`,n),a&&e.removeEventListener(`resize`,n)}),d?.(),(e=m)==null||e.disconnect(),m=null,c&&cancelAnimationFrame(f)}}var IMe=CMe,LMe=(e,t,n)=>{let r=new Map,i=n??{},a={...NMe,...i.platform,_c:r};return(async(e,t,n)=>{let{placement:r=`bottom`,strategy:i=`absolute`,middleware:a=[],platform:o}=n,s=o.detectOverflow?o:{...o,detectOverflow:CMe},c=await(o.isRTL==null?void 0:o.isRTL(t)),l=await o.getElementRects({reference:e,floating:t,strategy:i}),{x:u,y:d}=SMe(l,r,c),f=r,p=0,m={};for(let n=0;n<a.length;n++){let h=a[n];if(!h)continue;let{name:g,fn:_}=h,{x:v,y,data:b,reset:x}=await _({x:u,y:d,initialPlacement:r,placement:f,strategy:i,middlewareData:m,rects:l,platform:s,elements:{reference:e,floating:t}});u=v??u,d=y??d,m[g]={...m[g],...b},x&&p<50&&(p++,typeof x==`object`&&(x.placement&&(f=x.placement),x.rects&&(l=!0===x.rects?await o.getElementRects({reference:e,floating:t,strategy:i}):x.rects),{x:u,y:d}=SMe(l,f,c)),n=-1)}return{x:u,y:d,placement:f,strategy:i,middlewareData:m}})(e,t,{...i,platform:a})},u5=typeof document<`u`?Z.useLayoutEffect:function(){};function d5(e,t){if(e===t)return!0;if(typeof e!=typeof t)return!1;if(typeof e==`function`&&e.toString()===t.toString())return!0;let n,r,i;if(e&&t&&typeof e==`object`){if(Array.isArray(e)){if(n=e.length,n!==t.length)return!1;for(r=n;r--!==0;)if(!d5(e[r],t[r]))return!1;return!0}if(i=Object.keys(e),n=i.length,n!==Object.keys(t).length)return!1;for(r=n;r--!==0;)if(!{}.hasOwnProperty.call(t,i[r]))return!1;for(r=n;r--!==0;){let n=i[r];if(!(n===`_owner`&&e.$$typeof||d5(e[n],t[n])))return!1}return!0}return e!=e&&t!=t}function RMe(e){return typeof window>`u`?1:(e.ownerDocument.defaultView||window).devicePixelRatio||1}function zMe(e,t){let n=RMe(e);return Math.round(t*n)/n}function f5(e){let t=Z.useRef(e);return u5(()=>{t.current=e}),t}var BMe=(e,t)=>{let n=function(e){return e===void 0&&(e=0),{name:`offset`,options:e,async fn(t){var n;let{x:r,y:i,placement:a,middlewareData:o}=t,s=await async function(e,t){let{placement:n,platform:r,elements:i}=e,a=await(r.isRTL==null?void 0:r.isRTL(i.floating)),o=t5(n),s=n5(n),c=r5(n)===`y`,l=wMe.has(o)?-1:1,u=a&&c?-1:1,d=e5(t,e),{mainAxis:f,crossAxis:p,alignmentAxis:m}=typeof d==`number`?{mainAxis:d,crossAxis:0,alignmentAxis:null}:{mainAxis:d.mainAxis||0,crossAxis:d.crossAxis||0,alignmentAxis:d.alignmentAxis};return s&&typeof m==`number`&&(p=s===`end`?-1*m:m),c?{x:p*u,y:f*l}:{x:f*l,y:p*u}}(t,e);return a===o.offset?.placement&&(n=o.arrow)!=null&&n.alignmentOffset?{}:{x:r+s.x,y:i+s.y,data:{...s,placement:a}}}}}(e);return{name:n.name,fn:n.fn,options:[e,t]}},VMe=(e,t)=>{let n=function(e){return e===void 0&&(e={}),{name:`shift`,options:e,async fn(t){let{x:n,y:r,placement:i,platform:a}=t,{mainAxis:o=!0,crossAxis:s=!1,limiter:c={fn:e=>{let{x:t,y:n}=e;return{x:t,y:n}}},...l}=e5(e,t),u={x:n,y:r},d=await a.detectOverflow(t,l),f=r5(i),p=xMe(f),m=u[p],h=u[f],g=(e,t)=>{return n=t+d[e===`y`?`top`:`left`],r=t,i=t-d[e===`y`?`bottom`:`right`],X8(n,Y8(r,i));var n,r,i};o&&(m=g(p,m)),s&&(h=g(f,h));let _=c.fn({...t,[p]:m,[f]:h});return{..._,data:{x:_.x-n,y:_.y-r,enabled:{[p]:o,[f]:s}}}}}}(e);return{name:n.name,fn:n.fn,options:[e,t]}},HMe=(e,t)=>{let n=function(e){return e===void 0&&(e={}),{name:`size`,options:e,async fn(t){let{placement:n,rects:r,platform:i,elements:a}=t,{apply:o=()=>{},...s}=e5(e,t),c=await i.detectOverflow(t,s),l=t5(n),u=n5(n),d=r5(n)===`y`,{width:f,height:p}=r.floating,m,h;l===`top`||l===`bottom`?(m=l,h=u===(await(i.isRTL==null?void 0:i.isRTL(a.floating))?`start`:`end`)?`left`:`right`):(h=l,m=u===`end`?`top`:`bottom`);let g=p-c.top-c.bottom,_=f-c.left-c.right,v=Y8(p-c[m],g),y=Y8(f-c[h],_),b=t.middlewareData.shift,x=!b,S=v,C=y;b!=null&&b.enabled.x&&(C=_),b!=null&&b.enabled.y&&(S=g),x&&!u&&(d?C=f-2*X8(c.left,c.right):S=p-2*X8(c.top,c.bottom)),await o({...t,availableWidth:C,availableHeight:S});let w=await i.getDimensions(a.floating);return f!==w.width||p!==w.height?{reset:{rects:!0}}:{}}}}(e);return{name:n.name,fn:n.fn,options:[e,t]}},UMe={...b4},WMe=!1,GMe=0,KMe=()=>`floating-ui-`+Math.random().toString(36).slice(2,6)+GMe++,qMe=UMe.useId||function(){let[e,t]=Z.useState(()=>WMe?KMe():void 0);return j8(()=>{e??t(KMe())},[]),Z.useEffect(()=>{WMe=!0},[]),e},JMe=Z.createContext(null),YMe=Z.createContext(null);function XMe(e){let{open:t=!1,onOpenChange:n,elements:r}=e,i=qMe(),a=Z.useRef({}),[o]=Z.useState(()=>function(){let e=new Map;return{emit(t,n){var r;(r=e.get(t))==null||r.forEach(e=>e(n))},on(t,n){e.has(t)||e.set(t,new Set),e.get(t).add(n)},off(t,n){var r;(r=e.get(t))==null||r.delete(n)}}}()),s=((c=Z.useContext(JMe))?.id||null)!=null;var c;let[l,u]=Z.useState(r.reference),d=function(e){let t=Z.useRef(()=>{});return pMe(()=>{t.current=e}),Z.useCallback(function(){for(var e=arguments.length,n=Array(e),r=0;r<e;r++)n[r]=arguments[r];return t.current==null?void 0:t.current(...n)},[])}((e,t,r)=>{a.current.openEvent=e?t:void 0,o.emit(`openchange`,{open:e,event:t,reason:r,nested:s}),n?.(e,t,r)}),f=Z.useMemo(()=>({setPositionReference:u}),[]),p=Z.useMemo(()=>({reference:l||r.reference||null,floating:r.floating||null,domReference:r.reference}),[l,r.reference,r.floating]);return Z.useMemo(()=>({dataRef:a,open:t,onOpenChange:d,elements:p,events:o,floatingId:i,refs:f}),[t,d,p,o,i,f])}function ZMe(e){let{elements:t,...n}=e===void 0?{}:e,{nodeId:r}=n,i=XMe({...n,elements:{reference:t?.reference??null,floating:t?.floating??null}}),a=n.rootContext||i,o=a.elements,[s,c]=Z.useState(null),[l,u]=Z.useState(null),d=o?.domReference||s,f=Z.useRef(null),p=Z.useContext(YMe);j8(()=>{d&&(f.current=d)},[d]);let m=function(e){e===void 0&&(e={});let{placement:t=`bottom`,strategy:n=`absolute`,middleware:r=[],platform:i,elements:{reference:a,floating:o}={},transform:s=!0,whileElementsMounted:c,open:l}=e,[u,d]=Z.useState({x:0,y:0,strategy:n,placement:t,middlewareData:{},isPositioned:!1}),[f,p]=Z.useState(r);d5(f,r)||p(r);let[m,h]=Z.useState(null),[g,_]=Z.useState(null),v=Z.useCallback(e=>{e!==C.current&&(C.current=e,h(e))},[]),y=Z.useCallback(e=>{e!==w.current&&(w.current=e,_(e))},[]),x=a||m,S=o||g,C=Z.useRef(null),w=Z.useRef(null),T=Z.useRef(u),E=c!=null,D=f5(c),O=f5(i),k=f5(l),A=Z.useCallback(()=>{if(!C.current||!w.current)return;let e={placement:t,strategy:n,middleware:f};O.current&&(e.platform=O.current),LMe(C.current,w.current,e).then(e=>{let t={...e,isPositioned:!1!==k.current};j.current&&!d5(T.current,t)&&(T.current=t,(0,b.flushSync)(()=>{d(t)}))})},[f,t,n,O,k]);u5(()=>{!1===l&&T.current.isPositioned&&(T.current.isPositioned=!1,d(e=>({...e,isPositioned:!1})))},[l]);let j=Z.useRef(!1);u5(()=>(j.current=!0,()=>{j.current=!1}),[]),u5(()=>{if(x&&(C.current=x),S&&(w.current=S),x&&S){if(D.current)return D.current(x,S,A);A()}},[x,S,A,D,E]);let M=Z.useMemo(()=>({reference:C,floating:w,setReference:v,setFloating:y}),[v,y]),N=Z.useMemo(()=>({reference:x,floating:S}),[x,S]),P=Z.useMemo(()=>{let e={position:n,left:0,top:0};if(!N.floating)return e;let t=zMe(N.floating,u.x),r=zMe(N.floating,u.y);return s?{...e,transform:`translate(`+t+`px, `+r+`px)`,...RMe(N.floating)>=1.5&&{willChange:`transform`}}:{position:n,left:t,top:r}},[n,s,N.floating,u.x,u.y]);return Z.useMemo(()=>({...u,update:A,refs:M,elements:N,floatingStyles:P}),[u,A,M,N,P])}({...n,elements:{...o,...l&&{reference:l}}}),h=Z.useCallback(e=>{let t=I8(e)?{getBoundingClientRect:()=>e.getBoundingClientRect(),getClientRects:()=>e.getClientRects(),contextElement:e}:e;u(t),m.refs.setReference(t)},[m.refs]),g=Z.useCallback(e=>{(I8(e)||e===null)&&(f.current=e,c(e)),(I8(m.refs.reference.current)||m.refs.reference.current===null||e!==null&&!I8(e))&&m.refs.setReference(e)},[m.refs]),_=Z.useMemo(()=>({...m.refs,setReference:g,setPositionReference:h,domReference:f}),[m.refs,g,h]),v=Z.useMemo(()=>({...m.elements,domReference:d}),[m.elements,d]),y=Z.useMemo(()=>({...m,...a,refs:_,elements:v,nodeId:r}),[m,_,v,r,a]);return j8(()=>{a.dataRef.current.floatingContext=y;let e=p?.nodesRef.current.find(e=>e.id===r);e&&(e.context=y)}),Z.useMemo(()=>({...m,context:y,refs:_,elements:v}),[m,_,v,y])}var QMe=new Set([`id`]),$Me=new Set([`aria-label`,`aria-labelledby`,`aria-describedby`,`aria-details`]),eNe=new Set([`href`,`hrefLang`,`target`,`rel`,`download`,`ping`,`referrerPolicy`]),tNe=new Set([`dir`,`lang`,`hidden`,`inert`,`translate`]),nNe=new Set(`onClick.onAuxClick.onContextMenu.onDoubleClick.onMouseDown.onMouseEnter.onMouseLeave.onMouseMove.onMouseOut.onMouseOver.onMouseUp.onTouchCancel.onTouchEnd.onTouchMove.onTouchStart.onPointerDown.onPointerMove.onPointerUp.onPointerCancel.onPointerEnter.onPointerLeave.onPointerOver.onPointerOut.onGotPointerCapture.onLostPointerCapture.onScroll.onWheel.onAnimationStart.onAnimationEnd.onAnimationIteration.onTransitionCancel.onTransitionEnd.onTransitionRun.onTransitionStart`.split(`.`)),rNe=/^(data-.*)$/;function iNe(e,t={}){let{labelable:n,isLink:r,global:i,events:a=i,propNames:o}=t,s={};for(let t in e)Object.prototype.hasOwnProperty.call(e,t)&&(QMe.has(t)||n&&$Me.has(t)||r&&eNe.has(t)||i&&tNe.has(t)||a&&(nNe.has(t)||t.endsWith(`Capture`)&&nNe.has(t.slice(0,-7)))||o?.has(t)||rNe.test(t))&&(s[t]=e[t]);return s}function p5(e){if(function(){if(m5==null){m5=!1;try{document.createElement(`div`).focus({get preventScroll(){return m5=!0,!0}})}catch{}}return m5}())e.focus({preventScroll:!0});else{let t=function(e){let t=e.parentNode,n=[],r=document.scrollingElement||document.documentElement;for(;t instanceof HTMLElement&&t!==r;)(t.offsetHeight<t.scrollHeight||t.offsetWidth<t.scrollWidth)&&n.push({element:t,scrollTop:t.scrollTop,scrollLeft:t.scrollLeft}),t=t.parentNode;return r instanceof HTMLElement&&n.push({element:r,scrollTop:r.scrollTop,scrollLeft:r.scrollLeft}),n}(e);e.focus(),function(e){for(let{element:t,scrollTop:n,scrollLeft:r}of e)t.scrollTop=n,t.scrollLeft=r}(t)}}var m5=null,h5=e=>{return typeof(t=e)==`object`&&t!=null&&`window`in t&&t.window===t?e.document:function(e){return aNe(e)&&e.nodeType===9}(e)?e:e?.ownerDocument??(typeof document<`u`?document:void 0);var t},g5=e=>h5(e)?.defaultView??(typeof window<`u`?window:void 0);function aNe(e){return typeof e==`object`&&!!e&&`nodeType`in e&&typeof e.nodeType==`number`}function _5(e,t){return!(!t||!e)&&e.contains(t)}var v5=(e=document)=>e.activeElement;function y5(e){return e.target}var b5=typeof document<`u`?Z.default.useLayoutEffect:()=>{};function oNe(e){let t=e;return t.nativeEvent=e,t.isDefaultPrevented=()=>t.defaultPrevented,t.isPropagationStopped=()=>t.cancelBubble,t.persist=()=>{},t}function x5(e){if(typeof window>`u`||window.navigator==null)return!1;let t=window.navigator.userAgentData?.brands;return Array.isArray(t)&&t.some(t=>e.test(t.brand))||e.test(window.navigator.userAgent)}function S5(e){return typeof window<`u`&&window.navigator!=null&&e.test(window.navigator.userAgentData?.platform||window.navigator.platform)}function C5(e){let t=null;return()=>(t??=e(),t)}var w5=C5(function(){return S5(/^Mac/i)}),sNe=C5(function(){return S5(/^iPhone/i)}),cNe=C5(function(){return S5(/^iPad/i)||w5()&&navigator.maxTouchPoints>1}),lNe=C5(function(){return sNe()||cNe()}),uNe=C5(function(){return x5(/AppleWebKit/i)&&(lNe()||!dNe())}),dNe=C5(function(){return x5(/Chrome|CriOS|CrMo/i)}),fNe=C5(function(){return x5(/Android/i)}),pNe=C5(function(){return x5(/(Firefox|FxiOS)/i)});function T5(e,t,n=!0){let{metaKey:r,ctrlKey:i,altKey:a,shiftKey:o}=t;!uNe()&&pNe()&&window.event?.type?.startsWith(`key`)&&e.target===`_blank`&&(w5()?r=!0:i=!0);let s=uNe()&&w5()&&!cNe()?new KeyboardEvent(`keydown`,{keyIdentifier:`Enter`,metaKey:r,ctrlKey:i,altKey:a,shiftKey:o}):new MouseEvent(`click`,{metaKey:r,ctrlKey:i,altKey:a,shiftKey:o,detail:1,bubbles:!0,cancelable:!0});T5.isOpening=n,p5(e),e.dispatchEvent(s),T5.isOpening=!1}T5.isOpening=!1;var E5=null,mNe=new Set,D5=new Map,O5=!1,k5=!1;function A5(e,t){for(let n of mNe)n(e,t)}function j5(e){O5=!0,!T5.isOpening&&function(e){return!(e.metaKey||!w5()&&e.altKey||e.ctrlKey||e.key===`Control`||e.key===`Shift`||e.key===`Meta`)}(e)&&(E5=`keyboard`,A5(`keyboard`,e))}function M5(e){E5=`pointer`,`pointerType`in e&&e.pointerType,e.type!==`mousedown`&&e.type!==`pointerdown`||(O5=!0,A5(`pointer`,e))}function hNe(e){var t;!T5.isOpening&&((t=e).pointerType===``&&t.isTrusted||(fNe()&&t.pointerType?t.type===`click`&&t.buttons===1:t.detail===0&&!t.pointerType))&&(O5=!0,E5=`virtual`)}function gNe(e){let t=g5(y5(e)),n=h5(y5(e));y5(e)!==t&&y5(e)!==n&&e.isTrusted&&(O5||k5||(E5=`virtual`,A5(`virtual`,e)),O5=!1,k5=!1)}function _Ne(){O5=!1,k5=!0}function vNe(e){if(typeof window>`u`||typeof document>`u`)return;let t=g5(e),n=h5(e);if(D5.get(t))return;let r=t.HTMLElement.prototype.focus;Reflect.defineProperty(t.HTMLElement.prototype,"focus",{configurable:!0,writable:!0,value:function(){O5=!0,r.apply(this,arguments)}}),n.addEventListener(`keydown`,j5,!0),n.addEventListener(`keyup`,j5,!0),n.addEventListener(`click`,hNe,!0),t.addEventListener(`focus`,gNe,!0),t.addEventListener(`blur`,_Ne,!1),typeof PointerEvent<`u`&&(n.addEventListener(`pointerdown`,M5,!0),n.addEventListener(`pointermove`,M5,!0),n.addEventListener(`pointerup`,M5,!0)),t.addEventListener(`beforeunload`,()=>{yNe(e)},{once:!0}),D5.set(t,{focus:r})}var yNe=(e,t)=>{let n=g5(e),r=h5(e);t&&r.removeEventListener(`DOMContentLoaded`,t),D5.has(n)&&(Reflect.defineProperty(n.HTMLElement.prototype,"focus",{configurable:!0,writable:!0,value:D5.get(n).focus}),r.removeEventListener(`keydown`,j5,!0),r.removeEventListener(`keyup`,j5,!0),r.removeEventListener(`click`,hNe,!0),n.removeEventListener(`focus`,gNe,!0),n.removeEventListener(`blur`,_Ne,!1),typeof PointerEvent<`u`&&(r.removeEventListener(`pointerdown`,M5,!0),r.removeEventListener(`pointermove`,M5,!0),r.removeEventListener(`pointerup`,M5,!0)),D5.delete(n))};function bNe(){return E5}typeof document<`u`&&function(e){let t=h5(e),n;t.readyState===`loading`?(n=()=>{vNe(e)},t.addEventListener(`DOMContentLoaded`,n)):vNe(e)}();var N5=new Map,P5=new Set;function xNe(){if(typeof window>`u`)return;function e(e){return`propertyName`in e}let t=n=>{let r=y5(n);if(!e(n)||!r)return;let i=N5.get(r);if(i&&(i.delete(n.propertyName),i.size===0&&(r.removeEventListener(`transitioncancel`,t),N5.delete(r)),N5.size===0)){for(let e of P5)e();P5.clear()}};document.body.addEventListener(`transitionrun`,n=>{let r=y5(n);if(!e(n)||!r)return;let i=N5.get(r);i||(i=new Set,N5.set(r,i),r.addEventListener(`transitioncancel`,t,{once:!0})),i.add(n.propertyName)}),document.body.addEventListener(`transitionend`,t)}function F5(e){if(!e.isConnected)return;let t=h5(e);if(bNe()===`virtual`){let r=v5(t);n=()=>{let n=v5(t);n!==r&&n!==t.body||!e.isConnected||p5(e)},requestAnimationFrame(()=>{(function(){for(let[e]of N5)`isConnected`in e&&!e.isConnected&&N5.delete(e)})(),N5.size===0?n():P5.add(n)})}else p5(e);var n}typeof document<`u`&&(document.readyState===`loading`?document.addEventListener(`DOMContentLoaded`,xNe):xNe());var SNe=Z.default.createContext(null),CNe={prefix:String(Math.round(1e10*Math.random())),current:0},wNe=Z.default.createContext(CNe),TNe=Z.default.createContext(!1);typeof window<`u`&&window.document&&window.document.createElement;var I5=new WeakMap,ENe=typeof Z.default.useId==`function`?function(e){let t=Z.default.useId(),[n]=(0,Z.useState)(typeof Z.default.useSyncExternalStore==`function`?Z.default.useSyncExternalStore(kNe,DNe,ONe):(0,Z.useContext)(TNe));return e||`${n?`react-aria`:`react-aria${CNe.prefix}`}-${t}`}:function(e){let t=(0,Z.useContext)(wNe),n=function(e=!1){let t=(0,Z.useContext)(wNe),n=(0,Z.useRef)(null);if(n.current===null&&!e){let e=Z.default.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED?.ReactCurrentOwner?.current;if(e){let n=I5.get(e);n==null?I5.set(e,{id:t.current,state:e.memoizedState}):e.memoizedState!==n.state&&(t.current=n.id,I5.delete(e))}n.current=++t.current}return n.current}(!!e),r=`react-aria${t.prefix}`;return e||`${r}-${n}`};function DNe(){return!1}function ONe(){return!0}function kNe(e){return()=>{}}var L5,ANe=!!(typeof window<`u`&&window.document&&window.document.createElement),R5=new Map;typeof FinalizationRegistry<`u`&&(L5=new FinalizationRegistry(e=>{R5.delete(e)}));var z5=new WeakMap;function jNe(e=[]){let t=function(){let[e,t]=(0,Z.useState)(void 0),n=(0,Z.useRef)(null),r=ENe(e),i=(0,Z.useRef)(null),a=z5.get(i);if(L5&&a!==r&&(a!=null&&L5.unregister(i),L5.register(i,r,i),z5.set(i,r)),ANe){let e=R5.get(r);e&&!e.includes(n)?e.push(n):R5.set(r,[n])}return b5(()=>{let e=r;return()=>{L5&&(L5.unregister(i),z5.delete(i)),R5.delete(e)}},[r]),(0,Z.useEffect)(()=>{let e=n.current;return e&&t(e),()=>{e&&(n.current=null)}}),r}(),[n,r]=function(e){let[t,n]=(0,Z.useState)(e),r=(0,Z.useRef)(t),i=(0,Z.useRef)(null),a=(0,Z.useRef)(()=>{if(!i.current)return;let e=i.current.next();e.done?i.current=null:r.current===e.value?a.current():n(e.value)});return b5(()=>{r.current=t,i.current&&a.current()}),[t,(0,Z.useCallback)(e=>{i.current=e(r.current),a.current()},[a])]}(t),i=(0,Z.useCallback)(()=>{r(function*(){yield t,yield document.getElementById(t)?t:void 0})},[t,r]);return b5(i,[t,i,...e]),n}function MNe(e,t){let{role:n=`dialog`}=e,r=jNe();r=e[`aria-label`]?void 0:r;let i=jNe();i=n!==`alertdialog`||e[`aria-describedby`]?void 0:i;let a=(0,Z.useRef)(!1);(0,Z.useEffect)(()=>{if(t.current&&!function(e){if(!e)return!1;let t=e.getRootNode(),n=g5(e);if(!(t instanceof n.Document||t instanceof n.ShadowRoot))return!1;let r=t.activeElement;return r!=null&&e.contains(r)}(t.current)){F5(t.current);let e=setTimeout(()=>{v5()!==t.current&&v5()!==document.body||(a.current=!0,t.current&&(t.current.blur(),F5(t.current)),a.current=!1)},500);return()=>{clearTimeout(e)}}},[t]),function(){let e=(0,Z.useContext)(SNe)?.setContain;b5(()=>{e?.(!0)},[e])}(),(0,Z.useRef)(!1),(0,Z.useEffect)(()=>{});let o=e[`aria-describedby`]??i;return{dialogProps:{...iNe(e,{labelable:!0}),role:n,tabIndex:-1,"aria-labelledby":e[`aria-labelledby`]??r,"aria-describedby":o,onBlur:e=>{a.current&&e.stopPropagation()}},titleProps:{id:r},contentProps:{id:i}}}var NNe=typeof Element<`u`&&`checkVisibility`in Element.prototype;function B5(e,t){return NNe?e.checkVisibility({visibilityProperty:!0})&&!e.closest(`[data-react-aria-prevent-focus]`):e.nodeName!==`#comment`&&function(e){let t=g5(e);if(!(e instanceof t.HTMLElement||e instanceof t.SVGElement))return!1;let{display:n,visibility:r}=e.style,i=n!==`none`&&r!==`hidden`&&r!==`collapse`;if(i){let{getComputedStyle:t}=g5(e),{display:n,visibility:r}=t(e);i=n!==`none`&&r!==`hidden`&&r!==`collapse`}return i}(e)&&function(e,t){return!e.hasAttribute(`hidden`)&&!e.hasAttribute(`data-react-aria-prevent-focus`)&&(e.nodeName!==`DETAILS`||!t||t.nodeName===`SUMMARY`||e.hasAttribute(`open`))}(e,t)&&(!e.parentElement||B5(e.parentElement,e))}var V5=[`input:not([disabled]):not([type=hidden])`,`select:not([disabled])`,`textarea:not([disabled])`,`button:not([disabled])`,`a[href]`,`area[href]`,`summary`,`iframe`,`object`,`embed`,`audio[controls]`,`video[controls]`,`[contenteditable]:not([contenteditable^="false"])`,`permission`],PNe=V5.join(`:not([hidden]),`)+`,[tabindex]:not([disabled]):not([hidden])`;V5.push(`[tabindex]:not([tabindex="-1"]):not([disabled])`);var FNe=V5.join(`:not([hidden]):not([tabindex="-1"]),`);function INe(e,t){return e.matches(PNe)&&!RNe(e)&&(t?.skipVisibilityCheck||B5(e))}function LNe(e){return e.matches(FNe)&&B5(e)&&!RNe(e)}function RNe(e){let t=e;for(;t!=null;){if(t instanceof g5(t).HTMLElement&&t.inert)return!0;t=t.parentElement}return!1}var zNe=Z.default.createContext(null),H5=`react-aria-focus-scope-restore`,U5=null;function BNe(e){let{children:t,contain:n,restoreFocus:r,autoFocus:i}=e,a=(0,Z.useRef)(null),o=(0,Z.useRef)(null),s=(0,Z.useRef)([]),{parentNode:c}=(0,Z.useContext)(zNe)||{},l=(0,Z.useMemo)(()=>new Q5({scopeRef:s}),[s]);b5(()=>{let e=c||$5.root;if($5.getTreeNode(e.scopeRef)&&U5&&!J5(U5,e.scopeRef)){let t=$5.getTreeNode(U5);t&&(e=t)}e.addChild(l),$5.addNode(l)},[l,c]),b5(()=>{let e=$5.getTreeNode(s);e&&(e.contain=!!n)},[n]),b5(()=>{let e=a.current?.nextSibling,t=[],n=e=>e.stopPropagation();for(;e&&e!==o.current;)t.push(e),e.addEventListener(H5,n),e=e.nextSibling;return s.current=t,()=>{for(let e of t)e.removeEventListener(H5,n)}},[t]),function(e,t,n){b5(()=>{if(t||n)return;let r=e.current,i=h5(r?r[0]:void 0),a=t=>{let n=y5(t);K5(n,e.current)?U5=e:VNe(n)||(U5=null)};return i.addEventListener(`focusin`,a,!1),r?.forEach(e=>e.addEventListener(`focusin`,a,!1)),()=>{i.removeEventListener(`focusin`,a,!1),r?.forEach(e=>e.removeEventListener(`focusin`,a,!1))}},[e,t,n])}(s,r,n),function(e,t){let n=(0,Z.useRef)(void 0),r=(0,Z.useRef)(void 0);b5(()=>{let i=e.current;if(!t)return void(r.current&&=(cancelAnimationFrame(r.current),void 0));let a=h5(i?i[0]:void 0),o=t=>{if(t.key!==`Tab`||t.altKey||t.ctrlKey||t.metaKey||!G5(e)||t.isComposing)return;let n=v5(a),r=e.current;if(!r||!K5(n,r))return;let i=Z5(W5(r),{tabbable:!0},r);if(!n)return;i.currentNode=n;let o=t.shiftKey?i.previousNode():i.nextNode();o||=(i.currentNode=t.shiftKey?r[r.length-1].nextElementSibling:r[0].previousElementSibling,t.shiftKey?i.previousNode():i.nextNode()),t.preventDefault(),o&&(Y5(o,!0),o instanceof g5(o).HTMLInputElement&&o.select())},s=t=>{U5&&!J5(U5,e)||!K5(y5(t),e.current)?G5(e)&&!q5(y5(t),e)?n.current?Y5(n.current):U5&&U5.current&&X5(U5.current):G5(e)&&(n.current=y5(t)):(U5=e,n.current=y5(t))},c=t=>{r.current&&cancelAnimationFrame(r.current),r.current=requestAnimationFrame(()=>{let r=bNe(),i=(r===`virtual`||r===null)&&fNe()&&dNe(),o=v5(a);if(!i&&o&&G5(e)&&!q5(o,e)){U5=e;let r=y5(t);r&&r.isConnected?(n.current=r,Y5(n.current)):U5.current&&X5(U5.current)}})};return a.addEventListener(`keydown`,o,!1),a.addEventListener(`focusin`,s,!1),i?.forEach(e=>e.addEventListener(`focusin`,s,!1)),i?.forEach(e=>e.addEventListener(`focusout`,c,!1)),()=>{a.removeEventListener(`keydown`,o,!1),a.removeEventListener(`focusin`,s,!1),i?.forEach(e=>e.removeEventListener(`focusin`,s,!1)),i?.forEach(e=>e.removeEventListener(`focusout`,c,!1))}},[e,t]),b5(()=>()=>{r.current&&cancelAnimationFrame(r.current)},[r])}(s,n),function(e,t,n){let r=(0,Z.useRef)(typeof document<`u`?v5(h5(e.current?e.current[0]:void 0)):null);b5(()=>{let r=e.current,i=h5(r?r[0]:void 0);if(!t||n)return;let a=()=>{U5&&!J5(U5,e)||!K5(v5(i),e.current)||(U5=e)};return i.addEventListener(`focusin`,a,!1),r?.forEach(e=>e.addEventListener(`focusin`,a,!1)),()=>{i.removeEventListener(`focusin`,a,!1),r?.forEach(e=>e.removeEventListener(`focusin`,a,!1))}},[e,n]),b5(()=>{let r=h5(e.current?e.current[0]:void 0);if(!t)return;let i=t=>{if(t.key!==`Tab`||t.altKey||t.ctrlKey||t.metaKey||!G5(e)||t.isComposing)return;let n=r.activeElement;if(!q5(n,e)||!UNe(e))return;let i=$5.getTreeNode(e);if(!i)return;let a=i.nodeToRestore,o=Z5(r.body,{tabbable:!0});o.currentNode=n;let s=t.shiftKey?o.previousNode():o.nextNode();if(a&&a.isConnected&&a!==r.body||(a=void 0,i.nodeToRestore=void 0),(!s||!q5(s,e))&&a){o.currentNode=a;do s=t.shiftKey?o.previousNode():o.nextNode();while(q5(s,e));t.preventDefault(),t.stopPropagation(),s?Y5(s,!0):VNe(a)?Y5(a,!0):n.blur()}};return n||r.addEventListener(`keydown`,i,!0),()=>{n||r.removeEventListener(`keydown`,i,!0)}},[e,t,n]),b5(()=>{let n=h5(e.current?e.current[0]:void 0);if(!t)return;let i=$5.getTreeNode(e);return i?(i.nodeToRestore=r.current??void 0,()=>{let r=$5.getTreeNode(e);if(!r)return;let i=r.nodeToRestore,a=v5(n);if(t&&i&&(a&&q5(a,e)||a===n.body&&UNe(e))){let t=$5.clone();requestAnimationFrame(()=>{if(n.activeElement===n.body){let n=t.getTreeNode(e);for(;n;){if(n.nodeToRestore&&n.nodeToRestore.isConnected)return void WNe(n.nodeToRestore);n=n.parent}for(n=t.getTreeNode(e);n;){if(n.scopeRef&&n.scopeRef.current&&$5.getTreeNode(n.scopeRef))return void WNe(HNe(n.scopeRef.current,!0));n=n.parent}}})}}):void 0},[e,t])}(s,r,n),function(e,t){let n=Z.default.useRef(t);(0,Z.useEffect)(()=>{n.current&&(U5=e,!K5(v5(h5(e.current?e.current[0]:void 0)),U5.current)&&e.current&&X5(e.current)),n.current=!1},[e])}(s,i),(0,Z.useEffect)(()=>{let e=v5(h5(s.current?s.current[0]:void 0)),t=null;if(K5(e,s.current)){for(let n of $5.traverse())n.scopeRef&&K5(e,n.scopeRef.current)&&(t=n);t===$5.getTreeNode(s)&&(U5=t.scopeRef)}},[s]),b5(()=>()=>{let e=$5.getTreeNode(s)?.parent?.scopeRef??null;s!==U5&&!J5(s,U5)||e&&!$5.getTreeNode(e)||(U5=e),$5.removeTreeNode(s)},[s]);let u=(0,Z.useMemo)(()=>function(e){return{focusNext(t={}){let n=e.current,{from:r,tabbable:i,wrap:a,accept:o}=t,s=r||v5(h5(n[0]??void 0)),c=n[0].previousElementSibling,l=Z5(W5(n),{tabbable:i,accept:o},n);l.currentNode=K5(s,n)?s:c;let u=l.nextNode();return!u&&a&&(l.currentNode=c,u=l.nextNode()),u&&Y5(u,!0),u},focusPrevious(t={}){let n=e.current,{from:r,tabbable:i,wrap:a,accept:o}=t,s=r||v5(h5(n[0]??void 0)),c=n[n.length-1].nextElementSibling,l=Z5(W5(n),{tabbable:i,accept:o},n);l.currentNode=K5(s,n)?s:c;let u=l.previousNode();return!u&&a&&(l.currentNode=c,u=l.previousNode()),u&&Y5(u,!0),u},focusFirst(t={}){let n=e.current,{tabbable:r,accept:i}=t,a=Z5(W5(n),{tabbable:r,accept:i},n);a.currentNode=n[0].previousElementSibling;let o=a.nextNode();return o&&Y5(o,!0),o},focusLast(t={}){let n=e.current,{tabbable:r,accept:i}=t,a=Z5(W5(n),{tabbable:r,accept:i},n);a.currentNode=n[n.length-1].nextElementSibling;let o=a.previousNode();return o&&Y5(o,!0),o}}}(s),[]),d=(0,Z.useMemo)(()=>({focusManager:u,parentNode:l}),[l,u]);return Z.default.createElement(zNe.Provider,{value:d},Z.default.createElement(`span`,{"data-focus-scope-start":!0,hidden:!0,ref:a}),t,Z.default.createElement(`span`,{"data-focus-scope-end":!0,hidden:!0,ref:o}))}function W5(e){return e[0].parentElement}function G5(e){let t=$5.getTreeNode(U5);for(;t&&t.scopeRef!==e;){if(t.contain)return!1;t=t.parent}return!0}function VNe(e){return q5(e)}function K5(e,t){return!!e&&!!t&&t.some(t=>_5(t,e))}function q5(e,t=null){if(e instanceof Element&&e.closest(`[data-react-aria-top-layer]`))return!0;for(let{scopeRef:n}of $5.traverse($5.getTreeNode(t)))if(n&&K5(e,n.current))return!0;return!1}function J5(e,t){let n=$5.getTreeNode(t)?.parent;for(;n;){if(n.scopeRef===e)return!0;n=n.parent}return!1}function Y5(e,t=!1){if(e==null||t){if(e!=null)try{e.focus()}catch{}}else try{F5(e)}catch{}}function HNe(e,t=!0){let n=e[0].previousElementSibling,r=W5(e),i=Z5(r,{tabbable:t},e);i.currentNode=n;let a=i.nextNode();return t&&!a&&(r=W5(e),i=Z5(r,{tabbable:!1},e),i.currentNode=n,a=i.nextNode()),a}function X5(e,t=!0){Y5(HNe(e,t))}function UNe(e){let t=$5.getTreeNode(U5);for(;t&&t.scopeRef!==e;){if(t.nodeToRestore)return!1;t=t.parent}return t?.scopeRef===e}function WNe(e){e.dispatchEvent(new CustomEvent(H5,{bubbles:!0,cancelable:!0}))&&Y5(e)}function Z5(e,t,n){let r=t?.tabbable?LNe:INe,i=h5(e?.nodeType===Node.ELEMENT_NODE?e:null),a=function(e,t,n,r){return e.createTreeWalker(t,n,r)}(i,e||i,NodeFilter.SHOW_ELEMENT,{acceptNode(e){return _5(t?.from,e)||t?.tabbable&&e.tagName===`INPUT`&&e.getAttribute(`type`)===`radio`&&(!function(e){if(e.checked)return!0;let t=function(e){if(!e.form)return Array.from(h5(e).querySelectorAll(`input[type="radio"][name="${CSS.escape(e.name)}"]`)).filter(e=>!e.form);let t=e.form.elements.namedItem(e.name),n=g5(e);return t instanceof n.RadioNodeList?Array.from(t).filter(e=>e instanceof n.HTMLInputElement):t instanceof n.HTMLInputElement?[t]:[]}(e);return t.length>0&&!t.some(e=>e.checked)}(e)||a.currentNode.tagName===`INPUT`&&a.currentNode.type===`radio`&&a.currentNode.name===e.name)?NodeFilter.FILTER_REJECT:!r(e)||n&&!K5(e,n)||t?.accept&&!t.accept(e)?NodeFilter.FILTER_SKIP:NodeFilter.FILTER_ACCEPT}});return t?.from&&(a.currentNode=t.from),a}var GNe=class e{constructor(){this.fastMap=new Map,this.root=new Q5({scopeRef:null}),this.fastMap.set(null,this.root)}get size(){return this.fastMap.size}getTreeNode(e){return this.fastMap.get(e)}addTreeNode(e,t,n){let r=this.fastMap.get(t??null);if(!r)return;let i=new Q5({scopeRef:e});r.addChild(i),i.parent=r,this.fastMap.set(e,i),n&&(i.nodeToRestore=n)}addNode(e){this.fastMap.set(e.scopeRef,e)}removeTreeNode(e){if(e===null)return;let t=this.fastMap.get(e);if(!t)return;let n=t.parent;for(let e of this.traverse())e!==t&&t.nodeToRestore&&e.nodeToRestore&&t.scopeRef&&t.scopeRef.current&&K5(e.nodeToRestore,t.scopeRef.current)&&(e.nodeToRestore=t.nodeToRestore);let r=t.children;n&&(n.removeChild(t),r.size>0&&r.forEach(e=>n&&n.addChild(e))),this.fastMap.delete(t.scopeRef)}*traverse(e=this.root){if(e.scopeRef!=null&&(yield e),e.children.size>0)for(let t of e.children)yield*this.traverse(t)}clone(){let t=new e;for(let e of this.traverse())t.addTreeNode(e.scopeRef,e.parent?.scopeRef??null,e.nodeToRestore);return t}},Q5=class{constructor(e){this.children=new Set,this.contain=!1,this.scopeRef=e.scopeRef}addChild(e){this.children.add(e),e.parent=this}removeChild(e){this.children.delete(e),e.parent=void 0}},$5=new GNe;function KNe(e){let{isDisabled:t,onBlurWithin:n,onFocusWithin:r,onFocusWithinChange:i}=e,a=(0,Z.useRef)({isFocusWithin:!1}),{addGlobalListener:o,removeAllGlobalListeners:s}=function(){let e=(0,Z.useRef)(new Map),t=(0,Z.useCallback)((t,n,r,i)=>{let a=i?.once?(...t)=>{e.current.delete(r),r(...t)}:r;e.current.set(r,{type:n,eventTarget:t,fn:a,options:i}),t.addEventListener(n,a,i)},[]),n=(0,Z.useCallback)((t,n,r,i)=>{let a=e.current.get(r)?.fn||r;t.removeEventListener(n,a,i),e.current.delete(r)},[]),r=(0,Z.useCallback)(()=>{e.current.forEach((e,t)=>{n(e.eventTarget,e.type,t,e.options)})},[n]);return(0,Z.useEffect)(()=>r,[r]),{addGlobalListener:t,removeGlobalListener:n,removeAllGlobalListeners:r}}(),c=(0,Z.useCallback)(e=>{_5(e.currentTarget,y5(e))&&a.current.isFocusWithin&&!_5(e.currentTarget,e.relatedTarget)&&(a.current.isFocusWithin=!1,s(),n&&n(e),i&&i(!1))},[n,i,a,s]),l=function(e){let t=(0,Z.useRef)({isFocused:!1,observer:null});return b5(()=>{let e=t.current;return()=>{e.observer&&=(e.observer.disconnect(),null)}},[]),(0,Z.useCallback)(n=>{let r=y5(n);if(r instanceof HTMLButtonElement||r instanceof HTMLInputElement||r instanceof HTMLTextAreaElement||r instanceof HTMLSelectElement){t.current.isFocused=!0;let n=r;n.addEventListener(`focusout`,r=>{if(t.current.isFocused=!1,n.disabled){let t=oNe(r);e?.(t)}t.current.observer&&(t.current.observer.disconnect(),t.current.observer=null)},{once:!0}),t.current.observer=new MutationObserver(()=>{if(t.current.isFocused&&n.disabled){t.current.observer?.disconnect();let e=n===v5()?null:v5();n.dispatchEvent(new FocusEvent(`blur`,{relatedTarget:e})),n.dispatchEvent(new FocusEvent(`focusout`,{bubbles:!0,relatedTarget:e}))}}),t.current.observer.observe(n,{attributes:!0,attributeFilter:[`disabled`]})}},[e])}(c),u=(0,Z.useCallback)(e=>{if(!_5(e.currentTarget,y5(e)))return;let t=y5(e),n=h5(t),s=v5(n);if(!a.current.isFocusWithin&&s===t){r&&r(e),i&&i(!0),a.current.isFocusWithin=!0,l(e);let t=e.currentTarget;o(n,`focus`,e=>{let r=y5(e);if(a.current.isFocusWithin&&!_5(t,r)){let e=new n.defaultView.FocusEvent(`blur`,{relatedTarget:r});(function(e,t){Object.defineProperty(e,"target",{value:t}),Object.defineProperty(e,"currentTarget",{value:t})})(e,t);let i=oNe(e);c(i)}},{capture:!0})}},[r,i,l,o,c]);return t?{focusWithinProps:{onFocus:void 0,onBlur:void 0}}:{focusWithinProps:{onFocus:u,onBlur:c}}}var qNe=Z.default.useInsertionEffect??b5;function JNe(e){let t=(0,Z.useRef)(null);return qNe(()=>{t.current=e},[e]),(0,Z.useCallback)((...e)=>{let n=t.current;return n?.(...e)},[])}function YNe(e,t){if(e.button>0)return!1;let n=y5(e);if(n){let e=n.ownerDocument;if(!e||!_5(e.documentElement,n)||n.closest(`[data-react-aria-top-layer]`))return!1}return!!t.current&&!e.composedPath().includes(t.current)}function XNe(...e){return(...t)=>{for(let n of e)typeof n==`function`&&n(...t)}}function e7(e){if(e)return t=>{let n=!0;e({...t,preventDefault(){t.preventDefault()},isDefaultPrevented:()=>t.isDefaultPrevented(),stopPropagation(){n=!0},continuePropagation(){n=!1,typeof t.continuePropagation==`function`&&t.continuePropagation()},isPropagationStopped:()=>n}),!n||typeof t.isPropagationStopped==`function`&&t.isPropagationStopped()||t.stopPropagation()}}var ZNe=new Set([`shift`,`alt`,`control`,`meta`,`mod`]),QNe=[`Alt`,`Control`,`Meta`,`Shift`];function $Ne(e){return QNe.filter(t=>e.has(t))}function ePe(e){let t=e.split(`+`).reduce((e,t)=>{let n=t.toLowerCase();return ZNe.has(n)?n===`shift`?e.shift=!0:n===`alt`?e.alt=!0:n===`control`?e.ctrl=!0:n===`meta`?e.meta=!0:n===`mod`&&(e.mod=!0):e.key=t,e},{shift:!1,alt:!1,ctrl:!1,meta:!1,mod:!1,key:``});if(t.key===``)throw Error(`Invalid keyboard shortcut: "${e}". Must include exactly one non-modifier key (e.g. "a", "Enter", "ArrowDown"). Combine any of Shift, Alt, Ctrl, Meta, and Mod.`);return t}function tPe(e){return e.toLowerCase()}var nPe={space:` `,esc:`escape`,del:`delete`,ins:`insert`,left:`arrowleft`,right:`arrowright`,up:`arrowup`,down:`arrowdown`,pageup:`pageup`,pagedown:`pagedown`};function rPe(e){let t=$Ne(function(e){let t=new Set;return e.alt&&t.add(`Alt`),e.shift&&t.add(`Shift`),e.ctrl&&t.add(`Control`),e.meta&&t.add(`Meta`),e.mod&&t.add(w5()?`Meta`:`Control`),t}(e)),n=function(e){let t=tPe(e);return nPe[t]??t}(e.key);return t.length>0?`${t.join(`+`)}+${n}`:n}function iPe(e){let t=new Map;for(let[n,r]of Object.entries(e)){let e=ePe(n);t.set(rPe(e),r)}return e=>{let n=function(e){let t=$Ne(function(e){let t=new Set;return e.altKey&&t.add(`Alt`),e.ctrlKey&&t.add(`Control`),e.metaKey&&t.add(`Meta`),e.shiftKey&&t.add(`Shift`),t}(e)),n=tPe(e.key);return(t.length>0?`${t.join(`+`)}+`:``)+n}(e),r=t.get(n),i=r?.(e);i===void 0&&r!==void 0?i={shouldContinuePropagation:!1,shouldPreventDefault:!0}:typeof i==`boolean`&&(i={shouldContinuePropagation:!i,shouldPreventDefault:i}),i?.shouldPreventDefault&&e.preventDefault(),r&&!i?.shouldContinuePropagation||e.continuePropagation()}}var t7=[];function aPe(e,t){let{onClose:n,shouldCloseOnBlur:r,isOpen:i,isDismissable:a=!1,isKeyboardDismissDisabled:o=!1,shouldCloseOnInteractOutside:s}=e,c=(0,Z.useRef)(void 0);(0,Z.useEffect)(()=>{if(i&&!t7.includes(t))return t7.push(t),()=>{let e=t7.indexOf(t);e>=0&&t7.splice(e,1)}},[i,t]);let l=()=>{t7[t7.length-1]===t&&n&&n()},{keyboardProps:u}=function(e){let t,n,{shortcuts:r,allowRepeats:i=!1,allowComposing:a=!1}=e;if(r){let o=iPe(r),s=e7(e=>{_5(e.currentTarget,y5(e))?e.nativeEvent?.repeat&&!i||e.nativeEvent?.isComposing&&!a?e.continuePropagation():o(e):e.continuePropagation()}),c=e7(e=>{_5(e.currentTarget,y5(e))&&(e.nativeEvent?.repeat&&!i||e.nativeEvent),e.continuePropagation()});t=e.onKeyDown?XNe(e.onKeyDown,s):s,n=e.onKeyUp?XNe(e.onKeyUp,c):c}else t=e7(e.onKeyDown),n=e7(e.onKeyUp);return{keyboardProps:e.isDisabled?{}:{onKeyDown:t,onKeyUp:n}}}({shortcuts:{Escape:()=>{if(o)return!1;l()}}});(function(e){let{ref:t,onInteractOutside:n,isDisabled:r,onInteractOutsideStart:i}=e,a=(0,Z.useRef)({isPointerDown:!1,ignoreEmulatedMouseEvents:!1}),o=JNe(e=>{n&&YNe(e,t)&&(i&&i(e),a.current.isPointerDown=!0)}),s=JNe(e=>{n&&n(e)});(0,Z.useEffect)(()=>{let e=a.current;if(r)return;let n=t.current,i=h5(n);if(typeof PointerEvent<`u`){let n=n=>{e.isPointerDown&&YNe(n,t)&&s(n),e.isPointerDown=!1};return i.addEventListener(`pointerdown`,o,!0),i.addEventListener(`click`,n,!0),()=>{i.removeEventListener(`pointerdown`,o,!0),i.removeEventListener(`click`,n,!0)}}},[t,r])})({ref:t,onInteractOutside:a&&i?e=>{s&&!s(y5(e))||(t7[t7.length-1]===t&&e.stopPropagation(),c.current===t&&l()),c.current=void 0}:void 0,onInteractOutsideStart:e=>{let n=t7[t7.length-1];c.current=n,s&&!s(y5(e))||n===t&&e.stopPropagation()}});let{focusWithinProps:d}=KNe({isDisabled:!r,onBlurWithin:e=>{e.relatedTarget&&!q5(e.relatedTarget,U5)&&(s&&!s(e.relatedTarget)||n?.())}});return{overlayProps:{...u,...d},underlayProps:{}}}var oPe=typeof window<`u`,sPe=[`button`,`input`,`optgroup`,`select`,`textarea`],cPe=e=>{let t=(0,i8.css)({background:e.colors.background.primary,color:e.colors.text.primary,colorScheme:e.colors.mode,fontFamily:e.typography.fontFamily,fontSize:e.typography.fontSize,lineHeight:e.typography.body.lineHeight,boxSizing:`border-box`}),n=e=>e.map(e=>`:where(.${t}) ${e}`).join(`, `);return(0,i8.injectGlobal)({[n([`*`,`*::before`,`*::after`])]:{boxSizing:`inherit`},[n(sPe)]:{borderRadius:0,color:`inherit`,font:`inherit`,lineHeight:`inherit`,margin:0},[n([`fieldset`])]:{minWidth:0,margin:0,padding:0,border:0},[n([`label`])]:{display:`inline-block`},[n([`button`])]:{letterSpacing:e.typography.body.letterSpacing,cursor:`pointer`}}),t},lPe={bottom:`top`,"bottom-start":`top-start`,"bottom-end":`top-end`},uPe=`--time-range-picker-max-height`;function dPe(e,t,n=240){return{name:`flipWhenShort`,async fn(r){let i=lPe[r.placement];if(!i)return{};let a=await IMe(r,{padding:t}),o=r.rects.floating.height-a.bottom,s=-a.top-r.rects.reference.height-2*e;return o>=n||s<=o?{}:{reset:{placement:i}}}}}var fPe=e=>({modalBackdrop:(0,i8.css)({position:`fixed`,zIndex:e.zIndex.modalBackdrop,top:0,right:0,bottom:0,left:0,backgroundColor:e.components.overlay.background,[e.transitions.handleMotion(`no-preference`)]:{transition:e.transitions.create(`opacity`,{duration:e.transitions.duration.standard})}})}),n7={absoluteTimeRangeTitle:`data-testid-absolute-time-range-narrow`,applyTimeRange:`data-testid TimePicker submit button`,calendar:{closeButton:`data-testid Close time range Calendar`,label:`data-testid Time Range calendar`,openButton:`data-testid Open time range calendar`},copyTimeRange:`data-testid TimePicker copy button`,fromField:`data-testid Time Range from field`,openButton:`data-testid TimePicker Open Button`,overlayContent:`data-testid TimePicker Overlay Content`,pasteTimeRange:`data-testid TimePicker paste button`,timeRangeOption:(e,t)=>`data-testid TimePicker time range option ${e} to ${t}`,toField:`data-testid Time Range to field`},pPe=()=>[{from:`now-5m`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.last-5-mins`,`Last 5 minutes`)},{from:`now-15m`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.last-15-mins`,`Last 15 minutes`)},{from:`now-30m`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.last-30-mins`,`Last 30 minutes`)},{from:`now-1h`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.last-1-hour`,`Last 1 hour`)},{from:`now-3h`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.last-3-hours`,`Last 3 hours`)},{from:`now-6h`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.last-6-hours`,`Last 6 hours`)},{from:`now-12h`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.last-12-hours`,`Last 12 hours`)},{from:`now-24h`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.last-24-hours`,`Last 24 hours`)},{from:`now-2d`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.last-2-days`,`Last 2 days`)},{from:`now-7d`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.last-7-days`,`Last 7 days`)},{from:`now-30d`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.last-30-days`,`Last 30 days`)},{from:`now-90d`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.last-90-days`,`Last 90 days`)},{from:`now-6M`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.last-6-months`,`Last 6 months`)},{from:`now-1y`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.last-1-year`,`Last 1 year`)},{from:`now-2y`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.last-2-years`,`Last 2 years`)},{from:`now-5y`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.last-5-years`,`Last 5 years`)},{from:`now-1d/d`,to:`now-1d/d`,display:x3(`grafana-ui.date-time-pickers.quick-options.yesterday`,`Yesterday`)},{from:`now-2d/d`,to:`now-2d/d`,display:x3(`grafana-ui.date-time-pickers.quick-options.day-before-yesterday`,`Day before yesterday`)},{from:`now-7d/d`,to:`now-7d/d`,display:x3(`grafana-ui.date-time-pickers.quick-options.this-day-last-week`,`This day last week`)},{from:`now-1w/w`,to:`now-1w/w`,display:x3(`grafana-ui.date-time-pickers.quick-options.previous-week`,`Previous week`)},{from:`now-1M/M`,to:`now-1M/M`,display:x3(`grafana-ui.date-time-pickers.quick-options.previous-month`,`Previous month`)},{from:`now-1Q/fQ`,to:`now-1Q/fQ`,display:x3(`grafana-ui.date-time-pickers.quick-options.previous-fiscal-quarter`,`Previous fiscal quarter`)},{from:`now-1y/y`,to:`now-1y/y`,display:x3(`grafana-ui.date-time-pickers.quick-options.previous-year`,`Previous year`)},{from:`now-1y/fy`,to:`now-1y/fy`,display:x3(`grafana-ui.date-time-pickers.quick-options.previous-fiscal-year`,`Previous fiscal year`)},{from:`now/d`,to:`now/d`,display:x3(`grafana-ui.date-time-pickers.quick-options.today`,`Today`)},{from:`now/d`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.today-so-far`,`Today so far`)},{from:`now/w`,to:`now/w`,display:x3(`grafana-ui.date-time-pickers.quick-options.this-week`,`This week`)},{from:`now/w`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.this-week-so-far`,`This week so far`)},{from:`now/M`,to:`now/M`,display:x3(`grafana-ui.date-time-pickers.quick-options.this-month`,`This month`)},{from:`now/M`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.this-month-so-far`,`This month so far`)},{from:`now/y`,to:`now/y`,display:x3(`grafana-ui.date-time-pickers.quick-options.this-year`,`This year`)},{from:`now/y`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.this-year-so-far`,`This year so far`)},{from:`now/fQ`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.this-fiscal-quarter-so-far`,`This fiscal quarter so far`)},{from:`now/fQ`,to:`now/fQ`,display:x3(`grafana-ui.date-time-pickers.quick-options.this-fiscal-quarter`,`This fiscal quarter`)},{from:`now/fy`,to:`now`,display:x3(`grafana-ui.date-time-pickers.quick-options.this-fiscal-year-so-far`,`This fiscal year so far`)},{from:`now/fy`,to:`now/fy`,display:x3(`grafana-ui.date-time-pickers.quick-options.this-fiscal-year`,`This fiscal year`)}],mPe=(e,t,n)=>{let r={to:Q.dateMath.isMathString(e.raw.to)?e.raw.to:e.to,from:Q.dateMath.isMathString(e.raw.from)?e.raw.from:e.from};return Q.rangeUtil.describeTimeRange(r,t,n)},hPe=e=>{let t=e.flags.visualDesignRefresh;return{container:(0,i8.css)({display:`flex`,alignItems:`baseline`,whiteSpace:`nowrap`,columnGap:e.spacing(.75)}),utc:(0,i8.css)({color:t?e.colors.tertiary.text:e.colors.warning.text,fontSize:e.typography.bodySmall.fontSize,fontWeight:e.typography.fontWeightMedium})}},gPe=(0,Z.memo)(({hideText:e,value:t,timeZone:n,quickRanges:r})=>{let i=(0,$.useStyles2)(hPe);return e?null:Z.default.createElement(`span`,{className:i.container,"aria-live":`polite`,"aria-atomic":`true`},Z.default.createElement(`span`,null,mPe(t,n,r)),Z.default.createElement(`span`,{className:i.utc},Q.rangeUtil.describeTimeRangeAbbreviation(t,n)))});gPe.displayName=`TimePickerButtonLabel`;var _Pe=({info:e})=>{let t=(0,$.useStyles2)(vPe);return e&&e.abbreviation?Z.default.createElement(`div`,{className:t.description},e.abbreviation):null},vPe=e=>({description:(0,i8.css)({fontWeight:`normal`,fontSize:e.typography.size.sm,color:e.colors.text.secondary,whiteSpace:`normal`,textOverflow:`ellipsis`})}),yPe=e=>{switch(e){case Q.InternalTimeZones.utc:return`UTC`;case Q.InternalTimeZones.localBrowserTime:return(0,Q.guessBrowserTimeZone)();case Q.InternalTimeZones.default:{let e=(0,Q.getTimeZone)();return e===Q.InternalTimeZones.default?(0,Q.guessBrowserTimeZone)():yPe(e)}default:return e}},bPe={[Q.InternalTimeZones.default]:`Default`,[Q.InternalTimeZones.localBrowserTime]:`Browser Time`,[Q.InternalTimeZones.utc]:`Coordinated Universal Time`},xPe=({timeRange:e,timeZone:t})=>{let n=(0,$.useStyles2)(hPe),[r]=(0,Z.useState)(Date.now),i=t?((e,t)=>{let n=bPe[e],r=yPe(e),i=yl(r,t),a=r===`UTC`;if(i!==void 0||n!==void 0||a)return{name:n??i?.name??r,abbreviation:a?`UTC, GMT`:i?.abbr??``,offset:i?.offsetDisplay??`+00:00`}})(t,r):void 0;return Z.default.createElement($.Stack,{alignItems:`center`,direction:`column`,gap:0},Z.default.createElement(`div`,{className:`text-center`},(0,Q.dateTimeFormat)(e.from,{timeZone:t}),Z.default.createElement(`div`,{className:`text-center`},Z.default.createElement(S3,{i18nKey:`time-picker.range-picker.to`},`to`)),(0,Q.dateTimeFormat)(e.to,{timeZone:t})),Z.default.createElement(`div`,{className:n.container},Z.default.createElement(`span`,{className:n.utc},i?i.name.split(`/`).at(-1).replace(/_/g,` `):``),Z.default.createElement(_Pe,{info:i})))},r7=e=>e.type===`checkbox`,i7=e=>e.type===`file`,a7=e=>e instanceof Date,o7=e=>e==null,s7=e=>typeof e==`object`,c7=e=>!o7(e)&&!Array.isArray(e)&&s7(e)&&!a7(e),l7=e=>c7(e)&&e.target?r7(e.target)?e.target.checked:i7(e.target)?e.target.files:e.target.value:e,SPe=/[.[\]'"]/,u7=e=>e.split(SPe).filter(Boolean),CPe=(e,t)=>t.split(`.`).some((t,n,r)=>!isNaN(Number(t))&&e.has(r.slice(0,n).join(`.`))),wPe=e=>typeof FileList<`u`&&e instanceof FileList,d7=typeof window<`u`&&window.HTMLElement!==void 0&&typeof document<`u`;function f7(e){if(typeof e!=`object`||!e)return e;if(e instanceof Date)return new Date(e);if(d7&&(typeof Blob<`u`&&e instanceof Blob||wPe(e)))return e;let t=Array.isArray(e),n=Object.getPrototypeOf(e);if(!t&&n&&n.constructor!==Object)return e;let r=t?Array(e.length):Object.create(n);for(let t of Object.keys(e))r[t]=f7(e[t]);return r}var TPe=`blur`,EPe=`submit`,p7=`trigger`,DPe=`onChange`,OPe=`onSubmit`,m7=`all`,kPe=`maxLength`,APe=`minLength`,h7=`pattern`,g7=`required`,_7=`validate`,jPe=[g7,`min`,`max`,APe,kPe,h7,_7,`deps`],v7=`form`,y7=`root`,b7=[`__proto__`,`constructor`,`prototype`],MPe=/^\w*$/,x7=e=>MPe.test(e),S7=e=>e===void 0,C7=(e,t,n)=>{if(!t||!c7(e))return n;let r=x7(t)?[t]:u7(t);if(r.some(e=>b7.includes(e)))return n;let i=r.reduce((e,t)=>o7(e)?void 0:e[t],e);return S7(i)||i===e?S7(e[t])?n:e[t]:i},w7=e=>typeof e==`boolean`,T7=e=>typeof e==`function`,E7=(e,t,n)=>{let r=-1,i=x7(t)?[t]:u7(t),a=i.length,o=a-1;for(;++r<a;){let t=i[r],a=n;if(r!==o){let n=e[t];a=c7(n)||Array.isArray(n)?n:isNaN(+i[r+1])?{}:[]}if(b7.includes(t))return;e[t]=a,e=e[t]}},NPe=Z.default.createContext(null);NPe.displayName=`HookFormControlContext`;var D7=()=>Z.default.useContext(NPe),PPe=(e,t,n,r=!0)=>{let i={};for(let a in e)Object.defineProperty(i,a,{get:()=>{let i=a;return t._proxyFormState[i]!==m7&&(t._proxyFormState[i]=!r||m7),n&&(n[i]=!0),e[i]}});return i},O7=typeof window<`u`?Z.default.useLayoutEffect:Z.default.useEffect,k7=e=>o7(e)||!s7(e),FPe=(e,t)=>t.length===0&&!Array.isArray(e)&&Object.getPrototypeOf(e)!==null&&!(e=>{let t=e.constructor&&e.constructor.prototype;return c7(t)&&t.hasOwnProperty(`isPrototypeOf`)})(e);function A7(e,t,n=!1,r=new WeakMap){if(e===t)return!0;if(k7(e)||k7(t))return Object.is(e,t);if(a7(e)&&a7(t))return Object.is(e.getTime(),t.getTime());if(Array.isArray(e)&&Array.isArray(t)&&e.length!==t.length)return!1;let i=Object.keys(e),a=Object.keys(t);if(i.length!==a.length)return!1;if(FPe(e,i)||FPe(t,a))return Object.is(e,t);if(!i.length&&Array.isArray(e)!==Array.isArray(t))return!1;let o=r.get(e);if(o&&o.has(t))return!0;if(o)o.add(t);else{let n=new WeakSet;n.add(t),r.set(e,n)}for(let a of i){let i=e[a];if(!Object.prototype.hasOwnProperty.call(t,a))return!1;if(!n||a!==`ref`){let e=t[a];if(a7(i)&&a7(e)||(c7(i)||Array.isArray(i))&&(c7(e)||Array.isArray(e))?!A7(i,e,n,r):!Object.is(i,e))return!1}}return!0}var IPe=({defaultValues:e,...t})=>({...f7(t),defaultValues:e});function j7(e,t=f7){let n=Z.default.useRef(!1),r=Z.default.useRef(!1),i=Z.default.useRef(void 0),a=Z.default.useRef(0);return a.current++,!r.current&&e&&(r.current=!0,i.current=t(e())),{resyncIfNeeded:Z.default.useCallback((e,t,o)=>{if(e&&(n.current||r.current&&a.current>1)){let e=t();A7(i.current,e)||o(e)}n.current=!0},[]),snapshot:Z.default.useCallback((e,n)=>{e&&(i.current=t(n()))},[t])}}var M7=e=>typeof e==`string`,N7=(e,t,n,r,i)=>M7(e)?(r&&t.watch.add(e),C7(n,e,i)):Array.isArray(e)?e.map(e=>(r&&t.watch.add(e),C7(n,e,C7(i,e)))):(r&&(t.watchAll=!0),n);function LPe(e){let t=D7(),{name:n,disabled:r,control:i=t,shouldUnregister:a,defaultValue:o,exact:s=!0}=e,c=CPe(i._names.array,n),l=function(e){let t=D7(),{control:n=t,name:r,defaultValue:i,disabled:a,exact:o,compute:s}=e||{},c=Z.default.useRef(i),l=Z.default.useRef(s),u=Z.default.useRef(n),d=Z.default.useRef(r);l.current=s;let f=()=>{let e=n._getWatch(r,c.current);return l.current?l.current(e):e},[p,m]=Z.default.useState(f),h=Z.default.useRef(p),g=Z.default.useCallback(e=>{let t=N7(r,n._names,e||n._formValues,!1,c.current);return l.current?l.current(t):t},[n._formValues,n._names,r]),_=Z.default.useCallback(e=>{if(!a){let t=N7(r,n._names,e||n._formValues,!1,c.current);if(l.current){let e=l.current(t);A7(e,h.current)||(m(e),h.current=e)}else m(t),h.current=t}},[n._formValues,n._names,a,r]),{resyncIfNeeded:v,snapshot:y}=j7(f),b=Z.default.useRef(_);b.current=_;let x=Z.default.useRef(g);x.current=g,O7(()=>{u.current===n&&A7(d.current,r)?v(!a,()=>x.current(),e=>{let t=f7(e);m(t),h.current=t}):(u.current=n,d.current=r,b.current());let e=n._subscribe({name:r,formState:{values:!0},exact:o,callback:e=>{b.current(e.values)}});return()=>{e(),y(!a,()=>l.current?h.current:x.current())}},[n,o,r,a,v,y]),Z.default.useEffect(()=>n._removeUnmounted());let S=u.current!==n,C=d.current,w=Z.default.useMemo(()=>!S&&!A7(C,r),[S,r,C]);return(S||w)&&(c.current=i),a||!S&&!w?p:g()}({control:i,name:n,defaultValue:Z.default.useMemo(()=>{let e=C7(i._formValues,n,C7(i._defaultValues,n,o));return S7(e)?function(e,t){let n=u7(t),r=e._formValues,i=e._defaultValues;for(let e=0;e<n.length-1;e++){let t=n[e];if(r=r==null?r:r[t],i=i==null?i:i[t],r===null||i===null)return null}}(i,n):e},[i,n,o]),exact:s}),u=function(e){let t=D7(),{control:n=t,disabled:r,name:i,exact:a}=e||{},o=()=>({...n._formState,defaultValues:n._defaultValues}),[s,c]=Z.default.useState(o),l=Z.default.useRef({isDirty:!1,isLoading:!1,dirtyFields:!1,touchedFields:!1,validatingFields:!1,isValidating:!1,isValid:!1,errors:!1}),{resyncIfNeeded:u,snapshot:d}=j7(o,IPe);return O7(()=>{u(!r,o,c);let e=n._subscribe({name:i,formState:l.current,exact:a,callback:e=>{!r&&c({...n._formState,...e,defaultValues:n._defaultValues})}});return()=>{e(),d(!r,o)}},[n,i,r,a,u,d]),Z.default.useEffect(()=>{l.current.isValid&&n._setValid(!0)},[n]),Z.default.useMemo(()=>PPe(s,n,l.current,!1),[s,n])}({control:i,name:n,exact:s}),d=Z.default.useRef(e),f=Z.default.useRef(a),p=Z.default.useRef(null),m=Z.default.useRef(void 0),h=Z.default.useRef(i.register(n,{...e.rules,value:m.current!==n||C7(i._fields,n)?l:void 0,...w7(e.disabled)?{disabled:e.disabled}:{}}));m.current=n,d.current=e;let g=Z.default.useMemo(()=>Object.defineProperties({},{invalid:{enumerable:!0,get:()=>!!C7(u.errors,n)},isDirty:{enumerable:!0,get:()=>!!C7(u.dirtyFields,n)},isTouched:{enumerable:!0,get:()=>!!C7(u.touchedFields,n)},isValidating:{enumerable:!0,get:()=>!!C7(u.validatingFields,n)},error:{enumerable:!0,get:()=>C7(u.errors,n)}}),[u,n]),_=Z.default.useCallback(e=>{let t=l7(e);return C7(i._fields,n)||(h.current=i.register(n,{...d.current.rules,value:t})),h.current.onChange({target:{value:l7(e),name:n},type:`change`})},[n,i]),v=Z.default.useCallback(()=>{let e=C7(i._formValues,n);return C7(i._fields,n)||(h.current=i.register(n,{...d.current.rules,value:e})),h.current.onBlur({target:{value:e,name:n},type:TPe})},[n,i]),y=Z.default.useCallback(e=>{e&&(p.current={focus:()=>T7(e.focus)&&e.focus(),select:()=>T7(e.select)&&e.select(),setCustomValidity:t=>T7(e.setCustomValidity)&&e.setCustomValidity(t),reportValidity:()=>T7(e.reportValidity)&&e.reportValidity()});let t=C7(i._fields,n);t&&t._f&&e&&(t._f.ref=p.current,t._f._c=!0)},[i._fields,n]),b=Z.default.useMemo(()=>({name:n,value:l,...w7(r)||u.disabled?{disabled:u.disabled||r}:{},onChange:_,onBlur:v,ref:y}),[n,r,u.disabled,_,v,y,l]);return Z.default.useEffect(()=>{if(f.current=a,i._options.shouldUnregister||a){let e=f7(C7(a?i._defaultValues:i._options.values||i._defaultValues,n,C7(i._options.defaultValues,n,d.current.defaultValue)));E7(i._defaultValues,n,e),S7(C7(i._formValues,n))&&(E7(i._formValues,n,e),i._subjects.state.next({isDirty:i._getDirty()}))}else c||S7(d.current.defaultValue)||!S7(C7(i._defaultValues,n))||(E7(i._defaultValues,n,f7(d.current.defaultValue)),i._subjects.state.next({defaultValues:i._defaultValues}))},[i,n,c,a]),Z.default.useEffect(()=>{h.current=i.register(n,{...d.current.rules,...w7(d.current.disabled)?{disabled:d.current.disabled}:{}});let e=(e,t)=>{let n=C7(i._fields,e);n&&n._f&&(n._f.mount=t,n._f._c=t)};if(e(n,!0),!c&&i.register(n,{...d.current.rules,...w7(d.current.disabled)?{disabled:d.current.disabled}:{}}),p.current){let e=C7(i._fields,n);e&&e._f&&(e._f.ref=p.current)}return()=>{let t=i._options.shouldUnregister||f.current;(c?t&&!i._state.action:t)?i.unregister(n):e(n,!1)}},[n,i,c]),Z.default.useEffect(()=>{i._setDisabledField({disabled:r,name:n})},[r,n,i]),Z.default.useMemo(()=>({field:b,formState:u,fieldState:g}),[b,u,g])}var P7=e=>({isOnSubmit:!e||e===OPe,isOnBlur:e===`onBlur`,isOnChange:e===DPe,isOnAll:e===m7,isOnTouch:e===`onTouched`}),F7=(e,t,n)=>{if(n)return!1;if(t.watchAll||t.watch.has(e))return!0;for(let n of t.watch)if(e.startsWith(n)&&e.charAt(n.length)===`.`)return!0;return!1},I7=(e,t,n)=>{for(let r of n||Object.keys(e)){if(r===`_f`)continue;let i=n?C7(e,r):e[r];if(i){let{_f:e}=i;if(e){let n=e.refs?.find(e=>!e.disabled);if(n&&t(n,e.name,e)||e.ref&&t(e.ref,e.name,e)||I7(i,t))return!0}else if((c7(i)||Array.isArray(i))&&I7(i,t))return!0}}},RPe=(e,t,n)=>{let r=C7(e,n),i=Array.isArray(r)?r:[];return E7(i,y7,C7(t[n],y7,t[n])),E7(e,n,i),e},L7=e=>c7(e)&&!Object.keys(e).length,R7=e=>{if(!d7)return!1;let t=e?e.ownerDocument:0;return e instanceof(t&&t.defaultView?t.defaultView.HTMLElement:HTMLElement)},z7=e=>e.type===`radio`,B7=e=>e instanceof RegExp,zPe=(e,t,n,r,i)=>t?{...n[e],types:{...n[e]&&n[e].types?n[e].types:{},[r]:i||!0}}:{},BPe={value:!1,isValid:!1},VPe={value:!0,isValid:!0},HPe=e=>{if(!Array.isArray(e))return BPe;if(e.length>1){let t=e.filter(e=>e&&e.checked&&!e.disabled).map(e=>e.value);return{value:t,isValid:!!t.length}}let t=e[0];return t&&t.checked&&!t.disabled?t.attributes&&`value`in t.attributes?S7(t.value)||t.value===``?VPe:{value:t.value,isValid:!0}:VPe:BPe},UPe={isValid:!1,value:null},WPe=e=>Array.isArray(e)?e.reduce((e,t)=>t&&t.checked&&!t.disabled?{isValid:!0,value:t.value}:e,UPe):UPe;function GPe(e,t,n=`validate`){if(M7(e)||Array.isArray(e)&&e.length&&e.every(M7)||w7(e)&&!e)return{type:n,message:M7(e)?e:``,ref:t}}var V7=e=>c7(e)&&!B7(e)?e:{value:e,message:``},KPe=async(e,t,n,r,i,a)=>{let{ref:o,refs:s,required:c,maxLength:l,minLength:u,min:d,max:f,pattern:p,validate:m,name:h,valueAsNumber:g,mount:_,_c:v}=e._f,y=C7(n,h);if(!_||t.has(h))return{};let b=s?s[0]:o,x=e=>{if(i&&T7(b.reportValidity)){let t=s?.find(e=>!e.disabled&&T7(e.reportValidity))||b,n=w7(e)?``:e||``;s?s.forEach(e=>T7(e.setCustomValidity)&&e.setCustomValidity(n)):b.setCustomValidity(n),t.reportValidity()}},S={},C=!v&&z7(o),w=!v&&r7(o),T=C||w,E=(g||i7(o))&&S7(o.value)&&S7(y)||R7(o)&&o.value===``&&!v||y===``||(Array.isArray(y)||wPe(y))&&!y.length,D=zPe.bind(null,h,r,S),O=(e,t,n,r=kPe,i=APe)=>{let a=e?t:n;S[h]={type:e?r:i,message:a,ref:o,...D(e?r:i,a)}};if(a?!Array.isArray(y)||!y.length:c&&(!T&&(E||o7(y))||w7(y)&&!y||w&&!HPe(s).isValid||C&&!WPe(s).isValid)){let{value:e,message:t}=M7(c)?{value:!!c,message:c}:V7(c);if(e&&(S[h]={type:g7,message:t,ref:b,...D(g7,t)},!r))return x(t),S}if(!(E||o7(d)&&o7(f))){let e,t,n=V7(f),i=V7(d);if(o7(y)||a7(y)||isNaN(y)){let r=!v&&o.valueAsDate||new Date(y),a=e=>new Date(new Date().toDateString()+` `+e),s=o.type==`time`,c=o.type==`week`;M7(n.value)&&y&&(e=s?a(y)>a(n.value):c?y>n.value:r>new Date(n.value)),M7(i.value)&&y&&(t=s?a(y)<a(i.value):c?y<i.value:r<new Date(i.value))}else{let r=!v&&o.valueAsNumber||y&&+y;o7(n.value)||(e=r>n.value),o7(i.value)||(t=r<i.value)}if((e||t)&&(O(!!e,n.message,i.message,`max`,`min`),!r))return x(S[h].message),S}if((!o7(l)||!o7(u))&&!E&&(M7(y)||a&&Array.isArray(y))){let e=V7(l),t=V7(u),n=!o7(e.value)&&y.length>+e.value,i=!o7(t.value)&&y.length<+t.value;if((n||i)&&(O(n,e.message,t.message),!r))return x(S[h].message),S}if(p&&!E&&M7(y)){let{value:e,message:t}=V7(p);if(B7(e)&&!y.match(e)&&(S[h]={type:h7,message:t,ref:o,...D(h7,t)},!r))return x(t),S}if(m){if(T7(m)){let e=GPe(await m(y,n),b);if(e&&(S[h]={...e,...D(_7,e.message)},!r))return x(e.message),S}else if(c7(m)){let e={};for(let t in m){if(!L7(e)&&!r)break;let i=GPe(await m[t](y,n),b,t);i&&(e={...i,...D(t,i.message)},r||x(i.message),r&&(S[h]=e))}if(!L7(e)&&(S[h]={ref:b,...e},!r))return S}}let k=S[h];return x(!k||k.message),S},H7=e=>Array.isArray(e)?e:[e],qPe=e=>Array.isArray(e)?e.filter(Boolean):[];function U7(e,t){if(!c7(e)&&!Array.isArray(e))return e;if(M7(t)&&Object.prototype.hasOwnProperty.call(e,t))return delete e[t],e;let n=Array.isArray(t)?t:x7(t)?[t]:u7(t);if(n.some(e=>b7.includes(String(e))))return e;let r=n.length===1?e:function(e,t){let n=t.length-1,r=0;for(;r<n;){if(o7(e)){e=void 0;break}e=e[t[r]],r++}return e}(e,n),i=n.length-1,a=n[i];return r&&(c7(r)||Array.isArray(r))&&delete r[a],i!==0&&(c7(r)&&L7(r)||Array.isArray(r)&&function(e){for(let t in e)if(e.hasOwnProperty(t)&&!S7(e[t]))return!1;return!0}(r))&&U7(e,n.slice(0,-1)),e}var JPe=()=>{let e=new Set,t=0;return{get observers(){return Array.from(e)},next:n=>{let r=e;t++;for(let e of r)e.next&&e.next(n);r===e&&t--},subscribe:n=>(e.add(n),{unsubscribe:()=>{t&&=(e=new Set(e),0),e.delete(n)}}),unsubscribe:()=>{e=new Set,t=0}}};function YPe(e,t){let n=Array.isArray(e)?[]:{};for(let r in e)if(Object.prototype.hasOwnProperty.call(e,r)){let i=e[r],a=t[r];i&&(c7(i)||Array.isArray(i))&&a?n[r]=YPe(i,a):e[r]&&(n[r]=a)}return n}var XPe=(e,t)=>e!==null&&s7(e)&&Object.prototype.hasOwnProperty.call(e,t),W7=(e,t)=>{if(!t)return!1;let n=e;for(let r of x7(t)?[t]:u7(t)){if(!XPe(n,r))return XPe(e,t);n=n[r]}return!0},G7=e=>e.type===`select-multiple`,K7=e=>R7(e)&&e.isConnected;function ZPe(e){return Array.isArray(e)||c7(e)}function QPe(e,t,n=``,r=[]){for(let i in e){let a=n?`${n}.${i}`:i,o=e[i];ZPe(o)&&ZPe(C7(t,a))?QPe(o,t,a,r):o&&r.push(a)}return r}function $Pe(e){return Array.isArray(e)||c7(e)&&!(e=>{for(let t in e)if(T7(e[t]))return!0;return!1})(e)}function eFe(e,t){return!(!e||!(`_f`in e)||t&&t.has(e._f.name))}function tFe(e){return Array.isArray(e)?!e.some(e=>!S7(e)):!Object.keys(e).length}function q7(e,t){Array.isArray(e)?e[t]=void 0:delete e[t]}function J7(e,t={},n,r){for(let i in e){let a=e[i],o=n&&n[i];$Pe(a)&&!eFe(o,r)?(t[i]=Array.isArray(a)?[]:{},J7(a,t[i],o,r),tFe(t[i])&&q7(t,i)):S7(a)||(t[i]=!0)}return t}function Y7(e,t,n,r,i){n||=J7(t,Array.isArray(o7(t)?e:t)?[]:{},r,i);for(let a in e){let o=e[a],s=r&&r[a];$Pe(o)&&!eFe(s,i)?(S7(t)||k7(n[a])?n[a]=J7(o,Array.isArray(o)?[]:{},s,i):Y7(o,o7(t)?{}:t[a],n[a],s,i),tFe(n[a])&&q7(n,a)):A7(o,o7(t)?void 0:t[a])?q7(n,a):n[a]=!0}return n}var X7=(e,{valueAsNumber:t,valueAsDate:n,setValueAs:r})=>S7(e)?e:t?e===``?NaN:e&&+e:n&&M7(e)?new Date(e):r?r(e):e;function nFe(e){let t=e.ref;return i7(t)?t.files:z7(t)?WPe(e.refs).value:G7(t)?[...t.selectedOptions].filter(e=>!e.disabled&&!e.closest?.call(e,`optgroup[disabled]`)).map(({value:e})=>e):r7(t)?HPe(e.refs).value:X7(t.value,e)}var Z7=e=>S7(e)?e:B7(e)?e.source:c7(e)?B7(e.value)?e.value.source:e.value:e,rFe=`AsyncFunction`,iFe=e=>{if(!e||!e.validate)return!1;if(T7(e.validate))return e.validate.constructor.name===rFe;if(c7(e.validate)){for(let t in e.validate)if(e.validate[t].constructor.name===rFe)return!0}return!1};function aFe(e,t,n){let r=C7(e,n);if(r&&(r.type||r.message)||Array.isArray(r))return{error:r,name:n};let i=n.split(`.`);for(;i.length;){let r=i.join(`.`),a=C7(t,r),o=C7(e,r);if(a&&!Array.isArray(a)&&n!==r)return{name:n};if(o&&o.type)return{name:r,error:o};if(o&&o.root&&o.root.type)return{name:`${r}.root`,error:o.root};i.pop()}return{name:n}}var oFe=(e,t,n)=>n?e===t||e.startsWith(t+`.`):e.startsWith(t)||t.startsWith(e),sFe=(e,t,n)=>{if(!e||!t||e===t)return!0;if(!Array.isArray(e))return oFe(e,t,n);for(let r of e)if(r&&oFe(r,t,n))return!0;return!1},Q7={mode:OPe,reValidateMode:DPe,shouldFocusError:!0},cFe={submitCount:0,isDirty:!1,isReady:!1,isValidating:!1,isSubmitted:!1,isSubmitting:!1,isSubmitSuccessful:!1,isValid:!1,touchedFields:{},dirtyFields:{},validatingFields:{}};function lFe(e={}){let t={...Q7,...e},n={...f7(cFe),isLoading:T7(t.defaultValues),errors:f7(t.errors)||{},disabled:t.disabled||!1},r={},i=(c7(t.defaultValues)||c7(t.values))&&f7(t.defaultValues||t.values)||{},a=t.shouldUnregister?{}:f7(i),o={action:!1,actionArrayLengths:new Map,fieldArrayVersion:0,mount:!1,watch:!1,keepIsValid:!1},s=!1,c={mount:new Set,disabled:new Set,unMount:new Set,array:new Set,watch:new Set,registerName:new Set},l={},u={},d=new Set,f=P7(t.mode),p=P7(t.reValidateMode),m={isDirty:!1,dirtyFields:!1,validatingFields:!1,touchedFields:!1,isValidating:!1,isValid:!1,errors:!1},h={...m},g={},_=(...e)=>e.some(e=>h[e]||g[e]),v=e=>{for(let t of d)if(sFe(t.name,e,t.exact))return!0;return!1},y={array:JPe(),state:JPe()},b=0,x=0,S=0,C=0,w={},T=t.criteriaMode===m7,E=(e,t)=>n=>{clearTimeout(u[e]),u[e]=setTimeout(t,n)},D=e=>{clearTimeout(u[e]),delete u[e],delete l[e]},O=e=>{D(e);let t=`${e}.`;for(let e of Object.keys(l))e.startsWith(t)&&D(e)},k=async e=>{if(!o.keepIsValid&&!t.disabled&&(_(`isValid`)||e)){let i=++b,a=S,o;if(t.resolver?(o=L7((await ee(void 0,!0)).errors),i===b&&N()):o=await V({fields:r,onlyCheckValid:!0,eventType:`valid`}),i!==b)return;if(a!==S)return k(e);o!==n.isValid&&y.state.next({isValid:o})}},A=(e,t)=>{let r=[...e];if(!r.some(e=>e&&(t?!0!==C7(n.validatingFields,e):W7(n.validatingFields,e))))return;let i=f7(n.validatingFields);for(let e of r)e&&(t?E7(i,e,!0):U7(i,e));A7(n.validatingFields,i)||(n.validatingFields=i)},j=(e,t)=>w[e]>t,M=(e,t)=>e.filter(e=>!j(e,t)),N=(e,r)=>{!t.disabled&&_(`isValidating`,`validatingFields`)&&(A(e||c.mount,r),y.state.next({validatingFields:n.validatingFields,isValidating:!L7(n.validatingFields)}))},P=()=>{n.dirtyFields=Y7(i,a,void 0,r,c.array)},F=e=>{for(let t of c.array)if(e.startsWith(`${t}.`))return void o.fieldArrayVersion++},I=(e,t)=>{E7(n.errors,e,t),n.errors={...n.errors},y.state.next({errors:n.errors})},L=e=>x7(e)?[e]:u7(e),R=(e,l,u,d)=>{let f=C7(r,e);if(f){if((e=>{let t=L(e),n=a,r=i;for(let e=0;e<t.length-1;e++){let i=t[e];if(n=o7(n)?n:n[i],r=o7(r)?r:r[i],n===null&&r!==null)return!0}return!1})(e)||(e=>{if(!o.actionArrayLengths.size)return!1;let t=L(e),n=a,r=``,i=-1,s=0;for(let e=0;e<t.length;e++){if(o7(n))return!1;let a=t[e];if(r=r?`${r}.${a}`:a,Array.isArray(n)&&+a>=n.length)return i!==-1&&(e!==i||+a<s);if(o.actionArrayLengths.has(r)&&(i=e+1,s=o.actionArrayLengths.get(r)),n=n[a],S7(n)&&i!==-1&&e>i&&+t[i]<s)return!0}return!1})(e))return;let r=S7(C7(a,e)),p=C7(a,e,S7(u)?C7(i,e):u),m=!!d&&!n.isReady&&(e=>r7(e)?e.checked!==e.defaultChecked:e.type===`select-one`||G7(e)?(e=>{let t=[...e.options];return!e.multiple&&e.size<2&&!t.some(e=>e.defaultSelected)?e.selectedIndex!==t.findIndex(e=>!e.disabled&&!e.parentElement?.matches(`optgroup[disabled]`)):t.some(e=>e.selected!==e.defaultSelected)})(e):!z7(e)&&e.type!==`range`&&e.type!==`color`&&`defaultValue`in e&&e.value!==e.defaultValue)(d);if(S7(p)||d&&d.defaultChecked||m||l){let t=l?p:nFe(f._f);S7(t)&&(e=>{let t=a;for(let n of L(e)){if(Array.isArray(t)&&+n>=t.length)return!0;t&&=t[n]}return!1})(e)||(_(`dirtyFields`)&&!A7(C7(a,e),t)&&(s=!0),E7(a,e,t),m&&z(e,t))}else U(e,p);o.mount&&!o.action&&(t.resolver&&_(`isValidating`,`validatingFields`)?Promise.resolve().then(()=>k()):k(),r&&n.isDirty&&_(`isDirty`)&&(H()||(n.isDirty=!1,y.state.next({...n}))),t.shouldUnregister&&r&&!S7(C7(a,e))&&F7(e,c)&&(o.watch=!0))}},z=(e,o,l,u,d)=>{let f=!1,p=!1,m={name:e};if(!t.disabled||!0===u){if(!l||u){let t=A7(C7(i,e),o);if(_(`isDirty`)&&(p=n.isDirty,n.isDirty=m.isDirty=!t||H(),f=p!==m.isDirty),p=!!C7(n.dirtyFields,e),t)U7(n.dirtyFields,e);else{let t=C7(i,e),a=C7(r,e),s=!!(a&&a._f&&!c.array.has(e)||!c7(t)&&!Array.isArray(t))||Y7(t,o,void 0,a,c.array);E7(n.dirtyFields,e,s)}let l=!1;if(s||t&&(_(`isDirty`)?n.isDirty:H())){s=!1;let e=Y7(i,a,void 0,r,c.array);A7(n.dirtyFields,e)||(l=!0,((e,t)=>{for(let t in e)delete e[t];Object.assign(e,t)})(n.dirtyFields,e))}m.dirtyFields=n.dirtyFields,f||=_(`dirtyFields`)&&(l||p!==!t)}if(l){let t=W7(n.touchedFields,e)?C7(n.touchedFields,e):void 0;t||(E7(n.touchedFields,e,l),m.touchedFields=n.touchedFields,f||=_(`touchedFields`)&&t!==l)}f&&d&&y.state.next(m)}return f?m:{}},ee=async(e,n)=>(N(e,!0),await t.resolver(a,t.context,((e,t,n,r)=>{let i={};for(let n of e){let e=C7(t,n);e&&E7(i,n,f7(e._f))}return{criteriaMode:n,names:[...e],fields:i,shouldUseNativeValidation:r}})(e||c.mount,r,t.criteriaMode,t.shouldUseNativeValidation&&!n))),B=async({name:e,eventType:r,onlyCheckValid:i})=>{if(t.validate){let o=S,s=++x,c=await t.validate({formValues:a,formState:n,name:e,eventType:r});if(o!==S||r!==EPe&&s!==x)return!0;if(i&&(c7(c)?Object.values(c).some(Boolean):M7(c)||!c))return!1;if(c7(c)){let e=!0;le(v7);for(let t in c){let n=c[t];n&&(e=!1,ue(`${v7}.${t}`,{message:M7(n.message)?n.message:``,type:n.type||_7}))}return e}return M7(c)||!c?(le(v7),ue(v7,{message:c||``,type:_7}),!1):(le(v7),!0)}return!0},V=async({fields:e,onlyCheckValid:i,name:o,eventType:s,context:l={valid:!0,runRootValidation:!1}})=>{let u=S;if(t.validate&&!l.runRootValidation&&(l.runRootValidation=!0,!await B({name:o,eventType:s,onlyCheckValid:i})&&(l.valid=!1,i)))return l.valid;for(let o in e){let d=e[o];if(d){let{_f:e,...f}=d;if(e){let o=c.array.has(e.name),s=iFe(e),f=_(`isValidating`,`validatingFields`);s&&f&&N([e.name],!0);let p=C,m=await KPe(d,c.disabled,a,T,t.shouldUseNativeValidation&&!i,o);if(u!==S)return l.valid;if(s&&f&&N(M([e.name],p)),!C7(r,e.name)||j(e.name,p))continue;if(m[e.name]&&(l.valid=!1,i))break;if(i||(D(e.name),C7(m,e.name)?o?RPe(n.errors,m,e.name):E7(n.errors,e.name,m[e.name]):U7(n.errors,e.name)),t.shouldUseNativeValidation&&m[e.name]){l.hasNativeError=!0;break}}if(!L7(f)&&await V({context:l,onlyCheckValid:i,fields:f,name:o,eventType:s}),l.hasNativeError||i&&!l.valid)break}}return l.valid},H=(e,t)=>(e&&!S7(t)&&E7(a,e,t),!A7(o.mount?a:i,i)),te=(e,t,n)=>{let r=o.mount?a:S7(t)||!S7(e)?i:t;return N7(e,c,S7(e)?{...r}:r,n,t)},U=(e,t,n={},i=!1,o=!1,s=!1)=>{let c=C7(r,e),l=t;if(c){let n=c._f;if(n){if(!n.disabled&&E7(a,e,X7(t,n)),l=R7(n.ref)&&o7(t)?``:t,G7(n.ref)){let e=o7(t)?[]:H7(t);[...n.ref.options].forEach(t=>t.selected=e.includes(t.value))}else n.refs?r7(n.ref)?n.refs.forEach(e=>{e.defaultChecked&&e.disabled||(e.checked=Array.isArray(l)?!S7(e.value)&&l.includes(e.value):l===e.value||!!l)}):n.refs.forEach(e=>e.checked=e.value===l):i7(n.ref)?n.ref.value=``:(n.ref.value=l,n.ref.type||o||s||y.state.next({name:e,values:i?a:v(e)?f7(a):void 0}))}}(n.shouldDirty||n.shouldTouch)&&z(e,c&&c._f&&!c._f.disabled&&(c._f.valueAsNumber||c._f.valueAsDate||c._f.setValueAs)?X7(t,c._f):l,n.shouldTouch,n.shouldDirty,!o),n.shouldValidate&&se(e,{delayError:n.delayError}),n.shouldValidate&&c&&c._f&&c._f.deps&&(!Array.isArray(c._f.deps)||c._f.deps.length>0)&&se(c._f.deps)},ne=(e,t,n,i=!1,o=!1,s=!1)=>{for(let l in t){if(!Object.prototype.hasOwnProperty.call(t,l))continue;let u=t[l],d=e+`.`+l,f=C7(r,d);c.array.has(d)&&y.array.next({name:d,values:i?a:f7(a)}),f&&f._f&&c7(u)?(ne(d,u,{},i,o,s),U(d,u,n,i,o,s)):(c.array.has(e)||c7(u)||f&&!f._f)&&!a7(u)?ne(d,u,n,i,o,s):U(d,u,n,i,o,s)}},re=(e,t,i,s,l=!1)=>{let u=C7(r,e),d=c.array.has(e),f=s?t:f7(t),p=A7(C7(a,e),f);if(p||(F(e),E7(a,e,f)),d)y.array.next({name:e,values:s?a:f7(a)}),_(`isDirty`,`dirtyFields`)&&i.shouldDirty&&(P(),n.isDirty=H(e,f),l||y.state.next({name:e,dirtyFields:n.dirtyFields,isDirty:n.isDirty})),i.shouldValidate&&se(e,{delayError:i.delayError});else{let t=Array.isArray(f)&&!f.length||L7(f),n=!p&&!l;!u||u._f||o7(f)||t?U(e,f,i,s,l,n):ne(e,f,i,s,l,n)}if(!p&&!l){let t=F7(e,c),r=o.mount||t?e:void 0,i=d?[]:((e,t)=>{let n=t.split(`.`),r=[],i=n[0];for(let t=1;t<n.length;i+=`.`+n[t++])!isNaN(+n[t])&&e.has(i)&&r.push(`${i}.${n[t]}`);return r})(c.array,e),l=s?a:v(r)||i.some(v)?f7(a):void 0;y.state.next({...t&&n,name:r,values:l});for(let e of i)y.state.next({name:e,values:l&&f7(a)})}},ie=(e,t,n={})=>re(e,t,n,!1),ae=async e=>{o.mount=!0;let i=e.target,s=i.name,u=!0,d=C7(r,s),m=C,h=S,g=e=>{u=!!C7(r,s)&&!j(s,m)&&A7(e,C7(a,s,e))};if(d){let C,w;o.keepIsValid=!1;let O=!1,A=i.type?nFe(d._f):l7(e),j=e.type===TPe||e.type===`focusout`,P=!((x=d._f).mount&&(x.required||!S7(x.required)&&!1!==x.required||!S7(x.min)||!S7(x.max)||!S7(x.maxLength)||!S7(x.minLength)||x.pattern||x.validate)||t.validate||t.resolver||C7(n.errors,s)||d._f.deps),L=P||((e,t,n,r,i)=>!i.isOnAll&&(!n&&i.isOnTouch?!(t||e):(n?r.isOnBlur:i.isOnBlur)?!e:!(n?r.isOnChange:i.isOnChange)||e))(j,C7(n.touchedFields,s),n.isSubmitted,p,f),R=F7(s,c,j);!j&&F(s),E7(a,s,f7(A)),j?i&&i.readOnly||(d._f.onBlur&&d._f.onBlur(e),Object.prototype.hasOwnProperty.call(l,s)&&(O=!0,l[s](0))):d._f.onChange&&d._f.onChange(e);let H=z(s,A,j),te=!L7(H)||R;if(!j&&y.state.next({name:s,type:e.type,...v(s)?{values:f7(a)}:{}}),L)return P&&n.isValid||!_(`isValid`)||(t.mode===`onBlur`?j&&k():j||k()),te&&y.state.next({name:s,...R?{}:H});if(!t.resolver&&t.validate&&(await B({name:s,eventType:e.type}),h!==S))return;if(!j&&R&&y.state.next({...n}),t.resolver){let e=S,{errors:t}=await ee([s]);if(e!==S)return;if(N(M([s],m)),g(A),!u)return void(!L7(H)&&y.state.next(H));let i=aFe(n.errors,r,s),a=aFe(t,r,i.name||s);C=a.error,s=a.name,w=L7(t)}else{let n=S,i=++b;if(N([s],!0),C=(await KPe(d,c.disabled,a,T,t.shouldUseNativeValidation))[s],n!==S)return;if(N(M([s],m)),g(A),u){if(C)w=!1;else if(_(`isValid`)){if(w=await V({fields:r,onlyCheckValid:!0,name:s,eventType:e.type}),n!==S)return;g(A),i!==b&&(w=void 0)}}}u&&(d._f.deps&&(!Array.isArray(d._f.deps)||d._f.deps.length>0)&&se(d._f.deps),((e,r,i,a)=>{let o=C7(n.errors,e),s=_(`isValid`)&&w7(r)&&n.isValid!==r;if(t.delayError&&i?(l[e]=E(e,()=>I(e,i)),l[e](t.delayError)):(D(e),i?E7(n.errors,e,i):U7(n.errors,e),n.errors={...n.errors}),(i?!A7(o,i,!0):o)||!L7(a)||s){let t={...a,...s&&w7(r)?{isValid:r}:{},errors:n.errors,name:e};y.state.next(t)}})(s,w,C,H),O&&Object.prototype.hasOwnProperty.call(l,s)&&l[s](0))}var x},oe=(e,t)=>{if(C7(n.errors,t)&&e.focus)return e.focus(),1},se=async(e,i={})=>{let a,s;o.keepIsValid=!1;let u=H7(e),d=S;if(t.resolver){let t=await(async e=>{let t=S,i=C,a=e?e.filter(e=>C7(r,e)):[],{errors:o}=await ee(e);if(t!==S)return o;if(N(M(e||[...c.mount],i)),e){for(let t of e){if(a.includes(t)&&(!C7(r,t)||j(t,i))){U7(o,t);continue}let e=C7(o,t);O(t);let s=c.array.has(t)&&c7(e)&&!Object.keys(e).some(e=>!Number.isNaN(Number(e))),l=C7(r,t),u=c7(l)&&Object.keys(l).some(e=>e!==`_f`);s?RPe(n.errors,{[t]:e},t):e&&(e.type||e.message)||Array.isArray(e)||c7(e)&&u?E7(n.errors,t,e):U7(n.errors,t)}n.errors={...n.errors}}else{Object.keys(l).forEach(D);for(let e of c.mount)if(j(e,i)){let t=C7(n.errors,e);t?E7(o,e,t):U7(o,e)}n.errors=o}return o})(S7(e)?e:u);a=L7(t),s=e?!u.some(e=>C7(t,e)):a}else if(e){let i=u.map(e=>{let t=C7(r,e);return t&&t._f?{[e]:t}:t}),a=!t.validate||await B({name:e,eventType:p7});s=(await Promise.all(i.map(e=>V({fields:e,context:{valid:!0,runRootValidation:!0},eventType:p7})))).every(Boolean)&&a,(s||n.isValid)&&k()}else s=a=await V({fields:r,name:e,eventType:p7});if(d!==S)return s;if(i.delayError&&t.delayError&&M7(e)){let r=C7(n.errors,e);r?(U7(n.errors,e),l[e]=E(e,()=>I(e,r)),l[e](t.delayError)):D(e)}if(i.shouldTouch){let t=e=>{!c.array.has(e)&&E7(n.touchedFields,e,!0)};for(let n of e?u:c.mount){let e=C7(r,n);c7(e)||Array.isArray(e)?I7(r,(e,n)=>t(n),[n]):t(n)}}return n.errors={...n.errors},y.state.next({...!M7(e)||_(`isValid`)&&a!==n.isValid?{}:{name:e},...t.resolver||!e?{isValid:a}:{},...i.shouldTouch&&_(`touchedFields`)?{touchedFields:n.touchedFields}:{},errors:n.errors}),i.shouldFocus&&!s&&I7(r,oe,e?u:c.mount),s},W=(e,t)=>{let r=t||n,i=C7(r.errors,e);return{invalid:!!i,isDirty:!!C7(r.dirtyFields,e),error:i,isValidating:!!C7(r.validatingFields,e),isTouched:!!C7(r.touchedFields,e)}},ce=(e,n)=>t.shouldUseNativeValidation&&I7(e,(e,t,n)=>(n.refs||[e]).forEach(e=>T7(e.setCustomValidity)&&e.setCustomValidity(``)),n),le=e=>{let t=e?H7(e):void 0;t?t.forEach(e=>{O(e),ce(r,[e]),U7(n.errors,e),n.errors={...n.errors},y.state.next({name:e,errors:n.errors})}):(Object.keys(l).forEach(D),ce(r),n.errors={},y.state.next({errors:n.errors}))},ue=(e,t,i)=>{O(e);let a=C7(r,e,{_f:{}}),o=a._f&&a._f.ref,{ref:s,message:c,type:l,types:u,...d}=C7(n.errors,e)||{};if(E7(n.errors,e,{...d,...t,ref:o}),n.errors={...n.errors},y.state.next({name:e,errors:n.errors,isValid:!1}),i&&i.shouldFocus){let e=a._f?.refs?a._f.refs.find(e=>!e.disabled)||a._f.refs[0]:o;e&&e.focus&&e.focus()}},de=e=>{let t={name:e.name,exact:e.exact};e.formState&&e.formState.values&&d.add(t);let{unsubscribe:r}=y.state.subscribe({next:t=>{if(sFe(e.name,t.name,e.exact)&&((e,t,n)=>{let r=Object.keys(e).filter(e=>e!==`name`);return!r.length||n&&r.length>=Object.keys(t).length||r.find(e=>t[e]===(!n||m7))})(t,e.formState||h,e.reRenderRoot)){let r=t.values||{...a};e.callback({...n,...t,validatingFields:n.validatingFields,isValidating:n.isValidating,values:r,defaultValues:i})}}});return()=>{d.delete(t),r()}},fe=(e,o={})=>{let s=e?H7(e):[...c.mount],l=new Set(s);if(e)for(let e of c.mount)s.some(t=>e.startsWith(`${t}.`))&&l.add(e);o.keepIsValidating||A(l);for(let e of l)c.mount.delete(e),c.array.delete(e),c.disabled.delete(e),U7(r,e),!o.keepValue&&U7(a,e),o.keepError||(O(e),U7(n.errors,e)),!o.keepDirty&&U7(n.dirtyFields,e),!o.keepTouched&&U7(n.touchedFields,e),!t.shouldUnregister&&!o.keepDefaultValue&&U7(i,e);o.keepError||(n.errors={...n.errors}),d.size&&y.state.next({values:f7(a)}),y.state.next({...n,...o.keepDirty?{}:{isDirty:H()},...o.keepIsValidating?{}:{isValidating:!L7(n.validatingFields)}}),!o.keepIsValid&&k()},pe=({disabled:e,name:t})=>{if(w7(e)&&o.mount||e||c.disabled.has(t)){let n=c.disabled.has(t)!==!!e;e?c.disabled.add(t):c.disabled.delete(t),n&&o.mount&&!o.action&&k()}},me=(e,n={})=>{let a=C7(r,e),s=w7(n.disabled)||w7(t.disabled),l=!c.registerName.has(e)&&a&&a._f&&!a._f.mount;if(a&&a._f||(w[e]=++C),E7(r,e,{...a||{},_f:{...a&&a._f?a._f:{ref:{name:e}},name:e,mount:!0,...n}}),c.mount.add(e),a&&a._f){let t=C7(r,e);for(let e of jPe)e in n||delete t._f[e]}return pe({disabled:w7(n.disabled)?n.disabled:t.disabled,name:e}),a&&!l||R(e,!0,n.value),{...s?{disabled:n.disabled||t.disabled}:{},...t.progressive?{required:!!Z7(n.required),min:Z7(n.min),max:Z7(n.max),minLength:Z7(n.minLength),maxLength:Z7(n.maxLength),pattern:Z7(n.pattern)}:{},name:e,onChange:ae,onBlur:ae,ref:s=>{if(s){c.registerName.add(e),me(e,n),c.registerName.delete(e),a=C7(r,e);let t=S7(s.value)&&s.querySelectorAll&&s.querySelectorAll(`input,select,textarea`)[0]||s,o=(e=>z7(e)||r7(e))(t),l=a._f.refs||[];if(o?l.find(e=>e===t):t===a._f.ref)return;let u={...a._f};o?(u.refs=[...l.filter(K7),t,...Array.isArray(C7(i,e))?[{}]:[]],u.ref={type:t.type,name:e}):(u.ref=t,delete u.refs),E7(r,e,{_f:u}),R(e,!1,void 0,t)}else a=C7(r,e,{}),a._f&&(a._f.mount=!1),(t.shouldUnregister||n.shouldUnregister)&&(!CPe(c.array,e)||!o.action)&&c.unMount.add(e)}}},he=()=>t.shouldFocusError&&!t.shouldUseNativeValidation&&I7(r,oe,c.mount),ge=(e,i)=>async o=>{let s,u,d=!1;o&&(o.preventDefault&&o.preventDefault(),o.persist&&o.persist());let f=f7(a);y.state.next({isSubmitting:!0});let p=S,m=e=>{throw p===S&&y.state.next({isSubmitting:!1}),e};if(t.resolver){let e;try{e=await ee()}catch(e){m(e)}let{errors:t,values:r}=e;if(p!==S)return;N(),Object.keys(l).forEach(D),n.errors=t,f=f7(r)}else{try{await V({fields:r,eventType:EPe})}catch(e){m(e)}if(p!==S)return;U7(n.errors,y7),n.errors={...n.errors}}if(c.disabled.size&&(c7(f)||Array.isArray(f)))for(let e of c.disabled)U7(f,e);if(L7(n.errors)){y.state.next({errors:{}});try{s=await e(f,o)}catch(e){d=!0,u=e}}else{if(i)try{await i({...n.errors},o)}catch(e){m(e)}p===S&&(he(),setTimeout(he))}if(p===S&&y.state.next({isSubmitted:!0,isSubmitting:!1,isSubmitSuccessful:L7(n.errors)&&!d,submitCount:n.submitCount+1,errors:n.errors}),d)throw u;return s},_e=(e,u={})=>{S++;let d=e?f7(e):i,f=f7(d),p=L7(e),m=f,g=r,_=c.array;if(Object.keys(l).forEach(D),u.keepDefaultValues||(i=d),!u.keepValues){if(u.keepDirtyValues){let e=new Set([...c.mount,...QPe(Y7(i,a,void 0,g,_),n.dirtyFields)]);for(let t of e){let e=C7(n.dirtyFields,t),r=C7(a,t),i=C7(m,t);e&&!S7(r)?E7(m,t,r):e||S7(i)||ie(t,i)}}else{if(d7&&S7(e))for(let e of c.mount){let t=C7(r,e);if(t&&t._f){let e=Array.isArray(t._f.refs)?t._f.refs[0]:t._f.ref;if(R7(e)){let t=e.closest(`form`);if(t){T7(t.reset)?t.reset():HTMLFormElement.prototype.reset.call(t);break}}}}if(u.keepFieldsRef)for(let e of c.mount)ie(e,C7(m,e));else r={}}if(t.shouldUnregister){if(a=u.keepDefaultValues?f7(m):{},u.keepFieldsRef)for(let e of c.mount)E7(a,e,C7(m,e))}else a=f7(m);y.array.next({values:{...m}}),y.state.next({name:void 0,type:void 0,values:{...m}})}c={mount:u.keepDirtyValues||u.keepFieldsRef?c.mount:new Set,unMount:new Set,array:new Set,registerName:new Set,disabled:u.keepValues||u.keepDirtyValues||u.keepFieldsRef?new Set([...c.disabled].filter(e=>C7(r,e))):new Set,watch:new Set,watchAll:!1,focus:``},o.mount=!(h.isValid&&!u.keepIsValid&&!u.keepValues&&!u.keepDirtyValues&&(t.shouldUnregister||L7(m))),o.watch=!!t.shouldUnregister,o.keepIsValid=!!u.keepIsValid,o.action=!1,o.actionArrayLengths.clear(),s=!1,u.keepErrors||(ce(g),n.errors={}),y.state.next({submitCount:u.keepSubmitCount?n.submitCount:0,isDirty:!p&&(u.keepDirty?n.isDirty:u.keepValues?H():!(!u.keepDefaultValues||!e||A7(e,i))),isSubmitted:!!u.keepIsSubmitted&&n.isSubmitted,dirtyFields:p?{}:u.keepDirtyValues?u.keepDefaultValues&&a?Y7(i,a,void 0,g,_):n.dirtyFields:u.keepDefaultValues&&e?Y7(i,e,void 0,g,_):u.keepDirty?n.dirtyFields:u.keepValues?Y7(i,a,void 0,g,_):{},touchedFields:u.keepTouched?n.touchedFields:{},...u.keepIsValidating||!n.isValidating&&L7(n.validatingFields)?null:{validatingFields:{},isValidating:!1},errors:u.keepErrors?n.errors:{},isSubmitSuccessful:!!u.keepIsSubmitSuccessful&&n.isSubmitSuccessful,isSubmitting:!1,defaultValues:i})},ve=(e,n)=>_e(T7(e)?e(a):e,{...t.resetOptions,...n});y.state.subscribe({next:e=>{let{name:t,type:r,values:i,...a}=e;Object.keys(a).length&&(n={...n,...a})}});let ye={control:{register:me,unregister:fe,getFieldState:W,handleSubmit:ge,setError:ue,_subscribe:de,_runSchema:ee,_updateIsValidating:N,_focusError:he,_getWatch:te,_getDirty:H,_setValid:k,_setFieldArray:(e,i=[],c,l,u=!0,d=!0)=>{if(l&&c&&!t.disabled){o.action=!0,o.keepIsValid=!1;let t=C7(r,e),a=t&&t._f,f=a?Object.assign([],t):t;if(o.actionArrayLengths.has(e)||o.actionArrayLengths.set(e,Array.isArray(f)?f.length:0),d&&Array.isArray(f)){let t=c(f,l.argA,l.argB)||f;a?E7(r,e,{...t,_f:a}):u&&E7(r,e,t)}let p=C7(n.errors,e);if(d&&Array.isArray(p)){let t=p.root,r=c(p,l.argA,l.argB)||p;t&&(r.root=t),u&&E7(n.errors,e,r),((e,t)=>{let n=C7(e,t);!qPe(n).length&&(!n||!n.root)&&U7(e,t)})(n.errors,e),n.errors={...n.errors}}let m=C7(n.touchedFields,e),h=d&&Array.isArray(m);if(h){let t=c(m,l.argA,l.argB);u&&E7(n.touchedFields,e,t)}let g=C7(n.dirtyFields,e);if(d&&Array.isArray(g)){let t=c(g,l.argA,l.argB)||g;u&&E7(n.dirtyFields,e,t)}_(`dirtyFields`)?P():s=!0,y.state.next({name:e,isDirty:H(e,i),dirtyFields:n.dirtyFields,...h&&{touchedFields:n.touchedFields},errors:n.errors,isValid:n.isValid})}else E7(a,e,i)},_setDisabledField:pe,_setErrors:e=>{Object.keys(l).forEach(D);let t=!L7(e);n.errors=f7(e),y.state.next({errors:n.errors,...t?{isValid:!1}:{}}),!t&&o.mount&&k()},_getFieldArray:e=>qPe(C7(o.mount?a:i,e,t.shouldUnregister?C7(i,e,[]):[])),_reset:_e,_resetDefaultValues:()=>T7(t.defaultValues)&&t.defaultValues().then(e=>{ve(e,t.resetOptions),y.state.next({isLoading:!1})}),_removeUnmounted:()=>{for(let e of c.unMount){let t=C7(r,e);t&&(t._f.refs?t._f.refs.every(e=>!K7(e)):!K7(t._f.ref))&&fe(e)}c.unMount=new Set},_disableForm:e=>{w7(e)&&(y.state.next({disabled:e}),I7(r,(t,n)=>{let i=C7(r,n);i&&(t.disabled=i._f.disabled||e,Array.isArray(i._f.refs)&&i._f.refs.forEach(t=>{t.disabled=i._f.disabled||e}))},0))},_subjects:y,_proxyFormState:h,get _fields(){return r},get _formValues(){return a},get _state(){return o},set _state(e){o=e},get _defaultValues(){return i},get _names(){return c},set _names(e){c=e},get _formState(){return n},get _options(){return t},set _options(e){t={...t,...e},f=P7(t.mode),p=P7(t.reValidateMode),T=t.criteriaMode===m7}},subscribe:e=>{o.mount=!0;let t=Object.keys(e.formState||{}).filter(t=>e.formState&&e.formState[t]);for(let e of t)g[e]=(g[e]||0)+1;let n=de({...e,formState:{...m,...e.formState}});return()=>{for(let e of t.splice(0))g[e]--;n()}},trigger:se,register:me,handleSubmit:ge,watch:(e,t)=>{if(T7(e)){let n={};d.add(n);let{unsubscribe:r}=y.state.subscribe({next:n=>`values`in n&&e(n.values||te(void 0,t),n)});return{unsubscribe:()=>{d.delete(n),r()}}}return te(e,t,!0)},setValue:ie,setValues:(e,t={})=>{let r=T7(e)?e(a):e;if(!A7(a,r)||t.shouldValidate||t.shouldDirty||t.shouldTouch){a={...a,...r};for(let e of new Set([...c.mount,...c.array]))W7(r,e)&&re(e,C7(r,e),t,!0,!0);if(t.shouldDirty&&_(`isDirty`,`dirtyFields`))for(let e of Object.keys(r))z(e,a[e],!1,!0);y.state.next({...n,name:void 0,type:void 0,...d.size?{values:a}:{}}),t.shouldValidate&&k()}},getValues:(e,t)=>{let r=t?.dirtyFields?n.dirtyFields:t?.touchedFields?n.touchedFields:void 0,s=S7(e)&&!r?{...o.mount?a:i}:o.mount?a:i;return r&&(s=YPe(r,s)),S7(e)?s:M7(e)?C7(s,e):e.map(e=>C7(s,e))},getErrors:e=>S7(e)?{...n.errors}:M7(e)?C7(n.errors,e):e.map(e=>C7(n.errors,e)),reset:ve,resetField:(e,t={})=>{if(C7(r,e)){let a=++C;w[e]=a;for(let t of c.mount)t.startsWith(`${e}.`)&&(w[t]=a);A([e]),S7(t.defaultValue)?ie(e,f7(C7(i,e))):(ie(e,t.defaultValue),i=f7(i),E7(i,e,f7(t.defaultValue))),t.keepTouched||U7(n.touchedFields,e),t.keepDirty||(U7(n.dirtyFields,e),n.isDirty=S7(t.defaultValue)?H():H(e,f7(C7(i,e)))),t.keepError||(O(e),ce(r,[e]),U7(n.errors,e),n.errors={...n.errors},k()),y.state.next({...n,isValidating:!L7(n.validatingFields)})}},resetDefaultValues:(e,t={})=>{if(i=f7(e),!t.keepDirty){let e=Y7(i,a,void 0,r,c.array);n.dirtyFields=e,n.isDirty=!L7(e)}t.keepIsValid||k(),y.state.next({...n,defaultValues:i})},clearErrors:le,unregister:fe,setError:ue,setFocus:(e,t={})=>{let n=C7(r,e),i=n&&n._f;if(i){let e=i.refs?i.refs.find(e=>!e.disabled)||i.refs[0]:i.ref;e.focus&&setTimeout(()=>{e.focus(),t.shouldSelect&&T7(e.select)&&e.select()})}},getFieldState:W};return{...ye,formControl:ye}}var uFe={mode:Q7.mode,reValidateMode:Q7.reValidateMode,shouldFocusError:Q7.shouldFocusError,resolver:void 0,criteriaMode:void 0,delayError:void 0,shouldUnregister:void 0,shouldUseNativeValidation:void 0,context:void 0,progressive:void 0,resetOptions:void 0,validate:void 0};function $7(e,t,n){return(0,Q.isDateTime)(e)?e.isValid():Q.dateMath.isMathString(e)?Q.dateMath.isValid(e):(0,Q.dateTimeParse)(e,{roundUp:t,timeZone:n}).isValid()}function dFe(e){var t,n,r=``;if(typeof e==`string`||typeof e==`number`)r+=e;else if(typeof e==`object`){if(Array.isArray(e)){var i=e.length;for(t=0;t<i;t++)e[t]&&(n=dFe(e[t]))&&(r&&(r+=` `),r+=n)}else for(n in e)e[n]&&(r&&(r+=` `),r+=n)}return r}Z.default.createContext(null).displayName=`HookFormContext`;var e9=function(){for(var e,t,n=0,r=``,i=arguments.length;n<i;n++)(e=arguments[n])&&(t=dFe(e))&&(r&&(r+=` `),r+=t);return r},fFe=(e,t,n,r)=>{if(n===`length`||n===`prototype`||n===`arguments`||n===`caller`)return;let i=Object.getOwnPropertyDescriptor(e,n),a=Object.getOwnPropertyDescriptor(t,n);!pFe(i,a)&&r||Object.defineProperty(e,n,a)},pFe=function(e,t){return e===void 0||e.configurable||e.writable===t.writable&&e.enumerable===t.enumerable&&e.configurable===t.configurable&&(e.writable||e.value===t.value)},mFe=(e,t)=>`/* Wrapped ${e}*/\n${t}`,hFe=Object.getOwnPropertyDescriptor(Function.prototype,`toString`),gFe=Object.getOwnPropertyDescriptor(Function.prototype.toString,`name`),_Fe=2147483647,vFe=new WeakMap,t9=new WeakMap,yFe=new WeakMap;function bFe(e,{cacheKey:t,cache:n=new Map,maxAge:r}={}){if(r===0)return e;if(typeof r==`number`&&Number.isFinite(r)){if(r>_Fe)throw TypeError("The `maxAge` option cannot exceed 2147483647.");if(r<0)throw TypeError("The `maxAge` option should not be a negative number.")}let i=function(...a){let o=t?t(a):a[0],s=function(e,t){let n=e.get(t);if(n){if(!(n.maxAge<=Date.now()))return n;e.delete(t)}}(n,o);if(s)return s.data;let c=e.apply(this,a),l=typeof r==`function`?r(...a):r;if(l!==void 0&&l!==1/0){if(!Number.isFinite(l))throw TypeError("The `maxAge` function must return a finite number, `0`, or `Infinity`.");if(l<=0)return c;if(l>_Fe)throw TypeError("The `maxAge` function result cannot exceed 2147483647.")}if(n.set(o,{data:c,maxAge:l===void 0||l===1/0?1/0:Date.now()+l}),l!==void 0&&l!==1/0){let e=setTimeout(()=>{n.delete(o),t9.get(i)?.delete(e)},l);e.unref?.();let t=t9.get(i)??new Set;t.add(e),t9.set(i,t)}return c};return function(e,t,{ignoreNonConfigurable:n=!1}={}){let{name:r}=e;for(let r of Reflect.ownKeys(t))fFe(e,t,r,n);((e,t)=>{let n=Object.getPrototypeOf(t);n!==Object.getPrototypeOf(e)&&Object.setPrototypeOf(e,n)})(e,t),((e,t,n)=>{let r=n===``?``:`with ${n.trim()}() `,i=mFe.bind(null,r,t.toString());Object.defineProperty(i,"name",gFe);let{writable:a,enumerable:o,configurable:s}=hFe;Object.defineProperty(e,"toString",{value:i,writable:a,enumerable:o,configurable:s})})(e,t,r)}(i,e,{ignoreNonConfigurable:!0}),vFe.set(i,n),yFe.set(i,t??(e=>e[0])),i}function xFe(e){return typeof e==`string`}function SFe(e,t,n){return n.indexOf(e)===t}function CFe(e){return e.indexOf(`,`)===-1?e:e.split(`,`)}function n9(e){if(!e)return e;if(e===`C`||e===`posix`||e===`POSIX`)return`en-US`;if(e.indexOf(`.`)!==-1){var t=e.split(`.`)[0];return n9(t===void 0?``:t)}if(e.indexOf(`@`)!==-1){var n=e.split(`@`)[0];return n9(n===void 0?``:n)}if(e.indexOf(`-`)===-1||(r=e).toLowerCase()!==r)return e;var r,i=e.split(`-`),a=i[0],o=i[1];return`${a}-${(o===void 0?``:o).toUpperCase()}`}var wFe=bFe(function(e){var t=e===void 0?{}:e,n=t.useFallbackLocale,r=n===void 0||n,i=t.fallbackLocale,a=i===void 0?`en-US`:i,o=[];if(typeof navigator<`u`){for(var s=[],c=0,l=navigator.languages||[];c<l.length;c++){var u=l[c];s=s.concat(CFe(u))}var d=navigator.language,f=d&&CFe(d);o=o.concat(s,f)}return r&&o.push(a),o.filter(xFe).map(n9).filter(SFe)},{cacheKey:JSON.stringify}),TFe=bFe(function(e){return wFe(e)[0]||null},{cacheKey:JSON.stringify}),EFe=TFe,r9=new Map;function i9(e){return(t,n)=>function(e){return function(t,n){let r=t||EFe();r9.has(r)||r9.set(r,new Map);let i=r9.get(r);if(!i.has(e)){let t=new Intl.DateTimeFormat(r||void 0,e);i.set(e,t.format.bind(t))}return i.get(e)(n)}}(e)(t,function(e){let t=new Date(e);return new Date(t.setHours(12))}(n))}var DFe=i9({day:`numeric`}),OFe=i9({day:`numeric`,month:`long`,year:`numeric`}),kFe=i9({month:`long`}),AFe=i9({month:`long`,year:`numeric`}),jFe=i9({weekday:`short`}),MFe=i9({weekday:`long`}),a9=i9({year:`numeric`});function o9(e,t,n){return function(r,i=n){return t(e(r)+i)}}function s9(e){return function(t){return new Date(e(t).getTime()-1)}}function c9(e,t){return function(n){return[e(n),t(n)]}}function l9(e){if(e instanceof Date)return e.getFullYear();if(typeof e==`number`)return e;let t=Number.parseInt(e,10);if(typeof e==`string`&&!Number.isNaN(t))return t;throw Error(`Failed to get year from date: ${e}.`)}function u9(e){if(e instanceof Date)return e.getMonth();throw Error(`Failed to get month from date: ${e}.`)}function d9(e){if(e instanceof Date)return e.getDate();throw Error(`Failed to get year from date: ${e}.`)}function f9(e){let t=l9(e),n=t+(1-t)%100,r=new Date;return r.setFullYear(n,0,1),r.setHours(0,0,0,0),r}var NFe=o9(l9,f9,-100),PFe=o9(l9,f9,100),p9=s9(PFe),FFe=o9(l9,p9,-100),IFe=c9(f9,p9);function m9(e){let t=l9(e),n=t+(1-t)%10,r=new Date;return r.setFullYear(n,0,1),r.setHours(0,0,0,0),r}var LFe=o9(l9,m9,-10),h9=o9(l9,m9,10),g9=s9(h9),RFe=o9(l9,g9,-10),zFe=c9(m9,g9);function _9(e){let t=l9(e),n=new Date;return n.setFullYear(t,0,1),n.setHours(0,0,0,0),n}var BFe=o9(l9,_9,-1),v9=o9(l9,_9,1),y9=s9(v9),VFe=o9(l9,y9,-1),HFe=c9(_9,y9);function b9(e,t){return function(n,r=t){let i=l9(n),a=u9(n)+r,o=new Date;return o.setFullYear(i,a,1),o.setHours(0,0,0,0),e(o)}}function x9(e){let t=l9(e),n=u9(e),r=new Date;return r.setFullYear(t,n,1),r.setHours(0,0,0,0),r}var UFe=b9(x9,-1),S9=b9(x9,1),C9=s9(S9),WFe=b9(C9,-1),GFe=c9(x9,C9);function KFe(e,t){return function(n,r=t){let i=l9(n),a=u9(n),o=d9(n)+r,s=new Date;return s.setFullYear(i,a,o),s.setHours(0,0,0,0),e(s)}}function w9(e){let t=l9(e),n=u9(e),r=d9(e),i=new Date;return i.setFullYear(t,n,r),i.setHours(0,0,0,0),i}var T9=s9(KFe(w9,1)),qFe=c9(w9,T9);function JFe(e){return d9(C9(e))}var E9=`gregory`,YFe=`hebrew`,XFe=`islamic`,D9=`iso8601`,ZFe={gregory:[`en-CA`,`en-US`,`es-AR`,`es-BO`,`es-CL`,`es-CO`,`es-CR`,`es-DO`,`es-EC`,`es-GT`,`es-HN`,`es-MX`,`es-NI`,`es-PA`,`es-PE`,`es-PR`,`es-SV`,`es-VE`,`pt-BR`],hebrew:[`he`,`he-IL`],islamic:[`ar`,`ar-AE`,`ar-BH`,`ar-DZ`,`ar-EG`,`ar-IQ`,`ar-JO`,`ar-KW`,`ar-LY`,`ar-OM`,`ar-QA`,`ar-SA`,`ar-SD`,`ar-SY`,`ar-YE`,`dv`,`dv-MV`,`ps`,`ps-AR`]},O9=[0,1,2,3,4,5,6],QFe=O9[0],$Fe=O9[5],eIe=O9[6];function k9(e,t=D9){let n=e.getDay();switch(t){case D9:return(n+6)%7;case XFe:return(n+1)%7;case YFe:case E9:return n;default:throw Error(`Unsupported calendar type.`)}}function A9(e,t=D9){let n=l9(e),r=u9(e),i=e.getDate()-k9(e,t);return new Date(n,r,i)}function j9(e,t){switch(e){case`century`:return f9(t);case`decade`:return m9(t);case`year`:return _9(t);case`month`:return x9(t);case`day`:return w9(t);default:throw Error(`Invalid rangeType: ${e}`)}}function tIe(e,t){switch(e){case`century`:return PFe(t);case`decade`:return h9(t);case`year`:return v9(t);case`month`:return S9(t);default:throw Error(`Invalid rangeType: ${e}`)}}function nIe(e,t){switch(e){case`century`:return p9(t);case`decade`:return g9(t);case`year`:return y9(t);case`month`:return C9(t);case`day`:return T9(t);default:throw Error(`Invalid rangeType: ${e}`)}}function rIe(e,t){switch(e){case`century`:return IFe(t);case`decade`:return zFe(t);case`year`:return HFe(t);case`month`:return GFe(t);case`day`:return qFe(t);default:throw Error(`Invalid rangeType: ${e}`)}}function iIe(e,t,n){return n.map(n=>(t||a9)(e,n)).join(` – `)}function aIe(e,t,n){return iIe(e,t,zFe(n))}function oIe(e){return e.getDay()===new Date().getDay()}function sIe(e,t=D9){let n=e.getDay();switch(t){case XFe:case YFe:return n===$Fe||n===eIe;case D9:case E9:return n===eIe||n===QFe;default:throw Error(`Unsupported calendar type.`)}}var M9=`react-calendar__navigation`;function cIe({activeStartDate:e,drillUp:t,formatMonthYear:n=AFe,formatYear:i=a9,locale:a,maxDate:o,minDate:s,navigationAriaLabel:c=``,navigationAriaLive:l,navigationLabel:u,next2AriaLabel:d=``,next2Label:f=`»`,nextAriaLabel:p=``,nextLabel:m=`›`,prev2AriaLabel:h=``,prev2Label:g=`«`,prevAriaLabel:_=``,prevLabel:v=`‹`,setActiveStartDate:y,showDoubleView:b,view:x,views:S}){let C=S.indexOf(x)>0,w=x!==`century`,T=function(e,t){switch(e){case`century`:return NFe(t);case`decade`:return LFe(t);case`year`:return BFe(t);case`month`:return UFe(t);default:throw Error(`Invalid rangeType: ${e}`)}}(x,e),E=w?function(e,t){switch(e){case`decade`:return LFe(t,-100);case`year`:return BFe(t,-10);case`month`:return UFe(t,-12);default:throw Error(`Invalid rangeType: ${e}`)}}(x,e):void 0,D=tIe(x,e),O=w?function(e,t){switch(e){case`decade`:return h9(t,100);case`year`:return v9(t,10);case`month`:return S9(t,12);default:throw Error(`Invalid rangeType: ${e}`)}}(x,e):void 0,k=(()=>{if(T.getFullYear()<0)return!0;let t=function(e,t){switch(e){case`century`:return FFe(t);case`decade`:return RFe(t);case`year`:return VFe(t);case`month`:return WFe(t);default:throw Error(`Invalid rangeType: ${e}`)}}(x,e);return s&&s>=t})(),A=w&&(()=>{if(E.getFullYear()<0)return!0;let t=function(e,t){switch(e){case`decade`:return RFe(t,-100);case`year`:return VFe(t,-10);case`month`:return WFe(t,-12);default:throw Error(`Invalid rangeType: ${e}`)}}(x,e);return s&&s>=t})(),j=o&&o<D,M=w&&o&&o<O;function N(e){let t=(()=>{switch(x){case`century`:return function(e,t,n){return iIe(e,t,IFe(n))}(a,i,e);case`decade`:return aIe(a,i,e);case`year`:return i(a,e);case`month`:return n(a,e);default:throw Error(`Invalid view: ${x}.`)}})();return u?u({date:e,label:t,locale:a||TFe()||void 0,view:x}):t}return(0,r.jsxs)(`div`,{className:M9,children:[g!==null&&w?(0,r.jsx)(`button`,{"aria-label":h,className:`${M9}__arrow ${M9}__prev2-button`,disabled:A,onClick:function(){y(E,`prev2`)},type:`button`,children:g}):null,v!==null&&(0,r.jsx)(`button`,{"aria-label":_,className:`${M9}__arrow ${M9}__prev-button`,disabled:k,onClick:function(){y(T,`prev`)},type:`button`,children:v}),function(){let n=`${M9}__label`;return(0,r.jsxs)(`button`,{"aria-label":c,"aria-live":l,className:n,disabled:!C,onClick:t,style:{flexGrow:1},type:`button`,children:[(0,r.jsx)(`span`,{className:`${n}__labelText ${n}__labelText--from`,children:N(e)}),b?(0,r.jsxs)(r.Fragment,{children:[(0,r.jsx)(`span`,{className:`${n}__divider`,children:` – `}),(0,r.jsx)(`span`,{className:`${n}__labelText ${n}__labelText--to`,children:N(D)})]}):null]})}(),m!==null&&(0,r.jsx)(`button`,{"aria-label":p,className:`${M9}__arrow ${M9}__next-button`,disabled:j,onClick:function(){y(D,`next`)},type:`button`,children:m}),f!==null&&w?(0,r.jsx)(`button`,{"aria-label":d,className:`${M9}__arrow ${M9}__next2-button`,disabled:M,onClick:function(){y(O,`next2`)},type:`button`,children:f}):null]})}function lIe(e){return`${e}%`}function N9({children:e,className:t,count:n,direction:i,offset:a,style:o,wrap:s,...c}){return(0,r.jsx)(`div`,{className:t,style:{display:`flex`,flexDirection:i,flexWrap:s?`wrap`:`nowrap`,...o},...c,children:Z.Children.map(e,(e,t)=>{let r=a&&t===0?lIe(100*a/n):null;return(0,Z.cloneElement)(e,{...e.props,style:{flexBasis:lIe(100/n),flexShrink:0,flexGrow:0,overflow:`hidden`,marginLeft:r,marginInlineStart:r,marginInlineEnd:0}})})})}function P9(e,t){return t[0]<=e&&t[1]>=e}function uIe(e,t){return P9(e[0],t)||P9(e[1],t)}function dIe(e,t,n){let r=[];if(uIe(t,e)){r.push(n);let i=P9(e[0],t),a=P9(e[1],t);i&&r.push(`${n}Start`),a&&r.push(`${n}End`),i&&a&&r.push(`${n}BothEnds`)}return r}function fIe(e){if(!e)throw Error(`args is required`);let{value:t,date:n,hover:r}=e,i=`react-calendar__tile`,a=[i];if(!n)return a;let o=new Date,s=(()=>{if(Array.isArray(n))return n;let{dateType:t}=e;if(!t)throw Error(`dateType is required when date is not an array of two dates`);return rIe(t,n)})();if(P9(o,s)&&a.push(`${i}--now`),!t||!function(e){return Array.isArray(e)?e[0]!==null&&e[1]!==null:e!==null}(t))return a;let c=(()=>{if(Array.isArray(t))return t;let{valueType:n}=e;if(!n)throw Error(`valueType is required when value is not an array of two dates`);return rIe(n,t)})();var l,u=s;(l=c)[0]<=u[0]&&l[1]>=u[1]?a.push(`${i}--active`):uIe(c,s)&&a.push(`${i}--hasActive`);let d=dIe(c,s,`${i}--range`);if(a.push(...d),r&&(Array.isArray(t)?t:[t]).length===1){let e=dIe(r>c[0]?[c[0],r]:[r,c[0]],s,`${i}--hover`);a.push(...e)}return a}function F9({className:e,count:t=3,dateTransform:n,dateType:i,end:a,hover:o,offset:s,renderTile:c,start:l,step:u=1,value:d,valueType:f}){let p=[];for(let e=l;e<=a;e+=u){let t=n(e);p.push(c({classes:fIe({date:t,dateType:i,hover:o,value:d,valueType:f}),date:t}))}return(0,r.jsx)(N9,{className:e,count:t,offset:s,wrap:!0,children:p})}function I9(e){let{activeStartDate:t,children:n,classes:i,date:a,formatAbbr:o,locale:s,maxDate:c,maxDateTransform:l,minDate:u,minDateTransform:d,onClick:f,onMouseOver:p,style:m,tileClassName:h,tileContent:g,tileDisabled:_,view:v}=e,y=(0,Z.useMemo)(()=>typeof h==`function`?h({activeStartDate:t,date:a,view:v}):h,[t,a,h,v]),b=(0,Z.useMemo)(()=>typeof g==`function`?g({activeStartDate:t,date:a,view:v}):g,[t,a,g,v]);return(0,r.jsxs)(`button`,{className:e9(i,y),disabled:u&&d(u)>a||c&&l(c)<a||_?.({activeStartDate:t,date:a,view:v}),onClick:f?e=>f(a,e):void 0,onFocus:p?()=>p(a):void 0,onMouseOver:p?()=>p(a):void 0,style:m,type:`button`,children:[o?(0,r.jsx)(`abbr`,{"aria-label":o(s,a),children:n}):n,b]})}var pIe=`react-calendar__century-view__decades__decade`;function mIe({classes:e=[],currentCentury:t,formatYear:n=a9,...i}){let{date:a,locale:o}=i,s=[];return e&&s.push(...e),s.push(pIe),f9(a).getFullYear()!==t&&s.push(`${pIe}--neighboringCentury`),(0,r.jsx)(I9,{...i,classes:s,maxDateTransform:g9,minDateTransform:m9,view:`century`,children:aIe(o,n,a)})}function hIe(e){let{activeStartDate:t,hover:n,showNeighboringCentury:i,value:a,valueType:o,...s}=e,c=l9(f9(t));return(0,r.jsx)(F9,{className:`react-calendar__century-view__decades`,dateTransform:m9,dateType:`decade`,end:c+(i?119:99),hover:n,renderTile:({date:e,...n})=>(0,r.jsx)(mIe,{...s,...n,activeStartDate:t,currentCentury:c,date:e},e.getTime()),start:c,step:10,value:a,valueType:o})}function gIe(e){return(0,r.jsx)(`div`,{className:`react-calendar__century-view`,children:(0,r.jsx)(hIe,{...e})})}var _Ie=`react-calendar__decade-view__years__year`;function vIe({classes:e=[],currentDecade:t,formatYear:n=a9,...i}){let{date:a,locale:o}=i,s=[];return e&&s.push(...e),s.push(_Ie),m9(a).getFullYear()!==t&&s.push(`${_Ie}--neighboringDecade`),(0,r.jsx)(I9,{...i,classes:s,maxDateTransform:y9,minDateTransform:_9,view:`decade`,children:n(o,a)})}function yIe(e){let{activeStartDate:t,hover:n,showNeighboringDecade:i,value:a,valueType:o,...s}=e,c=l9(m9(t));return(0,r.jsx)(F9,{className:`react-calendar__decade-view__years`,dateTransform:_9,dateType:`year`,end:c+(i?11:9),hover:n,renderTile:({date:e,...n})=>(0,r.jsx)(vIe,{...s,...n,activeStartDate:t,currentDecade:c,date:e},e.getTime()),start:c,value:a,valueType:o})}function bIe(e){return(0,r.jsx)(`div`,{className:`react-calendar__decade-view`,children:(0,r.jsx)(yIe,{...e})})}var L9=`react-calendar__month-view__days__day`;function xIe({calendarType:e,classes:t=[],currentMonthIndex:n,formatDay:i=DFe,formatLongDate:a=OFe,...o}){let{date:s,locale:c}=o,l=[];return t&&l.push(...t),l.push(L9),sIe(s,e)&&l.push(`${L9}--weekend`),s.getMonth()!==n&&l.push(`${L9}--neighboringMonth`),(0,r.jsx)(I9,{...o,classes:l,formatAbbr:a,maxDateTransform:T9,minDateTransform:w9,view:`month`,children:i(c,s)})}function SIe(e){let{activeStartDate:t,calendarType:n,hover:i,showFixedNumberOfWeeks:a,showNeighboringMonth:o,value:s,valueType:c,...l}=e,u=l9(t),d=u9(t),f=a||o,p=k9(t,n),m=f?0:p,h=1+(f?-p:0),g=(()=>{if(a)return h+42-1;let e=JFe(t);if(o){let t=new Date;return t.setFullYear(u,d,e),t.setHours(0,0,0,0),e+(7-k9(t,n)-1)}return e})();return(0,r.jsx)(F9,{className:`react-calendar__month-view__days`,count:7,dateTransform:e=>{let t=new Date;return t.setFullYear(u,d,e),w9(t)},dateType:`day`,hover:i,end:g,renderTile:({date:e,...i})=>(0,r.jsx)(xIe,{...l,...i,activeStartDate:t,calendarType:n,currentMonthIndex:d,date:e},e.getTime()),offset:m,start:h,value:s,valueType:c})}var CIe=`react-calendar__month-view__weekdays`,R9=`${CIe}__weekday`;function wIe(e){let{calendarType:t,formatShortWeekday:n=jFe,formatWeekday:i=MFe,locale:a,onMouseLeave:o}=e,s=x9(new Date),c=l9(s),l=u9(s),u=[];for(let e=1;e<=7;e+=1){let o=new Date(c,l,e-k9(s,t)),d=i(a,o);u.push((0,r.jsx)(`div`,{className:e9(R9,oIe(o)&&`${R9}--current`,sIe(o,t)&&`${R9}--weekend`),children:(0,r.jsx)(`abbr`,{"aria-label":d,title:d,children:n(a,o).replace(`.`,``)})},e))}return(0,r.jsx)(N9,{className:CIe,count:7,onFocus:o,onMouseOver:o,children:u})}var TIe=`react-calendar__tile`;function EIe(e){let{onClickWeekNumber:t,weekNumber:n}=e,i=(0,r.jsx)(`span`,{children:n});if(t){let{date:t,onClickWeekNumber:n,weekNumber:a,...o}=e;return(0,r.jsx)(`button`,{...o,className:TIe,onClick:e=>n(a,t,e),type:`button`,children:i})}{let{date:t,onClickWeekNumber:n,weekNumber:a,...o}=e;return(0,r.jsx)(`div`,{...o,className:TIe,children:i})}}function DIe(e){let{activeStartDate:t,calendarType:n,onClickWeekNumber:i,onMouseLeave:a,showFixedNumberOfWeeks:o}=e,s=(()=>{if(o)return 6;let e=JFe(t)-(7-k9(t,n));return 1+Math.ceil(e/7)})(),c=(()=>{let e=l9(t),r=u9(t),i=d9(t),a=[];for(let t=0;t<s;t+=1)a.push(A9(new Date(e,r,i+7*t),n));return a})(),l=c.map(e=>function(e,t=D9){let n=t===E9?E9:D9,r=A9(e,t),i,a,o=l9(e)+1;do i=new Date(o,0,n===D9?4:1),a=A9(i,t),--o;while(e<a);return Math.round((r.getTime()-a.getTime())/6048e5)+1}(e,n));return(0,r.jsx)(N9,{className:`react-calendar__month-view__weekNumbers`,count:s,direction:`column`,onFocus:a,onMouseOver:a,style:{flexBasis:`calc(100% * (1 / 8)`,flexShrink:0},children:l.map((e,t)=>{let n=c[t];if(!n)throw Error(`date is not defined`);return(0,r.jsx)(EIe,{date:n,onClickWeekNumber:i,weekNumber:e},e)})})}function OIe(e){if(e){for(let[t,n]of Object.entries(ZFe))if(n.includes(e))return t}return D9}function kIe(e){let{activeStartDate:t,locale:n,onMouseLeave:i,showFixedNumberOfWeeks:a}=e,{calendarType:o=OIe(n),formatShortWeekday:s,formatWeekday:c,onClickWeekNumber:l,showWeekNumbers:u,...d}=e,f=`react-calendar__month-view`;return(0,r.jsx)(`div`,{className:e9(f,u?`${f}--weekNumbers`:``),children:(0,r.jsxs)(`div`,{style:{display:`flex`,alignItems:`flex-end`},children:[u?(0,r.jsx)(DIe,{activeStartDate:t,calendarType:o,onClickWeekNumber:l,onMouseLeave:i,showFixedNumberOfWeeks:a}):null,(0,r.jsxs)(`div`,{style:{flexGrow:1,width:`100%`},children:[(0,r.jsx)(wIe,{calendarType:o,formatShortWeekday:s,formatWeekday:c,locale:n,onMouseLeave:i}),(0,r.jsx)(SIe,{calendarType:o,...d})]})]})})}function AIe({classes:e=[],formatMonth:t=kFe,formatMonthYear:n=AFe,...i}){let{date:a,locale:o}=i;return(0,r.jsx)(I9,{...i,classes:[...e,`react-calendar__year-view__months__month`],formatAbbr:n,maxDateTransform:C9,minDateTransform:x9,view:`year`,children:t(o,a)})}function jIe(e){let{activeStartDate:t,hover:n,value:i,valueType:a,...o}=e,s=l9(t);return(0,r.jsx)(F9,{className:`react-calendar__year-view__months`,dateTransform:e=>{let t=new Date;return t.setFullYear(s,e,1),x9(t)},dateType:`month`,end:11,hover:n,renderTile:({date:e,...n})=>(0,r.jsx)(AIe,{...o,...n,activeStartDate:t,date:e},e.getTime()),start:0,value:i,valueType:a})}function MIe(e){return(0,r.jsx)(`div`,{className:`react-calendar__year-view`,children:(0,r.jsx)(jIe,{...e})})}var z9=`react-calendar`,B9=[`century`,`decade`,`year`,`month`],NIe=[`decade`,`year`,`month`,`day`],V9=new Date;V9.setFullYear(1,0,1),V9.setHours(0,0,0,0);var PIe=new Date(864e13);function H9(e){return e instanceof Date?e:new Date(e)}function FIe(e,t){return B9.slice(B9.indexOf(e),B9.indexOf(t)+1)}function U9(e,t,n){return e&&function(e,t,n){return FIe(t,n).indexOf(e)!==-1}(e,t,n)?e:n}function IIe(e){return NIe[B9.indexOf(e)]}function LIe({value:e,minDate:t,maxDate:n,maxDetail:r},i){let a=function(e,t){let n=Array.isArray(e)?e[t]:e;if(!n)return null;let r=H9(n);if(Number.isNaN(r.getTime()))throw Error(`Invalid date: ${e}`);return r}(e,i);if(!a)return null;let o=IIe(r);return function(e,t,n){return t&&t>e?t:n&&n<e?n:e}((()=>{switch(i){case 0:return j9(o,a);case 1:return nIe(o,a);default:throw Error(`Invalid index value: ${i}`)}})(),t,n)}var W9=e=>LIe(e,0),RIe=e=>LIe(e,1),zIe=e=>[W9,RIe].map(t=>t(e));function BIe({maxDate:e,maxDetail:t,minDate:n,minDetail:r,value:i,view:a}){return j9(U9(a,r,t),W9({value:i,minDate:n,maxDate:e,maxDetail:t})||new Date)}function G9(e){return e&&(!Array.isArray(e)||e.length===1)}function K9(e,t){return e instanceof Date&&t instanceof Date&&e.getTime()===t.getTime()}var VIe=(0,Z.forwardRef)(function(e,t){let{activeStartDate:n,allowPartialRange:i,calendarType:a,className:o,"data-testid":s,defaultActiveStartDate:c,defaultValue:l,defaultView:u,formatDay:d,formatLongDate:f,formatMonth:p,formatMonthYear:m,formatShortWeekday:h,formatWeekday:g,formatYear:_,goToRangeStartOnSelect:v=!0,inputRef:y,locale:b,maxDate:x=PIe,maxDetail:S=`month`,minDate:C=V9,minDetail:w=`century`,navigationAriaLabel:T,navigationAriaLive:E,navigationLabel:D,next2AriaLabel:O,next2Label:k,nextAriaLabel:A,nextLabel:j,onActiveStartDateChange:M,onChange:N,onClickDay:P,onClickDecade:F,onClickMonth:I,onClickWeekNumber:L,onClickYear:R,onDrillDown:z,onDrillUp:ee,onViewChange:B,prev2AriaLabel:V,prev2Label:H,prevAriaLabel:te,prevLabel:U,returnValue:ne=`start`,selectRange:re,showDoubleView:ie,showFixedNumberOfWeeks:ae,showNavigation:oe=!0,showNeighboringCentury:se,showNeighboringDecade:W,showNeighboringMonth:ce=!0,showWeekNumbers:le,tileClassName:ue,tileContent:de,tileDisabled:fe,value:pe,view:me}=e,[he,ge]=(0,Z.useState)(c),[_e,ve]=(0,Z.useState)(null),[ye,be]=(0,Z.useState)(Array.isArray(l)?l.map(e=>e===null?null:H9(e)):l==null?null:H9(l)),[G,xe]=(0,Z.useState)(u),Se=n||he||function({activeStartDate:e,defaultActiveStartDate:t,defaultValue:n,defaultView:r,maxDate:i,maxDetail:a,minDate:o,minDetail:s,value:c,view:l}){let u=U9(l,s,a),d=e||t;return d?j9(u,d):BIe({maxDate:i,maxDetail:a,minDate:o,minDetail:s,value:c||n,view:l||r})}({activeStartDate:n,defaultActiveStartDate:c,defaultValue:l,defaultView:u,maxDate:x,maxDetail:S,minDate:C,minDetail:w,value:pe,view:me}),Ce=(()=>{let e=re&&G9(ye)||pe===void 0?ye:pe;return e?Array.isArray(e)?e.map(e=>e===null?null:H9(e)):e===null?null:H9(e):null})(),we=IIe(S),Te=U9(me||G,w,S),Ee=FIe(w,S),De=re?_e:null,Oe=Ee.indexOf(Te)<Ee.length-1,ke=Ee.indexOf(Te)>0,Ae=(0,Z.useCallback)(e=>(()=>{switch(ne){case`start`:return W9;case`end`:return RIe;case`range`:return zIe;default:throw Error(`Invalid returnValue.`)}})()({maxDate:x,maxDetail:S,minDate:C,value:e}),[x,S,C,ne]),je=(0,Z.useCallback)((e,t)=>{ge(e);let n={action:t,activeStartDate:e,value:Ce,view:Te};M&&!K9(Se,e)&&M(n)},[Se,M,Ce,Te]),Me=(0,Z.useCallback)((e,t)=>{let n=(()=>{switch(Te){case`century`:return F;case`decade`:return R;case`year`:return I;case`month`:return P;default:throw Error(`Invalid view: ${Te}.`)}})();n&&n(e,t)},[P,F,I,R,Te]),Ne=(0,Z.useCallback)((e,t)=>{if(!Oe)return;Me(e,t);let n=Ee[Ee.indexOf(Te)+1];if(!n)throw Error(`Attempted to drill down from the lowest view.`);ge(e),xe(n);let r={action:`drillDown`,activeStartDate:e,value:Ce,view:n};M&&!K9(Se,e)&&M(r),B&&Te!==n&&B(r),z&&z(r)},[Se,Oe,M,Me,z,B,Ce,Te,Ee]),Pe=(0,Z.useCallback)(()=>{if(!ke)return;let e=Ee[Ee.indexOf(Te)-1];if(!e)throw Error(`Attempted to drill up from the highest view.`);let t=j9(e,Se);ge(t),xe(e);let n={action:`drillUp`,activeStartDate:t,value:Ce,view:e};M&&!K9(Se,t)&&M(n),B&&Te!==e&&B(n),ee&&ee(n)},[Se,ke,M,ee,B,Ce,Te,Ee]),Fe=(0,Z.useCallback)((e,t)=>{let n=Ce;Me(e,t);let r=re&&!G9(n),a;if(re){if(r)a=j9(we,e);else{if(!n)throw Error(`previousValue is required`);if(Array.isArray(n))throw Error(`previousValue must not be an array`);a=function(e,t,n){let r=[t,n].sort((e,t)=>e.getTime()-t.getTime());return[j9(e,r[0]),nIe(e,r[1])]}(we,n,e)}}else a=Ae(e);let o=!re||r||v?BIe({maxDate:x,maxDetail:S,minDate:C,minDetail:w,value:a,view:Te}):null;t.persist(),ge(o),be(a);let s={action:`onChange`,activeStartDate:o,value:a,view:Te};if(M&&!K9(Se,o)&&M(s),N){if(re){if(G9(a)){if(i){if(Array.isArray(a))throw Error(`value must not be an array`);N([a||null,null],t)}}else N(a||null,t)}else N(a||null,t)}},[Se,i,Ae,v,x,S,C,w,M,N,Me,re,Ce,we,Te]);function Ie(e){ve(e)}function Le(){ve(null)}function Re(e){let t={activeStartDate:e?tIe(Te,Se):j9(Te,Se),hover:De,locale:b,maxDate:x,minDate:C,onClick:Oe?Ne:Fe,onMouseOver:re?Ie:void 0,tileClassName:ue,tileContent:de,tileDisabled:fe,value:Ce,valueType:we};switch(Te){case`century`:return(0,r.jsx)(gIe,{formatYear:_,showNeighboringCentury:se,...t});case`decade`:return(0,r.jsx)(bIe,{formatYear:_,showNeighboringDecade:W,...t});case`year`:return(0,r.jsx)(MIe,{formatMonth:p,formatMonthYear:m,...t});case`month`:return(0,r.jsx)(kIe,{calendarType:a,formatDay:d,formatLongDate:f,formatShortWeekday:h,formatWeekday:g,onClickWeekNumber:L,onMouseLeave:re?Le:void 0,showFixedNumberOfWeeks:ae===void 0?ie:ae,showNeighboringMonth:ce,showWeekNumbers:le,...t});default:throw Error(`Invalid view: ${Te}.`)}}return(0,Z.useImperativeHandle)(t,()=>({activeStartDate:Se,drillDown:Ne,drillUp:Pe,onChange:Fe,setActiveStartDate:je,value:Ce,view:Te}),[Se,Ne,Pe,Fe,je,Ce,Te]),(0,r.jsxs)(`div`,{className:e9(z9,re&&(Array.isArray(Ce)?Ce:[Ce]).length===1&&`${z9}--selectRange`,ie&&`${z9}--doubleView`,o),"data-testid":s,ref:y,children:[oe?(0,r.jsx)(cIe,{activeStartDate:Se,drillUp:Pe,formatMonthYear:m,formatYear:_,locale:b,maxDate:x,minDate:C,navigationAriaLabel:T,navigationAriaLive:E,navigationLabel:D,next2AriaLabel:O,next2Label:k,nextAriaLabel:A,nextLabel:j,prev2AriaLabel:V,prev2Label:H,prevAriaLabel:te,prevLabel:U,setActiveStartDate:je,showDoubleView:ie,view:Te,views:Ee}):null,(0,r.jsxs)(`div`,{className:`${z9}__viewContainer`,onBlur:re?Le:void 0,onMouseLeave:re?Le:void 0,children:[Re(),ie?Re(!0):null]})]})});function HIe(e,t){let n=(0,Q.getZone)(t);if(!n)return e;let r=n.utcOffset(e.getTime())-e.getTimezoneOffset();return new Date(e.getTime()-1e3*r*60)}var UIe={saturday:`islamic`,sunday:`gregory`,monday:`iso8601`};function WIe({onChange:e,from:t,to:n,timeZone:r,weekStart:i,minDate:a,maxDate:o}){let s=function(e,t,n=new Date,r){let i=e.isValid()?e.toDate():n,a=t.isValid()?t.toDate():n;return r&&(i=HIe(i,r),a=HIe(a,r)),i>a?[a,i]:[i,a]}(t,n,new Date,r),c=function(e,t){return(0,Z.useCallback)(n=>{if(!Array.isArray(n))return console.error(`onCalendarChange: should be run in selectRange={true}`);n[0]&&n[1]&&e((0,Q.dateTimeParse)(GIe(n[0]),{timeZone:t}),(0,Q.dateTimeParse)(GIe(n[1]),{timeZone:t}))},[e,t])}(e,r),l=(0,$.useStyles2)(KIe),u=(0,$.getWeekStart)(i);return Z.default.createElement(VIe,{selectRange:!0,minDate:a,maxDate:o,next2Label:null,prev2Label:null,className:l.body,tileClassName:l.title,value:s,nextLabel:Z.default.createElement($.Icon,{name:`angle-right`}),nextAriaLabel:x3(`time-picker.calendar.next-month`,`Next month`),prevLabel:Z.default.createElement($.Icon,{name:`angle-left`}),prevAriaLabel:x3(`time-picker.calendar.previous-month`,`Previous month`),onChange:c,locale:`en`,calendarType:UIe[u]})}function GIe(e){return[e.getFullYear(),e.getMonth(),e.getDate(),e.getHours(),e.getMinutes(),e.getSeconds()]}WIe.displayName=`Body`;var KIe=e=>{let t=`.react-calendar__tile--hasActive:not(.react-calendar__tile--range)`,n=e.flags.visualDesignRefresh,r=e.spacing(.75);return{title:(0,i8.css)({color:e.colors.text.primary,backgroundColor:e.colors.background.primary,fontSize:e.typography.size.md,border:`1px solid transparent`,"&:hover, &:focus":{position:`relative`},"&:disabled":{color:e.colors.action.disabledText,cursor:`not-allowed`}}),body:(0,i8.css)({zIndex:e.zIndex.modal,backgroundColor:e.colors.background.elevated,width:`268px`,".react-calendar__navigation":{display:`flex`},".react-calendar__navigation__label, .react-calendar__navigation__arrow, .react-calendar__navigation":{paddingTop:`4px`,backgroundColor:`inherit`,color:e.colors.text.primary,border:0,fontWeight:e.typography.fontWeightMedium},".react-calendar__month-view__weekdays":{backgroundColor:`inherit`,textAlign:`center`,color:e.colors.primary.text,abbr:{border:0,textDecoration:`none`,cursor:`default`,display:`block`,padding:`4px 0 4px 0`}},".react-calendar__month-view__days":{backgroundColor:`inherit`},".react-calendar__tile, .react-calendar__tile--now":{marginBottom:`4px`,backgroundColor:`inherit`,height:`26px`},".react-calendar__navigation__label, .react-calendar__navigation > button:focus, .time-picker-calendar-tile:focus":{outline:0},".react-calendar__tile--hover":{backgroundColor:e.colors.action.hover,borderRadius:0},".react-calendar__tile--hoverStart":{borderTopLeftRadius:e.shape.radius.pill,borderBottomLeftRadius:e.shape.radius.pill},".react-calendar__tile--hoverEnd":{borderTopRightRadius:e.shape.radius.pill,borderBottomRightRadius:e.shape.radius.pill},".react-calendar__tile:hover:not(.react-calendar__tile--hover):not(.react-calendar__tile--active):not(.react-calendar__tile--hasActive)":{backgroundColor:e.colors.action.hover,borderRadius:e.shape.radius.pill},[`${t}, .react-calendar__tile--rangeStart:not(.react-calendar__tile--hover)`]:{borderTopLeftRadius:e.shape.radius.pill,borderBottomLeftRadius:e.shape.radius.pill},[`${t}, .react-calendar__tile--rangeEnd:not(.react-calendar__tile--hover)`]:{borderTopRightRadius:e.shape.radius.pill,borderBottomRightRadius:e.shape.radius.pill},[`${t}, .react-calendar__tile--active, .react-calendar__tile--rangeEnd, .react-calendar__tile--rangeStart`]:{color:e.colors.accent.contrastText,fontWeight:e.typography.fontWeightMedium,background:e.colors.accent.main,border:`0px`}},n&&{".react-calendar__tile":{paddingInline:r},[`${t}, .react-calendar__tile--active, .react-calendar__tile--rangeEnd, .react-calendar__tile--rangeStart`]:{color:e.colors.accent.text,fontWeight:e.typography.fontWeightMedium,background:e.colors.accent.subtleBackground,border:`1px solid ${e.colors.accent.text}`},".react-calendar__tile--range:not(.react-calendar__tile--rangeStart)":{borderLeftWidth:0,paddingLeft:`calc(${r} + 1px)`},".react-calendar__tile--range:not(.react-calendar__tile--rangeEnd)":{borderRightWidth:0,paddingRight:`calc(${r} + 1px)`}},{"@media (forced-colors: active)":{[`${t}, .react-calendar__tile--active, .react-calendar__tile--rangeEnd, .react-calendar__tile--rangeStart`]:{forcedColorAdjust:`none`,color:`HighlightText`,background:`Highlight`,border:`1px solid HighlightText`}}})}};function qIe(e){let t=(0,$.useStyles2)(JIe),n=(0,Z.useRef)(null),{overlayProps:r}=aPe({isOpen:!0,onClose:e.onClose},n);return Z.default.createElement(BNe,{autoFocus:!0},Z.default.createElement(`section`,{role:`dialog`,tabIndex:-1,"aria-label":x3(`time-picker.inline-calendar.label`,`Calendar`),className:t.calendar,ref:n,...r},Z.default.createElement(WIe,e),Z.default.createElement($.Stack,{gap:2,justifyContent:`space-between`},Z.default.createElement($.Button,{variant:`secondary`,onClick:e.onClose},Z.default.createElement(S3,{i18nKey:`time-picker.calendar.cancel-button`},`Cancel`)),Z.default.createElement($.Button,{onClick:e.onUpdateInputs},Z.default.createElement(S3,{i18nKey:`time-picker.inline-calendar.update-inputs`},`Update inputs`)))))}var JIe=e=>({calendar:(0,i8.css)({border:`1px solid ${e.colors.border.weak}`,borderRadius:e.shape.radius.lg,padding:e.spacing(1),display:`flex`,flexDirection:`column`,gap:e.spacing(1)})});function YIe({from:e,to:t,inputWidth:n,onSubmit:r,fieldSuffix:i,calendar:a,fullWidth:o,onCalendarOpenChange:s}){let c=(0,Z.useId)(),l=(0,Z.useId)(),[u,d]=(0,Z.useState)(!1),[f,p]=(0,Z.useState)(),m=(0,Z.useRef)(c),h=(0,Z.useRef)(!1);(0,Z.useLayoutEffect)(()=>{!u&&h.current&&(document.getElementById(m.current)?.focus(),h.current=!1)},[u]);let g=()=>{h.current=!0,d(!1),s?.(!1)},_=e=>Z.default.createElement($.Button,{"aria-label":x3(`time-picker.range-content.open-input-calendar`,`Open calendar`),"aria-expanded":u,"data-testid":n7.calendar.openButton,icon:`calendar-alt`,variant:`secondary`,type:`button`,onClick:()=>{m.current=e,p({from:a.from,to:a.to}),d(!0),s?.(!0)}});return u&&f?Z.default.createElement(qIe,{...a,...f,onChange:(e,t)=>p({from:e,to:t}),onClose:g,onUpdateInputs:()=>{a.onChange(f.from,f.to),g()}}):Z.default.createElement(Z.default.Fragment,null,[{field:e,label:x3(`time-picker.range-content.from-input`,`From`),id:c},{field:t,label:x3(`time-picker.range-content.to-input`,`To`),id:l}].map(({field:e,label:t,id:a})=>Z.default.createElement($.Stack,{key:a,gap:0},Z.default.createElement($.Field,{className:o?(0,i8.css)({width:`100%`}):void 0,label:e.label??t,invalid:!!e.error,error:e.error,"data-testid":e.fieldTestId},Z.default.createElement($.Input,{id:a,autoComplete:`off`,value:e.value,onChange:t=>e.onChange(t.currentTarget.value),onBlur:e.onBlur,ref:e.inputRef,placeholder:e.placeholder,"data-testid":e.testId,width:n,onClick:e=>e.stopPropagation(),onKeyDown:e=>{e.key===`Enter`&&r?.()},addonAfter:_(a)})),i)))}var q9=()=>x3(`time-picker.range-content.default-error`,`Enter a date ({{dateExample}}) or relative time ({{relativeTimeExample1}}, {{relativeTimeExample2}})`,{dateExample:`YYYY-MM-DD HH:mm:ss`,relativeTimeExample1:`now`,relativeTimeExample2:`now-1h`}),XIe=()=>x3(`time-picker.range-content.range-error`,`"From" date must be before "To" date`),ZIe=e=>{let{value:t,timeZone:n,onApply:r,fiscalYearStartMonth:i,weekStart:a}=e,o=(0,$.useStyles2)($Ie),[s,c]=(0,Z.useState)(!1),{handleSubmit:l,control:u,formState:{errors:d},setValue:f}=function(e={}){let t=Z.default.useRef(void 0),n=Z.default.useRef(void 0),r=Z.default.useRef(e.formControl),i=Z.default.useRef(e),a=Z.default.useRef(!1),o=Z.default.useRef(!!e.validate),s=Z.default.useRef(!!e.errors),c=Z.default.useRef(!1),[l,u]=Z.default.useState(()=>({...f7(cFe),isLoading:T7(e.defaultValues),errors:e.errors||{},disabled:e.disabled||!1,defaultValues:T7(e.defaultValues)?void 0:e.defaultValues}));if(!t.current||e.formControl&&r.current!==e.formControl){if(r.current=e.formControl,i.current=e,a.current=!1,e.formControl)t.current={...e.formControl,formState:l},e.defaultValues&&!T7(e.defaultValues)&&e.formControl.reset(e.defaultValues,e.resetOptions);else{let{formControl:n,...r}=lFe(e);t.current={...r,formState:l}}}let d=t.current.control,f={};for(let t in uFe)t in i.current&&!(t in e)&&(f[t]=uFe[t]);a.current&&!e.disabled&&(f.disabled=!1),d._options={...f,...e},i.current=e;let p=()=>({...d._formState,defaultValues:d._defaultValues}),{resyncIfNeeded:m,snapshot:h}=j7(p,IPe);return O7(()=>{m(!0,p,u);let e=d._subscribe({formState:d._proxyFormState,callback:()=>u({...d._formState,defaultValues:d._defaultValues}),reRenderRoot:!0});return u(e=>({...e,isReady:!0})),d._formState.isReady=!0,d._subjects.state.next({isReady:!0}),()=>{e(),h(!0,p)}},[d,m,h]),Z.default.useEffect(()=>{d._disableForm(!(a.current&&!e.disabled)&&e.disabled),a.current=!!e.disabled},[d,e.disabled]),Z.default.useEffect(()=>{e.mode&&(d._options.mode=e.mode),e.reValidateMode&&(d._options.reValidateMode=e.reValidateMode)},[d,e.mode,e.reValidateMode]),Z.default.useEffect(()=>{e.errors?(d._setErrors(e.errors),d._focusError()):s.current&&d._setErrors({}),s.current=!!e.errors},[d,e.errors]),Z.default.useEffect(()=>{o.current&&!e.validate&&t.current&&t.current.clearErrors(v7),o.current=!!e.validate},[e.validate]),Z.default.useEffect(()=>{e.shouldUnregister&&d._subjects.state.next({values:d._getWatch()})},[d,e.shouldUnregister]),Z.default.useEffect(()=>{if(d._proxyFormState.isDirty){let e=d._getDirty();e!==l.isDirty&&d._subjects.state.next({isDirty:e})}},[d,l.isDirty]),Z.default.useEffect(()=>{e.values&&!A7(e.values,n.current)?(d._reset(e.values,{keepFieldsRef:!0,...d._options.resetOptions}),d._options.resetOptions&&d._options.resetOptions.keepIsValid||d._setValid(),n.current=e.values,u(e=>({...e}))):d._resetDefaultValues()},[d,e.values]),Z.default.useEffect(()=>{d._state.mount&&(c.current||e.values)||(d._setValid(),d._state.mount=!0),c.current=!0,d._state.watch&&(d._state.watch=!1,d._subjects.state.next({...d._formState})),d._removeUnmounted()}),t.current.formState=Z.default.useMemo(()=>PPe(l,d),[d,l]),t.current}({defaultValues:{from:J9(t.raw.from,n),to:J9(t.raw.to,n)}}),{field:p}=LPe({name:`from`,control:u,rules:{required:q9(),validate:(e,t)=>$7(e,!1,n)?!(t.to&&$7(t.to,!0,n)&&QIe(e,t.to,n))||XIe():q9()}}),{field:m}=LPe({name:`to`,control:u,rules:{required:q9(),validate:(e,t)=>$7(e,!0,n)?!(t.from&&$7(t.from,!1,n)&&QIe(t.from,e,n))||XIe():q9()}});(0,Z.useEffect)(()=>{f(`from`,J9(t.raw.from,n)),f(`to`,J9(t.raw.to,n))},[t.raw.from,t.raw.to,f,n]);let h=(0,Z.useCallback)(()=>{l(e=>{let t={from:e.from,to:e.to},a=Q.rangeUtil.convertRawToRange(t,n,i);r(a)})()},[l,n,i,r]),g=(0,Z.useCallback)((e,t)=>{f(`from`,J9(e,n)),f(`to`,J9(t,n))},[f,n]);return Z.default.createElement(`div`,null,Z.default.createElement(YIe,{fullWidth:!0,onCalendarOpenChange:c,onSubmit:h,from:{value:p.value,onChange:p.onChange,onBlur:p.onBlur,inputRef:p.ref,error:d.from?.message,testId:n7.fromField},to:{value:m.value,onChange:m.onChange,onBlur:m.onBlur,inputRef:m.ref,error:d.to?.message,testId:n7.toField},calendar:{from:(0,Q.dateTimeParse)(p.value,{timeZone:n}),to:(0,Q.dateTimeParse)(m.value,{timeZone:n}),onChange:g,timeZone:n,weekStart:a}}),!s&&Z.default.createElement(`div`,{className:o.buttonsContainer},Z.default.createElement($.Button,{"data-testid":n7.applyTimeRange,type:`button`,onClick:h},Z.default.createElement(S3,{i18nKey:`time-picker.range-content.apply-button`},`Apply time range`))))};function QIe(e,t,n){let r={from:e,to:t},i=Q.rangeUtil.convertRawToRange(r,n);return!(i.from.isSame(i.to)||i.from.isBefore(i.to))}function J9(e,t){if((0,Q.isDateTime)(e))return(0,Q.dateTimeFormat)(e,{timeZone:t});if(e.endsWith(`Z`)){let n=(0,Q.dateTimeParse)(e);return(0,Q.dateTimeFormat)(n,{timeZone:t})}return e}function $Ie(e){return{buttonsContainer:(0,i8.css)({display:`flex`,gap:e.spacing(.5),marginTop:e.spacing(1),"& > button:last-child":{marginLeft:`auto`}})}}var eLe=e=>({text:(0,i8.css)({fontSize:e.typography.size.md,fontWeight:e.typography.fontWeightMedium,color:e.colors.text.primary,margin:0,display:`flex`})}),tLe=(0,Z.memo)(({children:e})=>{let t=(0,$.useStyles2)(eLe);return Z.default.createElement(`h3`,{className:t.text},e)});function nLe(e,t){let n=e.flags.visualDesignRefresh,r=t?n?1:2:n?3:4;return{outline:`2px dotted transparent`,outlineOffset:t?`-2px`:`2px`,boxShadow:t?`inset 0 0 0px ${r}px ${e.colors.accent.main}`:`0 0 0 2px ${e.colors.background.canvas}, 0 0 0px ${r}px ${e.colors.accent.main}`,transitionTimingFunction:`cubic-bezier(0.19, 1, 0.22, 1)`,transitionDuration:`0.2s`,transitionProperty:`box-shadow`}}tLe.displayName=`TimePickerTitle`;var rLe=e=>({container:(0,i8.css)({display:`flex`,alignItems:`center`,flexDirection:`row-reverse`,justifyContent:`space-between`,position:`relative`}),radio:(0,i8.css)({opacity:0,width:`0 !important`,"&:focus-visible + label":nLe(e)}),label:(0,i8.css)({cursor:`pointer`,flex:1,padding:e.spacing(1),borderRadius:e.shape.radius.default,"&:hover":{background:e.colors.action.hover,cursor:`pointer`}}),labelSelected:(0,i8.css)({background:e.colors.action.selected,"&::before":{backgroundImage:e.colors.gradients.brandVertical,borderRadius:e.shape.radius.default,content:`" "`,display:`block`,height:`100%`,position:`absolute`,width:e.spacing(.5),left:0,top:0}})}),iLe=(0,Z.memo)(({value:e,onSelect:t,selected:n=!1,name:r})=>{let i=(0,$.useStyles2)(rLe),a=(0,Z.useId)();return Z.default.createElement(`li`,{className:i.container,"data-testid":n7.timeRangeOption(e.from,e.to)},Z.default.createElement(`input`,{className:i.radio,checked:n,name:r,type:`checkbox`,"data-role":`item`,tabIndex:-1,id:a,onChange:()=>t(e)}),Z.default.createElement(`label`,{className:(0,i8.cx)(i.label,n&&i.labelSelected),htmlFor:a},e.display))});iLe.displayName=`TimeRangeOption`;var aLe=(e,t)=>(e%t+t)%t,oLe=[`ArrowUp`,`ArrowDown`,`Home`,`End`,`Enter`,`Tab`],sLe=e=>{let t=(0,$.useStyles2)(uLe),{title:n,options:r,placeholderEmpty:i}=e;return i!==void 0&&r.length<=0?Z.default.createElement(Z.default.Fragment,null,i):n?Z.default.createElement(`section`,{"aria-label":n},Z.default.createElement(`fieldset`,null,Z.default.createElement(`div`,{className:t.title},Z.default.createElement(tLe,null,n)),Z.default.createElement(cLe,e))):Z.default.createElement(cLe,e)},cLe=({options:e,value:t,onChange:n,title:r})=>{let i=(0,$.useStyles2)(dLe),a=(0,Z.useRef)(null),[o]=(({localRef:e,options:t})=>{let[n,r]=(0,Z.useState)(0);return(0,Z.useEffect)(()=>{let t=e.current?.querySelectorAll(`[data-role="item"]`)||[],n=Array.from(t).findIndex(e=>e.checked),i=n>=0?n:0;t.forEach((e,t)=>{e.tabIndex=t===i?0:-1}),r(i)},[e,t]),[t=>{let i=e?.current?.querySelectorAll(`[data-role="item"]`),a=i?.length??0;oLe.indexOf(t.key)>-1&&(t.preventDefault(),t.key!==`Tab`&&t.stopPropagation());let o=null;switch(t.key){case`ArrowUp`:o=aLe(n-1,a);break;case`ArrowDown`:o=aLe(n+1,a);break;case`Home`:o=0;break;case`End`:o=a-1;break;case`Enter`:i?.[n]?.click()}o!==null&&(r(o),i?.[o]?.focus(),i?.forEach((e,t)=>{e.tabIndex=t===o?0:-1}))}]})({localRef:a,options:e});return Z.default.createElement(Z.default.Fragment,null,Z.default.createElement(`ul`,{role:`presentation`,onKeyDown:o,ref:a,className:i.list},e.map((e,i)=>{return Z.default.createElement(iLe,{key:lLe(e,i),value:e,selected:(a=e,o=t,!(!o||!a)&&o.from===a.from&&o.to===a.to),onSelect:n,name:r??x3(`time-picker.time-range.default-title`,`Time ranges`)});var a,o})))};function lLe(e,t){return`${e.from}-${e.to}-${t}`}var uLe=()=>({title:(0,i8.css)({display:`flex`,alignItems:`center`,justifyContent:`space-between`,padding:`8px 16px 5px 9px`})}),dLe=e=>({list:(0,i8.css)({padding:e.spacing(.5)})}),Y9=(e,t)=>Q.rangeUtil.convertRawToRange({from:e.from,to:e.to},t),fLe=`grafana.timepicker.tab`;function pLe(e){let{hideQuickRanges:t}=e,[n,r]=(0,Z.useState)(()=>{let e;try{e=Q.store.get(fLe)}catch{}return e===`relative`||e===`absolute`?e:`relative`}),i=t?`absolute`:n,a=(0,Z.useId)(),o=(0,$.useStyles2)(mLe),s=e=>{r(e);try{Q.store.set(fLe,e)}catch{}};return Z.default.createElement(`div`,{id:`TimeRangeSelector`,className:(0,i8.cx)(o.container,e.className)},!t&&Z.default.createElement($.TabsBar,{className:o.tabs},[`relative`,`absolute`].map(e=>Z.default.createElement($.Tab,{key:e,id:`${a}-${e}`,label:e===`relative`?x3(`time-picker.tabs.relative`,`Relative`):x3(`time-picker.tabs.absolute`,`Absolute`),active:i===e,tabIndex:i===e?0:-1,"aria-controls":`${a}-panel`,onChangeTab:()=>s(e),onKeyDown:t=>{let n;switch(t.key){case`Home`:n=`relative`;break;case`End`:n=`absolute`;break;case`ArrowLeft`:case`ArrowRight`:n=e===`relative`?`absolute`:`relative`;break;default:return}t.preventDefault(),s(n),document.getElementById(`${a}-${n}`)?.focus()}}))),Z.default.createElement(`div`,{role:t?void 0:`tabpanel`,id:`${a}-panel`,"aria-labelledby":t?void 0:`${a}-${i}`,className:o.content},i===`relative`?Z.default.createElement(Z.default.Fragment,null,Z.default.createElement($.FilterInput,{autoFocus:!0,width:0,value:e.searchTerm,onChange:e.onSearch,escapeRegex:!1,placeholder:x3(`time-picker.tabs.search-placeholder`,`Type quick ranges e.g. 3h`),"aria-label":x3(`time-picker.tabs.search-label`,`Search quick ranges`),onKeyDown:t=>{t.key===`Enter`&&e.searchTerm.trim()&&!t.nativeEvent.isComposing&&e.quickOptions[0]&&(t.preventDefault(),e.onChange(Y9(e.quickOptions[0],e.timeZone)))}}),Z.default.createElement(sLe,{options:e.quickOptions,value:e.timeOption,onChange:t=>e.onChange(Y9(t,e.timeZone))})):Z.default.createElement(Z.default.Fragment,null,Z.default.createElement(ZIe,{value:e.value,onApply:e.onChange,timeZone:e.timeZone,fiscalYearStartMonth:e.fiscalYearStartMonth,weekStart:e.weekStart}),e.showHistory&&e.historyOptions.length>0&&Z.default.createElement(sLe,{title:x3(`time-picker.absolute.recent-title`,`Recently used absolute ranges`),options:e.historyOptions,onChange:t=>e.onChange(Y9(t,e.timeZone))}))))}var mLe=e=>({container:(0,i8.css)({width:300,maxWidth:`calc(100vw - ${e.spacing(2)})`,maxHeight:`var(${uPe}, calc(100dvh - ${e.spacing(4)}))`,display:`flex`,flexDirection:`column`,background:e.colors.background.elevated,border:`1px solid ${e.colors.border.weak}`,borderRadius:e.shape.radius.lg,boxShadow:e.shadows.z3}),tabs:(0,i8.css)({flexShrink:0,padding:e.spacing(0,1)}),content:(0,i8.css)({padding:e.spacing(1),overflowY:`auto`,minHeight:0})}),hLe=e=>{let{quickOptions:t=pPe(),history:n,timeZone:r,value:i}=e,a=function(e,t){return Array.isArray(e)&&e.length!==0?e.map(e=>((e,t)=>{let n=(0,Q.dateTimeFormat)(e.from,{timeZone:t}),r=(0,Q.dateTimeFormat)(e.to,{timeZone:t});return{from:n,to:r,display:`${n} to ${r}`}})(e,t)):[]}(n,r),o=((e,t)=>(0,Z.useMemo)(()=>{if(Q.rangeUtil.isRelativeTimeRange(e))return t.find(t=>t.from===e.from&&t.to===e.to)},[e,t]))(i.raw,t),[s,c]=(0,Z.useState)(``),{filteredQuickOptions:l,customTimeOption:u}=(0,Z.useMemo)(()=>{let e=t.filter(e=>e.display.toLowerCase().includes(s.toLowerCase())),n=(0,Q.isValidGrafanaDuration)(s)&&Q.rangeUtil.describeTextRange(s);return n&&!e.some(e=>e.from===n.from&&e.to===n.to)?{filteredQuickOptions:[n,...e],customTimeOption:n}:{filteredQuickOptions:e,customTimeOption:void 0}},[s,t]);return Z.default.createElement(pLe,{...e,quickOptions:l,timeOption:u||o,searchTerm:s,onSearch:c,historyOptions:a})};function gLe(e){let[t,n]=(0,Z.useState)(!1),{value:r,timeZone:i,fiscalYearStartMonth:a,history:o,quickRanges:s,hideQuickRanges:c,isOnCanvas:l=!0,onToolbarTimePickerClick:u,weekStart:d}=e;(0,Z.useEffect)(()=>{t&&u&&u()},[t,u]);let f=(0,Z.useRef)(null),p=(0,Z.useRef)(null),m=(0,Z.useRef)(null),h=(0,$.useTheme2)(),g=(k=h.breakpoints.down(`sm`).replace(`@media `,``),j=(0,Z.useState)(function(e,t){return t===void 0?!!oPe&&window.matchMedia(e).matches:t}(k,A)),M=j[0],N=j[1],(0,Z.useEffect)(function(){var e=!0,t=window.matchMedia(k),n=function(){e&&N(!!t.matches)};return t.addEventListener(`change`,n),N(t.matches),function(){e=!1,t.removeEventListener(`change`,n)}},[k]),M),{refs:_,floatingStyles:v}=ZMe({open:t,placement:`bottom-end`,strategy:`fixed`,transform:!1,middleware:[BMe(4),dPe(4,8),VMe({padding:8}),HMe({padding:8,apply:({availableHeight:e,elements:t})=>t.floating.style.setProperty(uPe,`${Math.max(0,e)}px`)})],whileElementsMounted:FMe}),y=(0,Z.useCallback)(e=>{f.current=e,_.setFloating(e)},[_]),{overlayProps:b,underlayProps:x}=aPe({onClose:()=>{n(!1)},isDismissable:!0,isOpen:t,shouldCloseOnInteractOutside:e=>!!m.current?.contains(e)||!p.current?.contains(e)&&!f.current?.contains(e)},f),{dialogProps:S}=MNe({"aria-label":x3(`time-picker.range-picker.dialog-label`,`Time range picker`)},f),C=(0,$.useStyles2)(_Le),{modalBackdrop:w}=(0,$.useStyles2)(fPe),T=l?`canvas`:`default`,E=r?.to?.isBefore(r.from)?`exclamation-triangle`:`clock-nine`,D=mPe(r,i,s),O=(0,Z.useCallback)(e=>_.setReference(e),[_]);var k,A,j,M,N;return Z.default.createElement($.ButtonGroup,{className:C.container,ref:O},Z.default.createElement($.Tooltip,{ref:p,content:Z.default.createElement(xPe,{timeRange:r,timeZone:i}),placement:`bottom`,interactive:!0},Z.default.createElement($.ToolbarButton,{"data-testid":n7.openButton,"aria-label":x3(`time-picker.range-picker.current-time-selected`,`Time range selected: {{currentTimeRange}}`,{currentTimeRange:D}),"aria-controls":`TimeRangeSelector`,onClick:()=>{n(e=>!e)},icon:E,isOpen:t,type:`button`,variant:T},Z.default.createElement(gPe,e))),t&&Z.default.createElement($.Portal,{zIndex:h.zIndex.modal},Z.default.createElement(`div`,{"data-testid":n7.overlayContent},Z.default.createElement(`div`,{ref:m,role:`presentation`,className:(0,i8.cx)(w,C.backdrop),...x}),Z.default.createElement(BNe,{contain:!0,autoFocus:!0,restoreFocus:!0},Z.default.createElement(`section`,{className:(0,i8.cx)(cPe(h),C.content),ref:y,style:g?void 0:v,...b,...S},Z.default.createElement(hLe,{timeZone:i,fiscalYearStartMonth:a,value:r,onChange:t=>{e.onChange(t),n(!1)},quickOptions:s||pPe(),history:o,showHistory:!e.hideHistory,hideQuickRanges:c,weekStart:d}))))))}var _Le=e=>({container:(0,i8.css)({position:`relative`,display:`flex`,verticalAlign:`middle`}),backdrop:(0,i8.css)({display:`none`,[e.breakpoints.down(`sm`)]:{display:`block`}}),content:(0,i8.css)({zIndex:e.zIndex.dropdown,[e.breakpoints.down(`sm`)]:{position:`fixed`,right:`50%`,top:`50%`,left:`auto`,transform:`translate(50%, -50%)`,zIndex:e.zIndex.modal}})}),vLe=[{from:`now-5m`,to:`now`,display:`5 minutes`},{from:`now-15m`,to:`now`,display:`15 minutes`},{from:`now-30m`,to:`now`,display:`30 minutes`},{from:`now-1h`,to:`now`,display:`1 hour`},{from:`now-3h`,to:`now`,display:`3 hours`},{from:`now-6h`,to:`now`,display:`6 hours`},{from:`now-12h`,to:`now`,display:`12 hours`},{from:`now-24h`,to:`now`,display:`24 hours`},{from:`now-2d`,to:`now`,display:`2 days`},{from:`now-7d`,to:`now`,display:`7 days`},{from:`now-30d`,to:`now`,display:`30 days`}],yLe=({value:e,timeZone:t,onPick:n})=>Z.default.createElement(gLe,{quickRanges:vLe,hideText:!0,hideHistory:!0,value:e,timeZone:t,onChange:e=>n(function(e){let t=(e,t)=>(0,Q.isDateTime)(e)?String(e.valueOf()):typeof e==`string`?e:String(t.valueOf());return{cause:`timeRange`,from:t(e.raw.from,e.from),to:t(e.raw.to,e.to)}}(e))}),bLe=v4(2328),X9=`data-viz-toolbar`,xLe=/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g,SLe=(0,i8.css)({display:`flex`,alignItems:`center`,flexGrow:0,flexShrink:1,minWidth:0,overflow:`hidden`}),CLe=({element:e})=>{let t=(0,Z.useRef)(null);return(0,Z.useLayoutEffect)(()=>{let n=t.current;if(n)return n.appendChild(e),()=>{e.parentNode===n&&n.removeChild(e)}},[e]),Z.default.createElement(`div`,{ref:t,className:SLe,"data-testid":`renderer-toolbar-start`})},wLe=({refresh:e,start:t,barRef:n,timeRange:r,timeZone:i})=>{let a=(0,$.useStyles2)(TLe);return Z.default.createElement(`div`,{className:a.bar,ref:n,[X9]:``},t&&Z.default.createElement(CLe,{element:t}),Z.default.createElement(`span`,{className:a.message,role:`status`,title:e?.status.message},e?.status.message),e&&Z.default.createElement(`fieldset`,{className:a.controls,disabled:e.status.busy,"aria-busy":e.status.busy},r&&Z.default.createElement(yLe,{value:r,timeZone:i,onPick:e.onPick}),Z.default.createElement(fMe,{busy:e.status.busy,onRequest:e.onRequest})))},TLe=e=>({bar:(0,i8.css)({display:`flex`,alignItems:`center`,gap:e.spacing(1),minHeight:40,flexWrap:`nowrap`,padding:e.spacing(0,.5)}),message:(0,i8.css)({flex:`1 1 auto`,minWidth:0,overflow:`hidden`,textOverflow:`ellipsis`,whiteSpace:`nowrap`,color:e.colors.warning.text}),controls:(0,i8.css)({display:`flex`,flex:`none`,gap:e.spacing(1),margin:0,padding:0,border:`none`})}),ELe=e=>Z.default.createElement(A8,{message:iMe(e)}),DLe=({prepared:e,onMessage:t,annotate:n,savedAnnotations:r,width:i,height:a,onViewShown:o,onCommit:s,onPanelError:c,onRenderError:l,onChartInit:u,timeNavigation:d,toolbarStart:f,refresh:p})=>{let m=function(e){let t=(0,Z.useCallback)(t=>{if(!e)return()=>{};let n=new MutationObserver(t);return n.observe(e,{childList:!0}),()=>n.disconnect()},[e]);return(0,Z.useSyncExternalStore)(t,()=>e?.hasChildNodes()??!1)}(f),h=p!==void 0||m,[g,_]=function(){let[e,t]=(0,Z.useState)(),[n,r]=(0,Z.useState)(null);return(0,Z.useLayoutEffect)(()=>{if(!n||typeof ResizeObserver>`u`)return;let e=new ResizeObserver(()=>t(Math.ceil(n.getBoundingClientRect().height)));return e.observe(n),()=>{e.disconnect(),t(void 0)}},[n]),[n?Math.max(40,e??0):40,r]}(),v=Math.max(0,a-(h?g:0)-(e.title===void 0?0:32)),y=e.kind===`chart`?(b=e.props.family,aMe[b]??0):0;var b;let x=(0,Z.useMemo)(()=>cPe(e.theme),[e.theme]),S=(0,Z.useMemo)(()=>e.kind===`chart`&&t?function(e,t){return{title:`Ask in chat`,resolve:({header:n,rows:r},{field:i,rowIndex:a})=>{let o=r.find(e=>e.source?.field===i&&e.source.rowIndex===a);if(o&&o.value!==``)return()=>{let r=e.find(e=>e.fields.includes(i)),s=function(e,t,n){return n??e[t.state?.origin?.frameIndex??-1]}(e,i,r)?.refId,c=o.rawValue===void 0?i.values[a]:o.rawValue,l=n.coordinate,u=l?.type===`time`?new Date(l.value):void 0;try{t({target:`point`,series:{name:(0,Q.getFieldDisplayName)(i,r,e),labels:{...i.labels},...s!==void 0&&{refId:s}},point:{x:(n.value||n.label).replace(/\s*\n\s*/g,` `),y:o.value,xType:l?.type??`string`,...l&&Number.isFinite(l.value)&&{xRaw:l.value},...u&&Number.isFinite(u.getTime())&&{xIso:u.toISOString()},...typeof c==`number`&&Number.isFinite(c)&&{yRaw:c}}})}catch(e){console.error(x4,e)}}}}}(e.props.data.series,t):void 0,[e,t]),C=p!==void 0,w=(0,Z.useMemo)(()=>({bounds:C||!e.timeRange?void 0:k8(e.timeRange)}),[C,e.timeRange]),T=(0,$.usePanelContext)(),E=(0,Z.useMemo)(()=>n?{...T,canAddAnnotations:()=>!0,onAnnotationCreate:n.save}:T,[T,n]),D=(0,Z.useMemo)(()=>{if(e.kind!==`chart`)return;let t=e.props.data;return r?.length?{...t,annotations:[...t.annotations??[],...r]}:t},[e,r]);return(0,Z.useEffect)(()=>{e.kind!==`chart`&&o()},[e,o]),Z.default.createElement($.ThemeContext.Provider,{value:e.theme},Z.default.createElement(Xje.a.Provider,{value:u},Z.default.createElement(tMe.m.Provider,{value:p?.status.busy?null:d?.onZoomOut},Z.default.createElement($je.m.Provider,{value:c},Z.default.createElement(FDe.j.Provider,{value:ELe},Z.default.createElement(rMe,{prepared:e,onCommit:s}),Z.default.createElement(`div`,{className:x,style:{width:i,height:a}},h&&Z.default.createElement(wLe,{refresh:p,start:f,barRef:_,timeRange:e.timeRange,timeZone:e.timeZone}),e.title!==void 0&&Z.default.createElement(lMe,{title:e.title}),Z.default.createElement(`div`,{style:{position:`relative`,width:i,height:v}},e.kind===`error`&&Z.default.createElement(A8,{message:e.error.message}),e.kind===`no-data`&&Z.default.createElement(Z.default.Fragment,null,Z.default.createElement(oMe,{noValue:e.noValue}),Z.default.createElement(Zje.W,{notices:OEe(e.notices),corner:`top-left`})),e.kind===`chart`&&Z.default.createElement(PDe,{resetKeys:[e.props],onError:l,fallback:()=>Z.default.createElement(A8,{message:T4(`render-error`,{panelName:e.panelName})})},Z.default.createElement(eMe.t.Provider,{value:p?.status.busy?null:w},Z.default.createElement(nMe.d.Provider,{value:S},Z.default.createElement($.PanelContextProvider,{value:E},Z.default.createElement(Yje.J.Provider,{value:n},Z.default.createElement(`div`,{style:{padding:y}},Z.default.createElement(Qje.Panel,{...e.props,data:D??e.props.data,width:Math.max(0,i-2*y),height:Math.max(0,v-2*y),timeRange:d?.localRange??e.props.timeRange,onChangeTimeRange:d?.onChangeTimeRange??e.props.onChangeTimeRange})))))),Z.default.createElement(Zje.W,{notices:OEe(e.notices),corner:`top-left`})))))))))};function Z9(e,t,n){return t in e?Object.defineProperty(e,t,{value:n,enumerable:!0,configurable:!0,writable:!0}):e[t]=n,e}var OLe=class{rendering(){this.el.setAttribute(`data-viz-state`,`rendering`),this.el.removeAttribute(`data-viz-error`)}report(e){if(this.stopped)return;this.el.setAttribute(`data-viz-state`,e.state),e.error?this.el.setAttribute(`data-viz-error`,e.error.code):this.el.removeAttribute(`data-viz-error`);let t=JSON.stringify(e);if(t===this.last)return;this.last=t;let n=this.onState;if(!n)return;let r=structuredClone(e);queueMicrotask(()=>{if(!this.stopped)try{n(r)}catch(e){console.error(x4,e)}})}stop(){this.stopped=!0,this.el.removeAttribute(`data-viz-state`),this.el.removeAttribute(`data-viz-error`)}constructor(e,t){Z9(this,`el`,void 0),Z9(this,`onState`,void 0),Z9(this,`last`,void 0),Z9(this,`stopped`,void 0),this.el=e,this.onState=t,this.stopped=!1}};function Q9(e,t,n){return t in e?Object.defineProperty(e,t,{value:n,enumerable:!0,configurable:!0,writable:!0}):e[t]=n,e}var $9=new WeakMap,kLe=class{update(e){this.destroyed||(this.reporter.rendering(),this.updates++,this.signals={drawn:!1,panelError:null,renderError:null},this.spec=e,this.localRange=void 0,this.prepared=Kje(e,this.legendHook()),this.refresh?.updated(),this.draw())}legendHook(){return{overrides:this.legend,onChange:this.onLegendChange}}setRefreshed(e,t,n){this.destroyed||this.refresh?.setRefreshed(e,t,n)}toImage(){let e=this.updates,t=this.el.firstElementChild,n=()=>{let n=this.el.getAttribute(`data-viz-state`)===`ready`;if(this.destroyed||e!==this.updates||!n||!this.prepared||!(t instanceof HTMLElement))throw Error(`toImage: the chart is not in the state ready, or update or destroy came first`);return{view:t,theme:this.prepared.theme}};return Promise.resolve().then(()=>{let{view:e,theme:t}=n();return async function(e,t,n){let r=e.clientWidth,i=e.clientHeight-(e.querySelector(`[${X9}]`)?.offsetHeight??0);if(r<=0||i<=0)throw Error(`toImage: the chart has no size`);let a=Math.min(uEe,dEe/Math.max(r,i)),o=e.cloneNode(!0);if(!(o instanceof HTMLElement))throw Error(`toImage: no copy of the chart`);let s=e.querySelectorAll(`*`);o.querySelectorAll(`*`).forEach((e,t)=>{let n=s[t];if(!(n instanceof HTMLElement&&e instanceof HTMLElement)||n.clientWidth===0)return;let{borderLeftWidth:r,borderRightWidth:i,paddingRight:a}=getComputedStyle(n),o=n.offsetWidth-n.clientWidth-parseFloat(r)-parseFloat(i);o>0&&(e.style.paddingRight=`${parseFloat(a)+o}px`)});let c=e.querySelectorAll(`canvas`);if(o.querySelectorAll(`canvas`).forEach((e,t)=>{let n=c[t].closest(`[_echarts_instance_]`),r=n?(0,bLe.F)(n):void 0,i=document.createElement(`img`);i.src=r?r.getDataURL({type:`png`,pixelRatio:a}):c[t].toDataURL(),i.style.cssText=e.style.cssText,e.replaceWith(i)}),o.querySelector(`[${X9}]`)?.remove(),o.style.height=`${i}px`,n){let e=document.createElement(`div`);e.textContent=n,e.style.cssText=`position:absolute;top:0;left:0;right:0;text-align:center;color:${t.colors.warning.text};background:${t.colors.background.primary}`,o.lastElementChild?.append(e)}let l=document.createElement(`style`);l.textContent=Array.from(document.styleSheets,e=>{try{return Array.from(e.cssRules,e=>e.cssText).join(`
 `)}catch{return``}}).join(`
 `)+`
-* { scrollbar-width: none !important; }`,o.prepend(l);let u=document.body.cloneNode(!1),d=document.documentElement.cloneNode(!1);u.appendChild(o),d.appendChild(u);for(let e of[d,u])e instanceof HTMLElement&&(e.style.cssText+=`;display:block;margin:0;padding:0;border:0;width:auto;height:auto;overflow:visible`);let f=`<svg xmlns="http://www.w3.org/2000/svg" width="${r}" height="${i}" style="font-size:${getComputedStyle(document.documentElement).fontSize}"><foreignObject width="100%" height="100%">${new XMLSerializer().serializeToString(d).replace(xLe,``)}</foreignObject></svg>`,p=new Image;p.src=`data:image/svg+xml;charset=utf-8,${encodeURIComponent(f)}`,await p.decode();let m=document.createElement(`canvas`);m.width=Math.floor(r*a),m.height=Math.floor(i*a);let h=m.getContext(`2d`);if(!h)throw Error(`toImage: no 2d context`);return h.fillStyle=t.colors.background.primary,h.fillRect(0,0,m.width,m.height),h.drawImage(p,0,0,m.width,m.height),{data:m.toDataURL(`image/png`).split(`,`)[1],width:m.width,height:m.height}}(e,t,this.refresh?.current.message)}).then(e=>(n(),e))}setAnnotated(e,t,n){this.destroyed||this.annotate?.setAnnotated(e,t,n)}destroy(){this.destroyed||(this.destroyed=!0,this.resizeObserver?.disconnect(),this.refresh?.dispose(),this.annotate?.dispose(),this.reporter.stop(),this.root.unmount(),this.heightBefore!==void 0&&this.el.style.height===`${A4}px`&&(this.el.style.height=this.heightBefore),$9.get(this.el)===this&&$9.delete(this.el))}setDefaultHeight(){this.heightChecked||this.el.getClientRects().length===0||(this.heightChecked=!0,this.el.clientHeight===0&&(this.heightBefore=this.el.style.height,this.el.style.height=`${A4}px`))}measure(){return{width:this.el.clientWidth,height:this.el.clientHeight||A4}}report(){let e=this.prepared;if(this.destroyed||e?.kind!==`chart`)return;let{drawn:t,panelError:n,renderError:r}=this.signals;if(r)this.reporter.report(N4({kind:`error`,error:r}));else if(n!==null){let t={code:`panel-error`,message:T4(`panel-error`,{"panel message":n})};this.reporter.report(N4({kind:`panel-error`,error:t,notices:e.notices}))}else t&&this.reporter.report(N4({kind:`drawn`,notices:e.notices}))}draw(){!this.destroyed&&this.prepared&&this.root.render(Z.default.createElement(DLe,{prepared:this.prepared,onMessage:this.options?.onMessage,toolbarStart:this.toolbarStart,annotate:this.annotate,savedAnnotations:this.annotate?.frames,width:this.size.width,height:this.size.height,onViewShown:this.onViewShown,onCommit:this.onCommit,onPanelError:this.onPanelError,onRenderError:this.onRenderError,onChartInit:this.onChartInit,timeNavigation:{localRange:this.localRange,onChangeTimeRange:this.onChangeTimeRange,onZoomOut:this.onZoomOut},refresh:this.refresh?{status:this.refresh.current,onRequest:this.onRefreshRequest,onPick:this.onRefreshRequest}:void 0}))}constructor(e,t){Q9(this,`el`,void 0),Q9(this,`options`,void 0),Q9(this,`root`,void 0),Q9(this,`reporter`,void 0),Q9(this,`refresh`,void 0),Q9(this,`annotate`,void 0),Q9(this,`resizeObserver`,void 0),Q9(this,`heightBefore`,void 0),Q9(this,`heightChecked`,void 0),Q9(this,`prepared`,void 0),Q9(this,`spec`,void 0),Q9(this,`legend`,void 0),Q9(this,`committed`,void 0),Q9(this,`signals`,void 0),Q9(this,`size`,void 0),Q9(this,`destroyed`,void 0),Q9(this,`updates`,void 0),Q9(this,`toolbarStart`,void 0),Q9(this,`localRange`,void 0),Q9(this,`onResize`,void 0),Q9(this,`onViewShown`,void 0),Q9(this,`onLegendChange`,void 0),Q9(this,`onPanelError`,void 0),Q9(this,`onRenderError`,void 0),Q9(this,`onCommit`,void 0),Q9(this,`onChartInit`,void 0),Q9(this,`onRefreshRequest`,void 0),Q9(this,`onChangeTimeRange`,void 0),Q9(this,`onZoomOut`,void 0),this.el=e,this.options=t,this.heightChecked=!1,this.signals={drawn:!1,panelError:null,renderError:null},this.destroyed=!1,this.updates=0,this.onResize=()=>{this.setDefaultHeight();let e=this.measure();e.width===this.size.width&&e.height===this.size.height||(this.size=e,this.draw())},this.onViewShown=()=>{let e=this.prepared;!this.destroyed&&e&&(e.kind===`error`?this.reporter.report(N4({kind:`error`,error:e.error})):e.kind===`no-data`&&this.reporter.report(N4({kind:`no-data`,notices:e.notices})))},this.onLegendChange=e=>{this.destroyed||this.spec===void 0||(this.legend=(0,y4.jw)(this.legend,e),this.prepared=Kje(this.spec,this.legendHook()),this.draw())},this.onPanelError=e=>{this.signals.panelError=e,this.report()},this.onRenderError=e=>{console.error(x4,e);let t=this.prepared;if(t?.kind===`chart`){let e=T4(`render-error`,{panelName:t.panelName});this.signals.renderError={code:`render-error`,message:e},this.report()}},this.onCommit=e=>{this.committed=e},this.onChartInit=e=>{e.on(`finished`,()=>{this.committed===this.prepared&&(this.signals.drawn=!0,this.report())})},this.onRefreshRequest=e=>{this.destroyed||!this.refresh||this.refresh.current.busy||this.refresh.request(e)},this.onChangeTimeRange=(e,t)=>{let n=this.prepared?.timeRange;if(this.destroyed||!n||this.committed!==this.prepared)return;if(this.refresh)return void this.onRefreshRequest(function({from:e,to:t}){let n=e=>typeof e==`number`?String(Math.round(e)):e;return{cause:`timeRange`,from:n(e),to:n(t)}}(e));let r=k8(n),{from:i,to:a}=e;if(t===`zoomOut`){let e=Math.max(0,r.from-i,a-r.to);i+=e,a-=e}i=Math.max(r.from,Math.round(i)),a=Math.min(r.to,Math.round(a)),i<a&&(this.localRange=i===r.from&&a===r.to?void 0:E8({from:i,to:a}),this.draw())},this.onZoomOut=()=>{let e=this.localRange??this.prepared?.timeRange;e&&this.onChangeTimeRange((0,aEe.g)(k8(e)),`zoomOut`)},this.reporter=new OLe(e,t?.onState),this.setDefaultHeight(),this.size=this.measure(),this.root=(0,o.createRoot)(e),this.refresh=t?.onRefresh?new Jje(t.onRefresh,()=>this.draw()):void 0,this.annotate=t?.onAnnotate?new hEe(t.onAnnotate,()=>this.draw()):void 0,this.toolbarStart=function(e,t){if(t!=null){if(t instanceof HTMLElement){if(!t.contains(e))return t;console.error(x4,TypeError(`toolbarStart is el or contains el`))}else console.error(x4,TypeError(`toolbarStart is not an HTMLElement`))}}(e,t?.toolbarStart),this.resizeObserver=typeof ResizeObserver>`u`?void 0:new ResizeObserver(this.onResize),this.resizeObserver?.observe(e)}},ALe=`0.24.1`,jLe=R4,MLe=[];function NLe(e,t,n){if(!(e instanceof HTMLElement))throw TypeError(`${x4} render needs an HTMLElement`);return function(e,t,n){$9.get(e)?.destroy();let r=new kLe(e,n);return $9.set(e,r),r.update(t),{update:e=>r.update(e),setRefreshed:(e,t,n)=>r.setRefreshed(e,t,n),setAnnotated:(e,t,n)=>r.setAnnotated(e,t,n),toImage:()=>r.toImage(),destroy:()=>r.destroy()}}(e,t,n)}return he(),ve(me,ge),e.optionalControls=MLe,e.render=NLe,e.specVersions=jLe,e.version=ALe,e})({},__grafanaMcpAppModules.react,__grafanaMcpAppModules[`@emotion/css`],__grafanaMcpAppModules[`react/jsx-runtime`],__grafanaMcpAppModules[`react-dom`],__grafanaMcpAppModules[`@emotion/react`],__grafanaMcpAppModules[`react-dom/client`]);;(()=>{if(document.getElementById("grafana-viz-renderer-css"))return;const s=document.createElement("style");s.id="grafana-viz-renderer-css";s.textContent=".rc-slider{touch-action:none;box-sizing:border-box;-webkit-tap-highlight-color:#0000;border-radius:6px;width:100%;height:14px;padding:5px 0;position:relative}.rc-slider *{box-sizing:border-box;-webkit-tap-highlight-color:#0000}.rc-slider-rail{background-color:#e9e9e9;border-radius:6px;width:100%;height:4px;position:absolute}.rc-slider-track,.rc-slider-tracks{background-color:#abe2fb;border-radius:6px;height:4px;position:absolute}.rc-slider-track-draggable{z-index:1;box-sizing:content-box;background-clip:content-box;border-top:5px solid #0000;border-bottom:5px solid #0000;transform:translateY(-5px)}.rc-slider-handle{z-index:1;cursor:pointer;width:14px;height:14px;cursor:-webkit-grab;cursor:grab;opacity:.8;-webkit-user-select:none;user-select:none;touch-action:pan-x;background-color:#fff;border:2px solid #96dbfa;border-radius:50%;margin-top:-5px;position:absolute}.rc-slider-handle-dragging.rc-slider-handle-dragging.rc-slider-handle-dragging{border-color:#57c5f7;box-shadow:0 0 0 5px #96dbfa}.rc-slider-handle-dragging.rc-slider-handle-dragging.rc-slider-handle-dragging-delete{opacity:0}.rc-slider-handle:focus{box-shadow:none;outline:none}.rc-slider-handle:focus-visible{border-color:#2db7f5;box-shadow:0 0 0 3px #96dbfa}.rc-slider-handle-click-focused:focus{box-shadow:unset;border-color:#96dbfa}.rc-slider-handle:hover{border-color:#57c5f7}.rc-slider-handle:active{cursor:-webkit-grabbing;cursor:grabbing;border-color:#57c5f7;box-shadow:0 0 5px #57c5f7}.rc-slider-handle-disabled{box-shadow:none;cursor:not-allowed;background-color:#fff;border-color:#ccc}.rc-slider-handle-disabled:hover,.rc-slider-handle-disabled:active{box-shadow:none;cursor:not-allowed;border-color:#ccc}.rc-slider-mark{width:100%;font-size:12px;position:absolute;top:18px;left:0}.rc-slider-mark-text{color:#999;text-align:center;vertical-align:middle;cursor:pointer;display:inline-block;position:absolute}.rc-slider-mark-text-active{color:#666}.rc-slider-step{background:0 0;width:100%;height:4px;position:absolute}.rc-slider-dot{vertical-align:middle;cursor:pointer;background-color:#fff;border:2px solid #e9e9e9;border-radius:50%;width:8px;height:8px;position:absolute;bottom:-2px}.rc-slider-dot-active{border-color:#96dbfa}.rc-slider-dot-reverse{margin-right:-4px}.rc-slider-disabled{background-color:#e9e9e9}.rc-slider-disabled .rc-slider-track{background-color:#ccc}.rc-slider-disabled .rc-slider-handle,.rc-slider-disabled .rc-slider-dot{box-shadow:none;cursor:not-allowed;background-color:#fff;border-color:#ccc}.rc-slider-disabled .rc-slider-mark-text,.rc-slider-disabled .rc-slider-dot{cursor:not-allowed!important}.rc-slider-vertical{width:14px;height:100%;padding:0 5px}.rc-slider-vertical .rc-slider-rail{width:4px;height:100%}.rc-slider-vertical .rc-slider-track{width:4px;bottom:0;left:5px}.rc-slider-vertical .rc-slider-track-draggable{border:0;border-left:5px solid #0000;border-right:5px solid #0000;transform:translate(-5px)}.rc-slider-vertical .rc-slider-handle{z-index:1;touch-action:pan-y;margin-top:0;margin-left:-5px;position:absolute}.rc-slider-vertical .rc-slider-mark{height:100%;top:0;left:18px}.rc-slider-vertical .rc-slider-step{width:4px;height:100%}.rc-slider-vertical .rc-slider-dot{margin-left:-2px}.rc-slider-tooltip-zoom-down-enter,.rc-slider-tooltip-zoom-down-appear,.rc-slider-tooltip-zoom-down-leave{animation-duration:.3s;animation-play-state:paused;animation-fill-mode:both;display:block!important}.rc-slider-tooltip-zoom-down-enter.rc-slider-tooltip-zoom-down-enter-active,.rc-slider-tooltip-zoom-down-appear.rc-slider-tooltip-zoom-down-appear-active{animation-name:rcSliderTooltipZoomDownIn;animation-play-state:running}.rc-slider-tooltip-zoom-down-leave.rc-slider-tooltip-zoom-down-leave-active{animation-name:rcSliderTooltipZoomDownOut;animation-play-state:running}.rc-slider-tooltip-zoom-down-enter,.rc-slider-tooltip-zoom-down-appear{animation-timing-function:cubic-bezier(.23,1,.32,1);transform:scale(0)}.rc-slider-tooltip-zoom-down-leave{animation-timing-function:cubic-bezier(.755,.05,.855,.06)}@keyframes rcSliderTooltipZoomDownIn{0%{transform-origin:50% 100%;opacity:0;transform:scale(0)}to{transform-origin:50% 100%;transform:scale(1)}}@keyframes rcSliderTooltipZoomDownOut{0%{transform-origin:50% 100%;transform:scale(1)}to{transform-origin:50% 100%;opacity:0;transform:scale(0)}}.rc-slider-tooltip{visibility:visible;box-sizing:border-box;-webkit-tap-highlight-color:#0000;position:absolute;top:-9999px;left:-9999px}.rc-slider-tooltip *{box-sizing:border-box;-webkit-tap-highlight-color:#0000}.rc-slider-tooltip-hidden{display:none}.rc-slider-tooltip-placement-top{padding:4px 0 8px}.rc-slider-tooltip-inner{color:#fff;text-align:center;background-color:#6c6c6c;border-radius:6px;min-width:24px;height:24px;padding:6px 2px;font-size:12px;line-height:1;text-decoration:none;box-shadow:0 0 4px #d9d9d9}.rc-slider-tooltip-arrow{border-style:solid;border-color:#0000;width:0;height:0;position:absolute}.rc-slider-tooltip-placement-top .rc-slider-tooltip-arrow{border-width:4px 4px 0;border-top-color:#6c6c6c;margin-left:-4px;bottom:4px;left:50%}\n";document.head.prepend(s)})();
+* { scrollbar-width: none !important; }`,o.prepend(l);let u=document.body.cloneNode(!1),d=document.documentElement.cloneNode(!1);u.appendChild(o),d.appendChild(u);for(let e of[d,u])e instanceof HTMLElement&&(e.style.cssText+=`;display:block;margin:0;padding:0;border:0;width:auto;height:auto;overflow:visible`);let f=`<svg xmlns="http://www.w3.org/2000/svg" width="${r}" height="${i}" style="font-size:${getComputedStyle(document.documentElement).fontSize}"><foreignObject width="100%" height="100%">${new XMLSerializer().serializeToString(d).replace(xLe,``)}</foreignObject></svg>`,p=new Image;p.src=`data:image/svg+xml;charset=utf-8,${encodeURIComponent(f)}`,await p.decode();let m=document.createElement(`canvas`);m.width=Math.floor(r*a),m.height=Math.floor(i*a);let h=m.getContext(`2d`);if(!h)throw Error(`toImage: no 2d context`);return h.fillStyle=t.colors.background.primary,h.fillRect(0,0,m.width,m.height),h.drawImage(p,0,0,m.width,m.height),{data:m.toDataURL(`image/png`).split(`,`)[1],width:m.width,height:m.height}}(e,t,this.refresh?.current.message)}).then(e=>(n(),e))}setAnnotated(e,t,n){this.destroyed||this.annotate?.setAnnotated(e,t,n)}destroy(){this.destroyed||(this.destroyed=!0,this.resizeObserver?.disconnect(),this.refresh?.dispose(),this.annotate?.dispose(),this.reporter.stop(),this.root.unmount(),this.heightBefore!==void 0&&this.el.style.height===`${A4}px`&&(this.el.style.height=this.heightBefore),$9.get(this.el)===this&&$9.delete(this.el))}setDefaultHeight(){this.heightChecked||this.el.getClientRects().length===0||(this.heightChecked=!0,this.el.clientHeight===0&&(this.heightBefore=this.el.style.height,this.el.style.height=`${A4}px`))}measure(){return{width:this.el.clientWidth,height:this.el.clientHeight||A4}}report(){let e=this.prepared;if(this.destroyed||e?.kind!==`chart`)return;let{drawn:t,panelError:n,renderError:r}=this.signals;if(r)this.reporter.report(N4({kind:`error`,error:r}));else if(n!==null){let t={code:`panel-error`,message:T4(`panel-error`,{"panel message":n})};this.reporter.report(N4({kind:`panel-error`,error:t,notices:e.notices}))}else t&&this.reporter.report(N4({kind:`drawn`,notices:e.notices}))}draw(){!this.destroyed&&this.prepared&&this.root.render(Z.default.createElement(DLe,{prepared:this.prepared,onMessage:this.options?.onMessage,toolbarStart:this.toolbarStart,annotate:this.annotate,savedAnnotations:this.annotate?.frames,width:this.size.width,height:this.size.height,onViewShown:this.onViewShown,onCommit:this.onCommit,onPanelError:this.onPanelError,onRenderError:this.onRenderError,onChartInit:this.onChartInit,timeNavigation:{localRange:this.localRange,onChangeTimeRange:this.onChangeTimeRange,onZoomOut:this.onZoomOut},refresh:this.refresh?{status:this.refresh.current,onRequest:this.onRefreshRequest,onPick:this.onRefreshRequest}:void 0}))}constructor(e,t){Q9(this,`el`,void 0),Q9(this,`options`,void 0),Q9(this,`root`,void 0),Q9(this,`reporter`,void 0),Q9(this,`refresh`,void 0),Q9(this,`annotate`,void 0),Q9(this,`resizeObserver`,void 0),Q9(this,`heightBefore`,void 0),Q9(this,`heightChecked`,void 0),Q9(this,`prepared`,void 0),Q9(this,`spec`,void 0),Q9(this,`legend`,void 0),Q9(this,`committed`,void 0),Q9(this,`signals`,void 0),Q9(this,`size`,void 0),Q9(this,`destroyed`,void 0),Q9(this,`updates`,void 0),Q9(this,`toolbarStart`,void 0),Q9(this,`localRange`,void 0),Q9(this,`onResize`,void 0),Q9(this,`onViewShown`,void 0),Q9(this,`onLegendChange`,void 0),Q9(this,`onPanelError`,void 0),Q9(this,`onRenderError`,void 0),Q9(this,`onCommit`,void 0),Q9(this,`onChartInit`,void 0),Q9(this,`onRefreshRequest`,void 0),Q9(this,`onChangeTimeRange`,void 0),Q9(this,`onZoomOut`,void 0),this.el=e,this.options=t,this.heightChecked=!1,this.signals={drawn:!1,panelError:null,renderError:null},this.destroyed=!1,this.updates=0,this.onResize=()=>{this.setDefaultHeight();let e=this.measure();e.width===this.size.width&&e.height===this.size.height||(this.size=e,this.draw())},this.onViewShown=()=>{let e=this.prepared;!this.destroyed&&e&&(e.kind===`error`?this.reporter.report(N4({kind:`error`,error:e.error})):e.kind===`no-data`&&this.reporter.report(N4({kind:`no-data`,notices:e.notices})))},this.onLegendChange=e=>{this.destroyed||this.spec===void 0||(this.legend=(0,y4.jw)(this.legend,e),this.prepared=Kje(this.spec,this.legendHook()),this.draw())},this.onPanelError=e=>{this.signals.panelError=e,this.report()},this.onRenderError=e=>{console.error(x4,e);let t=this.prepared;if(t?.kind===`chart`){let e=T4(`render-error`,{panelName:t.panelName});this.signals.renderError={code:`render-error`,message:e},this.report()}},this.onCommit=e=>{this.committed=e},this.onChartInit=e=>{e.on(`finished`,()=>{this.committed===this.prepared&&(this.signals.drawn=!0,this.report())})},this.onRefreshRequest=e=>{this.destroyed||!this.refresh||this.refresh.current.busy||this.refresh.request(e)},this.onChangeTimeRange=(e,t)=>{let n=this.prepared?.timeRange;if(this.destroyed||!n||this.committed!==this.prepared)return;if(this.refresh)return void this.onRefreshRequest(function({from:e,to:t}){let n=e=>typeof e==`number`?String(Math.round(e)):e;return{cause:`timeRange`,from:n(e),to:n(t)}}(e));let r=k8(n),{from:i,to:a}=e;if(t===`zoomOut`){let e=Math.max(0,r.from-i,a-r.to);i+=e,a-=e}i=Math.max(r.from,Math.round(i)),a=Math.min(r.to,Math.round(a)),i<a&&(this.localRange=i===r.from&&a===r.to?void 0:E8({from:i,to:a}),this.draw())},this.onZoomOut=()=>{let e=this.localRange??this.prepared?.timeRange;e&&this.onChangeTimeRange((0,aEe.g)(k8(e)),`zoomOut`)},this.reporter=new OLe(e,t?.onState),this.setDefaultHeight(),this.size=this.measure(),this.root=(0,o.createRoot)(e),this.refresh=t?.onRefresh?new Jje(t.onRefresh,()=>this.draw()):void 0,this.annotate=t?.onAnnotate?new hEe(t.onAnnotate,()=>this.draw()):void 0,this.toolbarStart=function(e,t){if(t!=null){if(t instanceof HTMLElement){if(!t.contains(e))return t;console.error(x4,TypeError(`toolbarStart is el or contains el`))}else console.error(x4,TypeError(`toolbarStart is not an HTMLElement`))}}(e,t?.toolbarStart),this.resizeObserver=typeof ResizeObserver>`u`?void 0:new ResizeObserver(this.onResize),this.resizeObserver?.observe(e)}},ALe=`0.24.1`,jLe=R4,MLe=[];function NLe(e,t,n){if(!(e instanceof HTMLElement))throw TypeError(`${x4} render needs an HTMLElement`);return function(e,t,n){$9.get(e)?.destroy();let r=new kLe(e,n);return $9.set(e,r),r.update(t),{update:e=>r.update(e),setRefreshed:(e,t,n)=>r.setRefreshed(e,t,n),setAnnotated:(e,t,n)=>r.setAnnotated(e,t,n),toImage:()=>r.toImage(),destroy:()=>r.destroy()}}(e,t,n)}return he(),ve(me,ge),e.optionalControls=MLe,e.render=NLe,e.specVersions=jLe,e.version=ALe,e})({},__grafanaMcpAppModules.react,__grafanaMcpAppModules[`@emotion/css`],__grafanaMcpAppModules[`react/jsx-runtime`],__grafanaMcpAppModules[`react-dom`],__grafanaMcpAppModules[`@emotion/react`],__grafanaMcpAppModules[`react-dom/client`]);
+/*!
+ * Third-party license notices
+ *
+ * Packages (MIT): @babel/runtime@7.29.7
+ *
+ * MIT License
+ *
+ * Copyright (c) 2014-present Sebastian McKenzie and other contributors
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining
+ * a copy of this software and associated documentation files (the
+ * "Software"), to deal in the Software without restriction, including
+ * without limitation the rights to use, copy, modify, merge, publish,
+ * distribute, sublicense, and/or sell copies of the Software, and to
+ * permit persons to whom the Software is furnished to do so, subject to
+ * the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+ * LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ * OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+ * WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): @braintree/sanitize-url@7.1.2
+ *
+ * MIT License
+ *
+ * Copyright (c) 2017 Braintree
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): @floating-ui/core@1.8.0, @floating-ui/dom@1.8.0, @floating-ui/react-dom@2.1.9, @floating-ui/react@0.27.20, @floating-ui/utils@0.2.12
+ *
+ * MIT License
+ *
+ * Copyright (c) 2021-present Floating UI contributors
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of
+ * this software and associated documentation files (the "Software"), to deal in
+ * the Software without restriction, including without limitation the rights to
+ * use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+ * the Software, and to permit persons to whom the Software is furnished to do so,
+ * subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+ * FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+ * COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+ * IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+ * CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (Apache-2.0): @grafana/data@13.3.2, @grafana/e2e-selectors@13.3.2, @grafana/i18n@13.3.2, @grafana/schema@13.3.2, @grafana/ui@13.3.2
+ *
+ * Apache License
+ *                            Version 2.0, January 2004
+ *                         http://www.apache.org/licenses/
+ *
+ *    TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+ *
+ *    1. Definitions.
+ *
+ *       "License" shall mean the terms and conditions for use, reproduction,
+ *       and distribution as defined by Sections 1 through 9 of this document.
+ *
+ *       "Licensor" shall mean the copyright owner or entity authorized by
+ *       the copyright owner that is granting the License.
+ *
+ *       "Legal Entity" shall mean the union of the acting entity and all
+ *       other entities that control, are controlled by, or are under common
+ *       control with that entity. For the purposes of this definition,
+ *       "control" means (i) the power, direct or indirect, to cause the
+ *       direction or management of such entity, whether by contract or
+ *       otherwise, or (ii) ownership of fifty percent (50%) or more of the
+ *       outstanding shares, or (iii) beneficial ownership of such entity.
+ *
+ *       "You" (or "Your") shall mean an individual or Legal Entity
+ *       exercising permissions granted by this License.
+ *
+ *       "Source" form shall mean the preferred form for making modifications,
+ *       including but not limited to software source code, documentation
+ *       source, and configuration files.
+ *
+ *       "Object" form shall mean any form resulting from mechanical
+ *       transformation or translation of a Source form, including but
+ *       not limited to compiled object code, generated documentation,
+ *       and conversions to other media types.
+ *
+ *       "Work" shall mean the work of authorship, whether in Source or
+ *       Object form, made available under the License, as indicated by a
+ *       copyright notice that is included in or attached to the work
+ *       (an example is provided in the Appendix below).
+ *
+ *       "Derivative Works" shall mean any work, whether in Source or Object
+ *       form, that is based on (or derived from) the Work and for which the
+ *       editorial revisions, annotations, elaborations, or other modifications
+ *       represent, as a whole, an original work of authorship. For the purposes
+ *       of this License, Derivative Works shall not include works that remain
+ *       separable from, or merely link (or bind by name) to the interfaces of,
+ *       the Work and Derivative Works thereof.
+ *
+ *       "Contribution" shall mean any work of authorship, including
+ *       the original version of the Work and any modifications or additions
+ *       to that Work or Derivative Works thereof, that is intentionally
+ *       submitted to Licensor for inclusion in the Work by the copyright owner
+ *       or by an individual or Legal Entity authorized to submit on behalf of
+ *       the copyright owner. For the purposes of this definition, "submitted"
+ *       means any form of electronic, verbal, or written communication sent
+ *       to the Licensor or its representatives, including but not limited to
+ *       communication on electronic mailing lists, source code control systems,
+ *       and issue tracking systems that are managed by, or on behalf of, the
+ *       Licensor for the purpose of discussing and improving the Work, but
+ *       excluding communication that is conspicuously marked or otherwise
+ *       designated in writing by the copyright owner as "Not a Contribution."
+ *
+ *       "Contributor" shall mean Licensor and any individual or Legal Entity
+ *       on behalf of whom a Contribution has been received by Licensor and
+ *       subsequently incorporated within the Work.
+ *
+ *    2. Grant of Copyright License. Subject to the terms and conditions of
+ *       this License, each Contributor hereby grants to You a perpetual,
+ *       worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+ *       copyright license to reproduce, prepare Derivative Works of,
+ *       publicly display, publicly perform, sublicense, and distribute the
+ *       Work and such Derivative Works in Source or Object form.
+ *
+ *    3. Grant of Patent License. Subject to the terms and conditions of
+ *       this License, each Contributor hereby grants to You a perpetual,
+ *       worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+ *       (except as stated in this section) patent license to make, have made,
+ *       use, offer to sell, sell, import, and otherwise transfer the Work,
+ *       where such license applies only to those patent claims licensable
+ *       by such Contributor that are necessarily infringed by their
+ *       Contribution(s) alone or by combination of their Contribution(s)
+ *       with the Work to which such Contribution(s) was submitted. If You
+ *       institute patent litigation against any entity (including a
+ *       cross-claim or counterclaim in a lawsuit) alleging that the Work
+ *       or a Contribution incorporated within the Work constitutes direct
+ *       or contributory patent infringement, then any patent licenses
+ *       granted to You under this License for that Work shall terminate
+ *       as of the date such litigation is filed.
+ *
+ *    4. Redistribution. You may reproduce and distribute copies of the
+ *       Work or Derivative Works thereof in any medium, with or without
+ *       modifications, and in Source or Object form, provided that You
+ *       meet the following conditions:
+ *
+ *       (a) You must give any other recipients of the Work or
+ *           Derivative Works a copy of this License; and
+ *
+ *       (b) You must cause any modified files to carry prominent notices
+ *           stating that You changed the files; and
+ *
+ *       (c) You must retain, in the Source form of any Derivative Works
+ *           that You distribute, all copyright, patent, trademark, and
+ *           attribution notices from the Source form of the Work,
+ *           excluding those notices that do not pertain to any part of
+ *           the Derivative Works; and
+ *
+ *       (d) If the Work includes a "NOTICE" text file as part of its
+ *           distribution, then any Derivative Works that You distribute must
+ *           include a readable copy of the attribution notices contained
+ *           within such NOTICE file, excluding those notices that do not
+ *           pertain to any part of the Derivative Works, in at least one
+ *           of the following places: within a NOTICE text file distributed
+ *           as part of the Derivative Works; within the Source form or
+ *           documentation, if provided along with the Derivative Works; or,
+ *           within a display generated by the Derivative Works, if and
+ *           wherever such third-party notices normally appear. The contents
+ *           of the NOTICE file are for informational purposes only and
+ *           do not modify the License. You may add Your own attribution
+ *           notices within Derivative Works that You distribute, alongside
+ *           or as an addendum to the NOTICE text from the Work, provided
+ *           that such additional attribution notices cannot be construed
+ *           as modifying the License.
+ *
+ *       You may add Your own copyright statement to Your modifications and
+ *       may provide additional or different license terms and conditions
+ *       for use, reproduction, or distribution of Your modifications, or
+ *       for any such Derivative Works as a whole, provided Your use,
+ *       reproduction, and distribution of the Work otherwise complies with
+ *       the conditions stated in this License.
+ *
+ *    5. Submission of Contributions. Unless You explicitly state otherwise,
+ *       any Contribution intentionally submitted for inclusion in the Work
+ *       by You to the Licensor shall be under the terms and conditions of
+ *       this License, without any additional terms or conditions.
+ *       Notwithstanding the above, nothing herein shall supersede or modify
+ *       the terms of any separate license agreement you may have executed
+ *       with Licensor regarding such Contributions.
+ *
+ *    6. Trademarks. This License does not grant permission to use the trade
+ *       names, trademarks, service marks, or product names of the Licensor,
+ *       except as required for reasonable and customary use in describing the
+ *       origin of the Work and reproducing the content of the NOTICE file.
+ *
+ *    7. Disclaimer of Warranty. Unless required by applicable law or
+ *       agreed to in writing, Licensor provides the Work (and each
+ *       Contributor provides its Contributions) on an "AS IS" BASIS,
+ *       WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+ *       implied, including, without limitation, any warranties or conditions
+ *       of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+ *       PARTICULAR PURPOSE. You are solely responsible for determining the
+ *       appropriateness of using or redistributing the Work and assume any
+ *       risks associated with Your exercise of permissions under this License.
+ *
+ *    8. Limitation of Liability. In no event and under no legal theory,
+ *       whether in tort (including negligence), contract, or otherwise,
+ *       unless required by applicable law (such as deliberate and grossly
+ *       negligent acts) or agreed to in writing, shall any Contributor be
+ *       liable to You for damages, including any direct, indirect, special,
+ *       incidental, or consequential damages of any character arising as a
+ *       result of this License or out of the use or inability to use the
+ *       Work (including but not limited to damages for loss of goodwill,
+ *       work stoppage, computer failure or malfunction, or any and all
+ *       other commercial damages or losses), even if such Contributor
+ *       has been advised of the possibility of such damages.
+ *
+ *    9. Accepting Warranty or Additional Liability. While redistributing
+ *       the Work or Derivative Works thereof, You may choose to offer,
+ *       and charge a fee for, acceptance of support, warranty, indemnity,
+ *       or other liability obligations and/or rights consistent with this
+ *       License. However, in accepting such obligations, You may act only
+ *       on Your own behalf and on Your sole responsibility, not on behalf
+ *       of any other Contributor, and only if You agree to indemnify,
+ *       defend, and hold each Contributor harmless for any liability
+ *       incurred by, or claims asserted against, such Contributor by reason
+ *       of your accepting any such warranty or additional liability.
+ *
+ *    END OF TERMS AND CONDITIONS
+ *
+ *    APPENDIX: How to apply the Apache License to your work.
+ *
+ *       To apply the Apache License to your work, attach the following
+ *       boilerplate notice, with the fields enclosed by brackets "[]"
+ *       replaced with your own identifying information. (Don't include
+ *       the brackets!)  The text should be enclosed in the appropriate
+ *       comment syntax for the file format. We also recommend that a
+ *       file or class name and description of purpose be included on the
+ *       same "printed page" as the copyright notice for easier
+ *       identification within third-party archives.
+ *
+ *    Copyright 2015 Grafana Labs
+ *
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
+ *
+ *        http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *    Unless required by applicable law or agreed to in writing, software
+ *    distributed under the License is distributed on an "AS IS" BASIS,
+ *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *    See the License for the specific language governing permissions and
+ *    limitations under the License.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): @leeoniya/ufuzzy@1.0.19
+ *
+ * MIT License
+ *
+ * Copyright (c) 2022 Leon Sorokin
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (Apache-2.0): @plugins/grafana-echarts-renderer@0.24.1
+ *
+ * Apache License
+ *                            Version 2.0, January 2004
+ *                         http://www.apache.org/licenses/
+ *
+ *    TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+ *
+ *    1. Definitions.
+ *
+ *       "License" shall mean the terms and conditions for use, reproduction,
+ *       and distribution as defined by Sections 1 through 9 of this document.
+ *
+ *       "Licensor" shall mean the copyright owner or entity authorized by
+ *       the copyright owner that is granting the License.
+ *
+ *       "Legal Entity" shall mean the union of the acting entity and all
+ *       other entities that control, are controlled by, or are under common
+ *       control with that entity. For the purposes of this definition,
+ *       "control" means (i) the power, direct or indirect, to cause the
+ *       direction or management of such entity, whether by contract or
+ *       otherwise, or (ii) ownership of fifty percent (50%) or more of the
+ *       outstanding shares, or (iii) beneficial ownership of such entity.
+ *
+ *       "You" (or "Your") shall mean an individual or Legal Entity
+ *       exercising permissions granted by this License.
+ *
+ *       "Source" form shall mean the preferred form for making modifications,
+ *       including but not limited to software source code, documentation
+ *       source, and configuration files.
+ *
+ *       "Object" form shall mean any form resulting from mechanical
+ *       transformation or translation of a Source form, including but
+ *       not limited to compiled object code, generated documentation,
+ *       and conversions to other media types.
+ *
+ *       "Work" shall mean the work of authorship, whether in Source or
+ *       Object form, made available under the License, as indicated by a
+ *       copyright notice that is included in or attached to the work
+ *       (an example is provided in the Appendix below).
+ *
+ *       "Derivative Works" shall mean any work, whether in Source or Object
+ *       form, that is based on (or derived from) the Work and for which the
+ *       editorial revisions, annotations, elaborations, or other modifications
+ *       represent, as a whole, an original work of authorship. For the purposes
+ *       of this License, Derivative Works shall not include works that remain
+ *       separable from, or merely link (or bind by name) to the interfaces of,
+ *       the Work and Derivative Works thereof.
+ *
+ *       "Contribution" shall mean any work of authorship, including
+ *       the original version of the Work and any modifications or additions
+ *       to that Work or Derivative Works thereof, that is intentionally
+ *       submitted to Licensor for inclusion in the Work by the copyright owner
+ *       or by an individual or Legal Entity authorized to submit on behalf of
+ *       the copyright owner. For the purposes of this definition, "submitted"
+ *       means any form of electronic, verbal, or written communication sent
+ *       to the Licensor or its representatives, including but not limited to
+ *       communication on electronic mailing lists, source code control systems,
+ *       and issue tracking systems that are managed by, or on behalf of, the
+ *       Licensor for the purpose of discussing and improving the Work, but
+ *       excluding communication that is conspicuously marked or otherwise
+ *       designated in writing by the copyright owner as "Not a Contribution."
+ *
+ *       "Contributor" shall mean Licensor and any individual or Legal Entity
+ *       on behalf of whom a Contribution has been received by Licensor and
+ *       subsequently incorporated within the Work.
+ *
+ *    2. Grant of Copyright License. Subject to the terms and conditions of
+ *       this License, each Contributor hereby grants to You a perpetual,
+ *       worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+ *       copyright license to reproduce, prepare Derivative Works of,
+ *       publicly display, publicly perform, sublicense, and distribute the
+ *       Work and such Derivative Works in Source or Object form.
+ *
+ *    3. Grant of Patent License. Subject to the terms and conditions of
+ *       this License, each Contributor hereby grants to You a perpetual,
+ *       worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+ *       (except as stated in this section) patent license to make, have made,
+ *       use, offer to sell, sell, import, and otherwise transfer the Work,
+ *       where such license applies only to those patent claims licensable
+ *       by such Contributor that are necessarily infringed by their
+ *       Contribution(s) alone or by combination of their Contribution(s)
+ *       with the Work to which such Contribution(s) was submitted. If You
+ *       institute patent litigation against any entity (including a
+ *       cross-claim or counterclaim in a lawsuit) alleging that the Work
+ *       or a Contribution incorporated within the Work constitutes direct
+ *       or contributory patent infringement, then any patent licenses
+ *       granted to You under this License for that Work shall terminate
+ *       as of the date such litigation is filed.
+ *
+ *    4. Redistribution. You may reproduce and distribute copies of the
+ *       Work or Derivative Works thereof in any medium, with or without
+ *       modifications, and in Source or Object form, provided that You
+ *       meet the following conditions:
+ *
+ *       (a) You must give any other recipients of the Work or
+ *           Derivative Works a copy of this License; and
+ *
+ *       (b) You must cause any modified files to carry prominent notices
+ *           stating that You changed the files; and
+ *
+ *       (c) You must retain, in the Source form of any Derivative Works
+ *           that You distribute, all copyright, patent, trademark, and
+ *           attribution notices from the Source form of the Work,
+ *           excluding those notices that do not pertain to any part of
+ *           the Derivative Works; and
+ *
+ *       (d) If the Work includes a "NOTICE" text file as part of its
+ *           distribution, then any Derivative Works that You distribute must
+ *           include a readable copy of the attribution notices contained
+ *           within such NOTICE file, excluding those notices that do not
+ *           pertain to any part of the Derivative Works, in at least one
+ *           of the following places: within a NOTICE text file distributed
+ *           as part of the Derivative Works; within the Source form or
+ *           documentation, if provided along with the Derivative Works; or,
+ *           within a display generated by the Derivative Works, if and
+ *           wherever such third-party notices normally appear. The contents
+ *           of the NOTICE file are for informational purposes only and
+ *           do not modify the License. You may add Your own attribution
+ *           notices within Derivative Works that You distribute, alongside
+ *           or as an addendum to the NOTICE text from the Work, provided
+ *           that such additional attribution notices cannot be construed
+ *           as modifying the License.
+ *
+ *       You may add Your own copyright statement to Your modifications and
+ *       may provide additional or different license terms and conditions
+ *       for use, reproduction, or distribution of Your modifications, or
+ *       for any such Derivative Works as a whole, provided Your use,
+ *       reproduction, and distribution of the Work otherwise complies with
+ *       the conditions stated in this License.
+ *
+ *    5. Submission of Contributions. Unless You explicitly state otherwise,
+ *       any Contribution intentionally submitted for inclusion in the Work
+ *       by You to the Licensor shall be under the terms and conditions of
+ *       this License, without any additional terms or conditions.
+ *       Notwithstanding the above, nothing herein shall supersede or modify
+ *       the terms of any separate license agreement you may have executed
+ *       with Licensor regarding such Contributions.
+ *
+ *    6. Trademarks. This License does not grant permission to use the trade
+ *       names, trademarks, service marks, or product names of the Licensor,
+ *       except as required for reasonable and customary use in describing the
+ *       origin of the Work and reproducing the content of the NOTICE file.
+ *
+ *    7. Disclaimer of Warranty. Unless required by applicable law or
+ *       agreed to in writing, Licensor provides the Work (and each
+ *       Contributor provides its Contributions) on an "AS IS" BASIS,
+ *       WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+ *       implied, including, without limitation, any warranties or conditions
+ *       of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+ *       PARTICULAR PURPOSE. You are solely responsible for determining the
+ *       appropriateness of using or redistributing the Work and assume any
+ *       risks associated with Your exercise of permissions under this License.
+ *
+ *    8. Limitation of Liability. In no event and under no legal theory,
+ *       whether in tort (including negligence), contract, or otherwise,
+ *       unless required by applicable law (such as deliberate and grossly
+ *       negligent acts) or agreed to in writing, shall any Contributor be
+ *       liable to You for damages, including any direct, indirect, special,
+ *       incidental, or consequential damages of any character arising as a
+ *       result of this License or out of the use or inability to use the
+ *       Work (including but not limited to damages for loss of goodwill,
+ *       work stoppage, computer failure or malfunction, or any and all
+ *       other commercial damages or losses), even if such Contributor
+ *       has been advised of the possibility of such damages.
+ *
+ *    9. Accepting Warranty or Additional Liability. While redistributing
+ *       the Work or Derivative Works thereof, You may choose to offer,
+ *       and charge a fee for, acceptance of support, warranty, indemnity,
+ *       or other liability obligations and/or rights consistent with this
+ *       License. However, in accepting such obligations, You may act only
+ *       on Your own behalf and on Your sole responsibility, not on behalf
+ *       of any other Contributor, and only if You agree to indemnify,
+ *       defend, and hold each Contributor harmless for any liability
+ *       incurred by, or claims asserted against, such Contributor by reason
+ *       of your accepting any such warranty or additional liability.
+ *
+ *    END OF TERMS AND CONDITIONS
+ *
+ *    APPENDIX: How to apply the Apache License to your work.
+ *
+ *       To apply the Apache License to your work, attach the following
+ *       boilerplate notice, with the fields enclosed by brackets "{}"
+ *       replaced with your own identifying information. (Don't include
+ *       the brackets!)  The text should be enclosed in the appropriate
+ *       comment syntax for the file format. We also recommend that a
+ *       file or class name and description of purpose be included on the
+ *       same "printed page" as the copyright notice for easier
+ *       identification within third-party archives.
+ *
+ *    Copyright 2026 Grafana Labs
+ *
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
+ *
+ *        http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *    Unless required by applicable law or agreed to in writing, software
+ *    distributed under the License is distributed on an "AS IS" BASIS,
+ *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *    See the License for the specific language governing permissions and
+ *    limitations under the License.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): @rc-component/slider@1.2.1
+ *
+ * The MIT License (MIT)
+ * Copyright (c) 2015-present Alipay.com, https://www.alipay.com/
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS 
+ * OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF 
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. 
+ * IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY 
+ * CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, 
+ * TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE 
+ * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): @rc-component/util@1.14.1
+ *
+ * The MIT License (MIT)
+ *
+ * Copyright (c) 2014-present yiminghe
+ * Copyright (c) 2015-present Alipay.com, https://www.alipay.com/
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS 
+ * OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF 
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. 
+ * IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY 
+ * CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, 
+ * TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE 
+ * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (Apache-2.0): @react-aria/overlays@3.32.1, react-aria@3.53.1, react-stately@3.51.0
+ *
+ * Apache License
+ *                            Version 2.0, January 2004
+ *                         http://www.apache.org/licenses/
+ *
+ *    TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+ *
+ *    1. Definitions.
+ *
+ *       "License" shall mean the terms and conditions for use, reproduction,
+ *       and distribution as defined by Sections 1 through 9 of this document.
+ *
+ *       "Licensor" shall mean the copyright owner or entity authorized by
+ *       the copyright owner that is granting the License.
+ *
+ *       "Legal Entity" shall mean the union of the acting entity and all
+ *       other entities that control, are controlled by, or are under common
+ *       control with that entity. For the purposes of this definition,
+ *       "control" means (i) the power, direct or indirect, to cause the
+ *       direction or management of such entity, whether by contract or
+ *       otherwise, or (ii) ownership of fifty percent (50%) or more of the
+ *       outstanding shares, or (iii) beneficial ownership of such entity.
+ *
+ *       "You" (or "Your") shall mean an individual or Legal Entity
+ *       exercising permissions granted by this License.
+ *
+ *       "Source" form shall mean the preferred form for making modifications,
+ *       including but not limited to software source code, documentation
+ *       source, and configuration files.
+ *
+ *       "Object" form shall mean any form resulting from mechanical
+ *       transformation or translation of a Source form, including but
+ *       not limited to compiled object code, generated documentation,
+ *       and conversions to other media types.
+ *
+ *       "Work" shall mean the work of authorship, whether in Source or
+ *       Object form, made available under the License, as indicated by a
+ *       copyright notice that is included in or attached to the work
+ *       (an example is provided in the Appendix below).
+ *
+ *       "Derivative Works" shall mean any work, whether in Source or Object
+ *       form, that is based on (or derived from) the Work and for which the
+ *       editorial revisions, annotations, elaborations, or other modifications
+ *       represent, as a whole, an original work of authorship. For the purposes
+ *       of this License, Derivative Works shall not include works that remain
+ *       separable from, or merely link (or bind by name) to the interfaces of,
+ *       the Work and Derivative Works thereof.
+ *
+ *       "Contribution" shall mean any work of authorship, including
+ *       the original version of the Work and any modifications or additions
+ *       to that Work or Derivative Works thereof, that is intentionally
+ *       submitted to Licensor for inclusion in the Work by the copyright owner
+ *       or by an individual or Legal Entity authorized to submit on behalf of
+ *       the copyright owner. For the purposes of this definition, "submitted"
+ *       means any form of electronic, verbal, or written communication sent
+ *       to the Licensor or its representatives, including but not limited to
+ *       communication on electronic mailing lists, source code control systems,
+ *       and issue tracking systems that are managed by, or on behalf of, the
+ *       Licensor for the purpose of discussing and improving the Work, but
+ *       excluding communication that is conspicuously marked or otherwise
+ *       designated in writing by the copyright owner as "Not a Contribution."
+ *
+ *       "Contributor" shall mean Licensor and any individual or Legal Entity
+ *       on behalf of whom a Contribution has been received by Licensor and
+ *       subsequently incorporated within the Work.
+ *
+ *    2. Grant of Copyright License. Subject to the terms and conditions of
+ *       this License, each Contributor hereby grants to You a perpetual,
+ *       worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+ *       copyright license to reproduce, prepare Derivative Works of,
+ *       publicly display, publicly perform, sublicense, and distribute the
+ *       Work and such Derivative Works in Source or Object form.
+ *
+ *    3. Grant of Patent License. Subject to the terms and conditions of
+ *       this License, each Contributor hereby grants to You a perpetual,
+ *       worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+ *       (except as stated in this section) patent license to make, have made,
+ *       use, offer to sell, sell, import, and otherwise transfer the Work,
+ *       where such license applies only to those patent claims licensable
+ *       by such Contributor that are necessarily infringed by their
+ *       Contribution(s) alone or by combination of their Contribution(s)
+ *       with the Work to which such Contribution(s) was submitted. If You
+ *       institute patent litigation against any entity (including a
+ *       cross-claim or counterclaim in a lawsuit) alleging that the Work
+ *       or a Contribution incorporated within the Work constitutes direct
+ *       or contributory patent infringement, then any patent licenses
+ *       granted to You under this License for that Work shall terminate
+ *       as of the date such litigation is filed.
+ *
+ *    4. Redistribution. You may reproduce and distribute copies of the
+ *       Work or Derivative Works thereof in any medium, with or without
+ *       modifications, and in Source or Object form, provided that You
+ *       meet the following conditions:
+ *
+ *       (a) You must give any other recipients of the Work or
+ *           Derivative Works a copy of this License; and
+ *
+ *       (b) You must cause any modified files to carry prominent notices
+ *           stating that You changed the files; and
+ *
+ *       (c) You must retain, in the Source form of any Derivative Works
+ *           that You distribute, all copyright, patent, trademark, and
+ *           attribution notices from the Source form of the Work,
+ *           excluding those notices that do not pertain to any part of
+ *           the Derivative Works; and
+ *
+ *       (d) If the Work includes a "NOTICE" text file as part of its
+ *           distribution, then any Derivative Works that You distribute must
+ *           include a readable copy of the attribution notices contained
+ *           within such NOTICE file, excluding those notices that do not
+ *           pertain to any part of the Derivative Works, in at least one
+ *           of the following places: within a NOTICE text file distributed
+ *           as part of the Derivative Works; within the Source form or
+ *           documentation, if provided along with the Derivative Works; or,
+ *           within a display generated by the Derivative Works, if and
+ *           wherever such third-party notices normally appear. The contents
+ *           of the NOTICE file are for informational purposes only and
+ *           do not modify the License. You may add Your own attribution
+ *           notices within Derivative Works that You distribute, alongside
+ *           or as an addendum to the NOTICE text from the Work, provided
+ *           that such additional attribution notices cannot be construed
+ *           as modifying the License.
+ *
+ *       You may add Your own copyright statement to Your modifications and
+ *       may provide additional or different license terms and conditions
+ *       for use, reproduction, or distribution of Your modifications, or
+ *       for any such Derivative Works as a whole, provided Your use,
+ *       reproduction, and distribution of the Work otherwise complies with
+ *       the conditions stated in this License.
+ *
+ *    5. Submission of Contributions. Unless You explicitly state otherwise,
+ *       any Contribution intentionally submitted for inclusion in the Work
+ *       by You to the Licensor shall be under the terms and conditions of
+ *       this License, without any additional terms or conditions.
+ *       Notwithstanding the above, nothing herein shall supersede or modify
+ *       the terms of any separate license agreement you may have executed
+ *       with Licensor regarding such Contributions.
+ *
+ *    6. Trademarks. This License does not grant permission to use the trade
+ *       names, trademarks, service marks, or product names of the Licensor,
+ *       except as required for reasonable and customary use in describing the
+ *       origin of the Work and reproducing the content of the NOTICE file.
+ *
+ *    7. Disclaimer of Warranty. Unless required by applicable law or
+ *       agreed to in writing, Licensor provides the Work (and each
+ *       Contributor provides its Contributions) on an "AS IS" BASIS,
+ *       WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+ *       implied, including, without limitation, any warranties or conditions
+ *       of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+ *       PARTICULAR PURPOSE. You are solely responsible for determining the
+ *       appropriateness of using or redistributing the Work and assume any
+ *       risks associated with Your exercise of permissions under this License.
+ *
+ *    8. Limitation of Liability. In no event and under no legal theory,
+ *       whether in tort (including negligence), contract, or otherwise,
+ *       unless required by applicable law (such as deliberate and grossly
+ *       negligent acts) or agreed to in writing, shall any Contributor be
+ *       liable to You for damages, including any direct, indirect, special,
+ *       incidental, or consequential damages of any character arising as a
+ *       result of this License or out of the use or inability to use the
+ *       Work (including but not limited to damages for loss of goodwill,
+ *       work stoppage, computer failure or malfunction, or any and all
+ *       other commercial damages or losses), even if such Contributor
+ *       has been advised of the possibility of such damages.
+ *
+ *    9. Accepting Warranty or Additional Liability. While redistributing
+ *       the Work or Derivative Works thereof, You may choose to offer,
+ *       and charge a fee for, acceptance of support, warranty, indemnity,
+ *       or other liability obligations and/or rights consistent with this
+ *       License. However, in accepting such obligations, You may act only
+ *       on Your own behalf and on Your sole responsibility, not on behalf
+ *       of any other Contributor, and only if You agree to indemnify,
+ *       defend, and hold each Contributor harmless for any liability
+ *       incurred by, or claims asserted against, such Contributor by reason
+ *       of your accepting any such warranty or additional liability.
+ *
+ *    END OF TERMS AND CONDITIONS
+ *
+ *    APPENDIX: How to apply the Apache License to your work.
+ *
+ *       To apply the Apache License to your work, attach the following
+ *       boilerplate notice, with the fields enclosed by brackets "[]"
+ *       replaced with your own identifying information. (Don't include
+ *       the brackets!)  The text should be enclosed in the appropriate
+ *       comment syntax for the file format. We also recommend that a
+ *       file or class name and description of purpose be included on the
+ *       same "printed page" as the copyright notice for easier
+ *       identification within third-party archives.
+ *
+ *    Copyright 2019 Adobe
+ *
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
+ *
+ *        http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *    Unless required by applicable law or agreed to in writing, software
+ *    distributed under the License is distributed on an "AS IS" BASIS,
+ *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *    See the License for the specific language governing permissions and
+ *    limitations under the License.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): @tanstack/react-virtual@3.14.26, @tanstack/virtual-core@3.19.11
+ *
+ * MIT License
+ *
+ * Copyright (c) 2021-present Tanner Linsley
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): clsx@2.1.1
+ *
+ * MIT License
+ *
+ * Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (lukeed.com)
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): compute-scroll-into-view@3.1.1
+ *
+ * MIT License
+ *
+ * Copyright (c) 2025 Cody Olsen
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): cssfilter@0.0.10
+ *
+ * The MIT License (MIT)
+ *
+ * Copyright (c) 2015 老雷
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (ISC): d3-color@3.1.1, d3-interpolate@3.0.2
+ *
+ * Copyright 2010-2026 Mike Bostock
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any purpose
+ * with or without fee is hereby granted, provided that the above copyright notice
+ * and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+ * REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+ * FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+ * INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+ * OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+ * TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+ * THIS SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (ISC): d3-scale-chromatic@3.1.1
+ *
+ * Copyright 2010-2026 Mike Bostock
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any purpose
+ * with or without fee is hereby granted, provided that the above copyright notice
+ * and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+ * REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+ * FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+ * INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+ * OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+ * TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+ * THIS SOFTWARE.
+ *
+ * Apache-Style Software License for ColorBrewer software and ColorBrewer Color Schemes
+ *
+ * Copyright 2002 Cynthia Brewer, Mark Harrower, and The Pennsylvania State University
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use
+ * this file except in compliance with the License. You may obtain a copy of the
+ * License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed
+ * under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR
+ * CONDITIONS OF ANY KIND, either express or implied. See the License for the
+ * specific language governing permissions and limitations under the License.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): date-fns@4.4.0
+ *
+ * MIT License
+ *
+ * Copyright (c) 2021 Sasha Koss and Lesha Koss https://kossnocorp.mit-license.org
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): dom-helpers@5.2.1
+ *
+ * The MIT License (MIT)
+ *
+ * Copyright (c) 2015 Jason Quense
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages ((MPL-2.0 OR Apache-2.0)): dompurify@3.4.17
+ *
+ * Apache License
+ *                            Version 2.0, January 2004
+ *                         http://www.apache.org/licenses/
+ *
+ *    TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+ *
+ *    1. Definitions.
+ *
+ *       "License" shall mean the terms and conditions for use, reproduction,
+ *       and distribution as defined by Sections 1 through 9 of this document.
+ *
+ *       "Licensor" shall mean the copyright owner or entity authorized by
+ *       the copyright owner that is granting the License.
+ *
+ *       "Legal Entity" shall mean the union of the acting entity and all
+ *       other entities that control, are controlled by, or are under common
+ *       control with that entity. For the purposes of this definition,
+ *       "control" means (i) the power, direct or indirect, to cause the
+ *       direction or management of such entity, whether by contract or
+ *       otherwise, or (ii) ownership of fifty percent (50%) or more of the
+ *       outstanding shares, or (iii) beneficial ownership of such entity.
+ *
+ *       "You" (or "Your") shall mean an individual or Legal Entity
+ *       exercising permissions granted by this License.
+ *
+ *       "Source" form shall mean the preferred form for making modifications,
+ *       including but not limited to software source code, documentation
+ *       source, and configuration files.
+ *
+ *       "Object" form shall mean any form resulting from mechanical
+ *       transformation or translation of a Source form, including but
+ *       not limited to compiled object code, generated documentation,
+ *       and conversions to other media types.
+ *
+ *       "Work" shall mean the work of authorship, whether in Source or
+ *       Object form, made available under the License, as indicated by a
+ *       copyright notice that is included in or attached to the work
+ *       (an example is provided in the Appendix below).
+ *
+ *       "Derivative Works" shall mean any work, whether in Source or Object
+ *       form, that is based on (or derived from) the Work and for which the
+ *       editorial revisions, annotations, elaborations, or other modifications
+ *       represent, as a whole, an original work of authorship. For the purposes
+ *       of this License, Derivative Works shall not include works that remain
+ *       separable from, or merely link (or bind by name) to the interfaces of,
+ *       the Work and Derivative Works thereof.
+ *
+ *       "Contribution" shall mean any work of authorship, including
+ *       the original version of the Work and any modifications or additions
+ *       to that Work or Derivative Works thereof, that is intentionally
+ *       submitted to Licensor for inclusion in the Work by the copyright owner
+ *       or by an individual or Legal Entity authorized to submit on behalf of
+ *       the copyright owner. For the purposes of this definition, "submitted"
+ *       means any form of electronic, verbal, or written communication sent
+ *       to the Licensor or its representatives, including but not limited to
+ *       communication on electronic mailing lists, source code control systems,
+ *       and issue tracking systems that are managed by, or on behalf of, the
+ *       Licensor for the purpose of discussing and improving the Work, but
+ *       excluding communication that is conspicuously marked or otherwise
+ *       designated in writing by the copyright owner as "Not a Contribution."
+ *
+ *       "Contributor" shall mean Licensor and any individual or Legal Entity
+ *       on behalf of whom a Contribution has been received by Licensor and
+ *       subsequently incorporated within the Work.
+ *
+ *    2. Grant of Copyright License. Subject to the terms and conditions of
+ *       this License, each Contributor hereby grants to You a perpetual,
+ *       worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+ *       copyright license to reproduce, prepare Derivative Works of,
+ *       publicly display, publicly perform, sublicense, and distribute the
+ *       Work and such Derivative Works in Source or Object form.
+ *
+ *    3. Grant of Patent License. Subject to the terms and conditions of
+ *       this License, each Contributor hereby grants to You a perpetual,
+ *       worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+ *       (except as stated in this section) patent license to make, have made,
+ *       use, offer to sell, sell, import, and otherwise transfer the Work,
+ *       where such license applies only to those patent claims licensable
+ *       by such Contributor that are necessarily infringed by their
+ *       Contribution(s) alone or by combination of their Contribution(s)
+ *       with the Work to which such Contribution(s) was submitted. If You
+ *       institute patent litigation against any entity (including a
+ *       cross-claim or counterclaim in a lawsuit) alleging that the Work
+ *       or a Contribution incorporated within the Work constitutes direct
+ *       or contributory patent infringement, then any patent licenses
+ *       granted to You under this License for that Work shall terminate
+ *       as of the date such litigation is filed.
+ *
+ *    4. Redistribution. You may reproduce and distribute copies of the
+ *       Work or Derivative Works thereof in any medium, with or without
+ *       modifications, and in Source or Object form, provided that You
+ *       meet the following conditions:
+ *
+ *       (a) You must give any other recipients of the Work or
+ *           Derivative Works a copy of this License; and
+ *
+ *       (b) You must cause any modified files to carry prominent notices
+ *           stating that You changed the files; and
+ *
+ *       (c) You must retain, in the Source form of any Derivative Works
+ *           that You distribute, all copyright, patent, trademark, and
+ *           attribution notices from the Source form of the Work,
+ *           excluding those notices that do not pertain to any part of
+ *           the Derivative Works; and
+ *
+ *       (d) If the Work includes a "NOTICE" text file as part of its
+ *           distribution, then any Derivative Works that You distribute must
+ *           include a readable copy of the attribution notices contained
+ *           within such NOTICE file, excluding those notices that do not
+ *           pertain to any part of the Derivative Works, in at least one
+ *           of the following places: within a NOTICE text file distributed
+ *           as part of the Derivative Works; within the Source form or
+ *           documentation, if provided along with the Derivative Works; or,
+ *           within a display generated by the Derivative Works, if and
+ *           wherever such third-party notices normally appear. The contents
+ *           of the NOTICE file are for informational purposes only and
+ *           do not modify the License. You may add Your own attribution
+ *           notices within Derivative Works that You distribute, alongside
+ *           or as an addendum to the NOTICE text from the Work, provided
+ *           that such additional attribution notices cannot be construed
+ *           as modifying the License.
+ *
+ *       You may add Your own copyright statement to Your modifications and
+ *       may provide additional or different license terms and conditions
+ *       for use, reproduction, or distribution of Your modifications, or
+ *       for any such Derivative Works as a whole, provided Your use,
+ *       reproduction, and distribution of the Work otherwise complies with
+ *       the conditions stated in this License.
+ *
+ *    5. Submission of Contributions. Unless You explicitly state otherwise,
+ *       any Contribution intentionally submitted for inclusion in the Work
+ *       by You to the Licensor shall be under the terms and conditions of
+ *       this License, without any additional terms or conditions.
+ *       Notwithstanding the above, nothing herein shall supersede or modify
+ *       the terms of any separate license agreement you may have executed
+ *       with Licensor regarding such Contributions.
+ *
+ *    6. Trademarks. This License does not grant permission to use the trade
+ *       names, trademarks, service marks, or product names of the Licensor,
+ *       except as required for reasonable and customary use in describing the
+ *       origin of the Work and reproducing the content of the NOTICE file.
+ *
+ *    7. Disclaimer of Warranty. Unless required by applicable law or
+ *       agreed to in writing, Licensor provides the Work (and each
+ *       Contributor provides its Contributions) on an "AS IS" BASIS,
+ *       WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+ *       implied, including, without limitation, any warranties or conditions
+ *       of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+ *       PARTICULAR PURPOSE. You are solely responsible for determining the
+ *       appropriateness of using or redistributing the Work and assume any
+ *       risks associated with Your exercise of permissions under this License.
+ *
+ *    8. Limitation of Liability. In no event and under no legal theory,
+ *       whether in tort (including negligence), contract, or otherwise,
+ *       unless required by applicable law (such as deliberate and grossly
+ *       negligent acts) or agreed to in writing, shall any Contributor be
+ *       liable to You for damages, including any direct, indirect, special,
+ *       incidental, or consequential damages of any character arising as a
+ *       result of this License or out of the use or inability to use the
+ *       Work (including but not limited to damages for loss of goodwill,
+ *       work stoppage, computer failure or malfunction, or any and all
+ *       other commercial damages or losses), even if such Contributor
+ *       has been advised of the possibility of such damages.
+ *
+ *    9. Accepting Warranty or Additional Liability. While redistributing
+ *       the Work or Derivative Works thereof, You may choose to offer,
+ *       and charge a fee for, acceptance of support, warranty, indemnity,
+ *       or other liability obligations and/or rights consistent with this
+ *       License. However, in accepting such obligations, You may act only
+ *       on Your own behalf and on Your sole responsibility, not on behalf
+ *       of any other Contributor, and only if You agree to indemnify,
+ *       defend, and hold each Contributor harmless for any liability
+ *       incurred by, or claims asserted against, such Contributor by reason
+ *       of your accepting any such warranty or additional liability.
+ *
+ *    END OF TERMS AND CONDITIONS
+ *
+ *    APPENDIX: How to apply the Apache License to your work.
+ *
+ *       To apply the Apache License to your work, attach the following
+ *       boilerplate notice, with the fields enclosed by brackets "[]"
+ *       replaced with your own identifying information. (Don't include
+ *       the brackets!)  The text should be enclosed in the appropriate
+ *       comment syntax for the file format. We also recommend that a
+ *       file or class name and description of purpose be included on the
+ *       same "printed page" as the copyright notice for easier
+ *       identification within third-party archives.
+ *
+ *    Copyright [yyyy] [name of copyright owner]
+ *
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
+ *
+ *        http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *    Unless required by applicable law or agreed to in writing, software
+ *    distributed under the License is distributed on an "AS IS" BASIS,
+ *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *    See the License for the specific language governing permissions and
+ *    limitations under the License.
+ *
+ * Mozilla Public License Version 2.0
+ * ==================================
+ *
+ * 1. Definitions
+ * --------------
+ *
+ * 1.1. "Contributor"
+ *     means each individual or legal entity that creates, contributes to
+ *     the creation of, or owns Covered Software.
+ *
+ * 1.2. "Contributor Version"
+ *     means the combination of the Contributions of others (if any) used
+ *     by a Contributor and that particular Contributor's Contribution.
+ *
+ * 1.3. "Contribution"
+ *     means Covered Software of a particular Contributor.
+ *
+ * 1.4. "Covered Software"
+ *     means Source Code Form to which the initial Contributor has attached
+ *     the notice in Exhibit A, the Executable Form of such Source Code
+ *     Form, and Modifications of such Source Code Form, in each case
+ *     including portions thereof.
+ *
+ * 1.5. "Incompatible With Secondary Licenses"
+ *     means
+ *
+ *     (a) that the initial Contributor has attached the notice described
+ *         in Exhibit B to the Covered Software; or
+ *
+ *     (b) that the Covered Software was made available under the terms of
+ *         version 1.1 or earlier of the License, but not also under the
+ *         terms of a Secondary License.
+ *
+ * 1.6. "Executable Form"
+ *     means any form of the work other than Source Code Form.
+ *
+ * 1.7. "Larger Work"
+ *     means a work that combines Covered Software with other material, in 
+ *     a separate file or files, that is not Covered Software.
+ *
+ * 1.8. "License"
+ *     means this document.
+ *
+ * 1.9. "Licensable"
+ *     means having the right to grant, to the maximum extent possible,
+ *     whether at the time of the initial grant or subsequently, any and
+ *     all of the rights conveyed by this License.
+ *
+ * 1.10. "Modifications"
+ *     means any of the following:
+ *
+ *     (a) any file in Source Code Form that results from an addition to,
+ *         deletion from, or modification of the contents of Covered
+ *         Software; or
+ *
+ *     (b) any new file in Source Code Form that contains any Covered
+ *         Software.
+ *
+ * 1.11. "Patent Claims" of a Contributor
+ *     means any patent claim(s), including without limitation, method,
+ *     process, and apparatus claims, in any patent Licensable by such
+ *     Contributor that would be infringed, but for the grant of the
+ *     License, by the making, using, selling, offering for sale, having
+ *     made, import, or transfer of either its Contributions or its
+ *     Contributor Version.
+ *
+ * 1.12. "Secondary License"
+ *     means either the GNU General Public License, Version 2.0, the GNU
+ *     Lesser General Public License, Version 2.1, the GNU Affero General
+ *     Public License, Version 3.0, or any later versions of those
+ *     licenses.
+ *
+ * 1.13. "Source Code Form"
+ *     means the form of the work preferred for making modifications.
+ *
+ * 1.14. "You" (or "Your")
+ *     means an individual or a legal entity exercising rights under this
+ *     License. For legal entities, "You" includes any entity that
+ *     controls, is controlled by, or is under common control with You. For
+ *     purposes of this definition, "control" means (a) the power, direct
+ *     or indirect, to cause the direction or management of such entity,
+ *     whether by contract or otherwise, or (b) ownership of more than
+ *     fifty percent (50%) of the outstanding shares or beneficial
+ *     ownership of such entity.
+ *
+ * 2. License Grants and Conditions
+ * --------------------------------
+ *
+ * 2.1. Grants
+ *
+ * Each Contributor hereby grants You a world-wide, royalty-free,
+ * non-exclusive license:
+ *
+ * (a) under intellectual property rights (other than patent or trademark)
+ *     Licensable by such Contributor to use, reproduce, make available,
+ *     modify, display, perform, distribute, and otherwise exploit its
+ *     Contributions, either on an unmodified basis, with Modifications, or
+ *     as part of a Larger Work; and
+ *
+ * (b) under Patent Claims of such Contributor to make, use, sell, offer
+ *     for sale, have made, import, and otherwise transfer either its
+ *     Contributions or its Contributor Version.
+ *
+ * 2.2. Effective Date
+ *
+ * The licenses granted in Section 2.1 with respect to any Contribution
+ * become effective for each Contribution on the date the Contributor first
+ * distributes such Contribution.
+ *
+ * 2.3. Limitations on Grant Scope
+ *
+ * The licenses granted in this Section 2 are the only rights granted under
+ * this License. No additional rights or licenses will be implied from the
+ * distribution or licensing of Covered Software under this License.
+ * Notwithstanding Section 2.1(b) above, no patent license is granted by a
+ * Contributor:
+ *
+ * (a) for any code that a Contributor has removed from Covered Software;
+ *     or
+ *
+ * (b) for infringements caused by: (i) Your and any other third party's
+ *     modifications of Covered Software, or (ii) the combination of its
+ *     Contributions with other software (except as part of its Contributor
+ *     Version); or
+ *
+ * (c) under Patent Claims infringed by Covered Software in the absence of
+ *     its Contributions.
+ *
+ * This License does not grant any rights in the trademarks, service marks,
+ * or logos of any Contributor (except as may be necessary to comply with
+ * the notice requirements in Section 3.4).
+ *
+ * 2.4. Subsequent Licenses
+ *
+ * No Contributor makes additional grants as a result of Your choice to
+ * distribute the Covered Software under a subsequent version of this
+ * License (see Section 10.2) or under the terms of a Secondary License (if
+ * permitted under the terms of Section 3.3).
+ *
+ * 2.5. Representation
+ *
+ * Each Contributor represents that the Contributor believes its
+ * Contributions are its original creation(s) or it has sufficient rights
+ * to grant the rights to its Contributions conveyed by this License.
+ *
+ * 2.6. Fair Use
+ *
+ * This License is not intended to limit any rights You have under
+ * applicable copyright doctrines of fair use, fair dealing, or other
+ * equivalents.
+ *
+ * 2.7. Conditions
+ *
+ * Sections 3.1, 3.2, 3.3, and 3.4 are conditions of the licenses granted
+ * in Section 2.1.
+ *
+ * 3. Responsibilities
+ * -------------------
+ *
+ * 3.1. Distribution of Source Form
+ *
+ * All distribution of Covered Software in Source Code Form, including any
+ * Modifications that You create or to which You contribute, must be under
+ * the terms of this License. You must inform recipients that the Source
+ * Code Form of the Covered Software is governed by the terms of this
+ * License, and how they can obtain a copy of this License. You may not
+ * attempt to alter or restrict the recipients' rights in the Source Code
+ * Form.
+ *
+ * 3.2. Distribution of Executable Form
+ *
+ * If You distribute Covered Software in Executable Form then:
+ *
+ * (a) such Covered Software must also be made available in Source Code
+ *     Form, as described in Section 3.1, and You must inform recipients of
+ *     the Executable Form how they can obtain a copy of such Source Code
+ *     Form by reasonable means in a timely manner, at a charge no more
+ *     than the cost of distribution to the recipient; and
+ *
+ * (b) You may distribute such Executable Form under the terms of this
+ *     License, or sublicense it under different terms, provided that the
+ *     license for the Executable Form does not attempt to limit or alter
+ *     the recipients' rights in the Source Code Form under this License.
+ *
+ * 3.3. Distribution of a Larger Work
+ *
+ * You may create and distribute a Larger Work under terms of Your choice,
+ * provided that You also comply with the requirements of this License for
+ * the Covered Software. If the Larger Work is a combination of Covered
+ * Software with a work governed by one or more Secondary Licenses, and the
+ * Covered Software is not Incompatible With Secondary Licenses, this
+ * License permits You to additionally distribute such Covered Software
+ * under the terms of such Secondary License(s), so that the recipient of
+ * the Larger Work may, at their option, further distribute the Covered
+ * Software under the terms of either this License or such Secondary
+ * License(s).
+ *
+ * 3.4. Notices
+ *
+ * You may not remove or alter the substance of any license notices
+ * (including copyright notices, patent notices, disclaimers of warranty,
+ * or limitations of liability) contained within the Source Code Form of
+ * the Covered Software, except that You may alter any license notices to
+ * the extent required to remedy known factual inaccuracies.
+ *
+ * 3.5. Application of Additional Terms
+ *
+ * You may choose to offer, and to charge a fee for, warranty, support,
+ * indemnity or liability obligations to one or more recipients of Covered
+ * Software. However, You may do so only on Your own behalf, and not on
+ * behalf of any Contributor. You must make it absolutely clear that any
+ * such warranty, support, indemnity, or liability obligation is offered by
+ * You alone, and You hereby agree to indemnify every Contributor for any
+ * liability incurred by such Contributor as a result of warranty, support,
+ * indemnity or liability terms You offer. You may include additional
+ * disclaimers of warranty and limitations of liability specific to any
+ * jurisdiction.
+ *
+ * 4. Inability to Comply Due to Statute or Regulation
+ * ---------------------------------------------------
+ *
+ * If it is impossible for You to comply with any of the terms of this
+ * License with respect to some or all of the Covered Software due to
+ * statute, judicial order, or regulation then You must: (a) comply with
+ * the terms of this License to the maximum extent possible; and (b)
+ * describe the limitations and the code they affect. Such description must
+ * be placed in a text file included with all distributions of the Covered
+ * Software under this License. Except to the extent prohibited by statute
+ * or regulation, such description must be sufficiently detailed for a
+ * recipient of ordinary skill to be able to understand it.
+ *
+ * 5. Termination
+ * --------------
+ *
+ * 5.1. The rights granted under this License will terminate automatically
+ * if You fail to comply with any of its terms. However, if You become
+ * compliant, then the rights granted under this License from a particular
+ * Contributor are reinstated (a) provisionally, unless and until such
+ * Contributor explicitly and finally terminates Your grants, and (b) on an
+ * ongoing basis, if such Contributor fails to notify You of the
+ * non-compliance by some reasonable means prior to 60 days after You have
+ * come back into compliance. Moreover, Your grants from a particular
+ * Contributor are reinstated on an ongoing basis if such Contributor
+ * notifies You of the non-compliance by some reasonable means, this is the
+ * first time You have received notice of non-compliance with this License
+ * from such Contributor, and You become compliant prior to 30 days after
+ * Your receipt of the notice.
+ *
+ * 5.2. If You initiate litigation against any entity by asserting a patent
+ * infringement claim (excluding declaratory judgment actions,
+ * counter-claims, and cross-claims) alleging that a Contributor Version
+ * directly or indirectly infringes any patent, then the rights granted to
+ * You by any and all Contributors for the Covered Software under Section
+ * 2.1 of this License shall terminate.
+ *
+ * 5.3. In the event of termination under Sections 5.1 or 5.2 above, all
+ * end user license agreements (excluding distributors and resellers) which
+ * have been validly granted by You or Your distributors under this License
+ * prior to termination shall survive termination.
+ *
+ * ************************************************************************
+ * *                                                                      *
+ * *  6. Disclaimer of Warranty                                           *
+ * *  -------------------------                                           *
+ * *                                                                      *
+ * *  Covered Software is provided under this License on an "as is"       *
+ * *  basis, without warranty of any kind, either expressed, implied, or  *
+ * *  statutory, including, without limitation, warranties that the       *
+ * *  Covered Software is free of defects, merchantable, fit for a        *
+ * *  particular purpose or non-infringing. The entire risk as to the     *
+ * *  quality and performance of the Covered Software is with You.        *
+ * *  Should any Covered Software prove defective in any respect, You     *
+ * *  (not any Contributor) assume the cost of any necessary servicing,   *
+ * *  repair, or correction. This disclaimer of warranty constitutes an   *
+ * *  essential part of this License. No use of any Covered Software is   *
+ * *  authorized under this License except under this disclaimer.         *
+ * *                                                                      *
+ * ************************************************************************
+ *
+ * ************************************************************************
+ * *                                                                      *
+ * *  7. Limitation of Liability                                          *
+ * *  --------------------------                                          *
+ * *                                                                      *
+ * *  Under no circumstances and under no legal theory, whether tort      *
+ * *  (including negligence), contract, or otherwise, shall any           *
+ * *  Contributor, or anyone who distributes Covered Software as          *
+ * *  permitted above, be liable to You for any direct, indirect,         *
+ * *  special, incidental, or consequential damages of any character      *
+ * *  including, without limitation, damages for lost profits, loss of    *
+ * *  goodwill, work stoppage, computer failure or malfunction, or any    *
+ * *  and all other commercial damages or losses, even if such party      *
+ * *  shall have been informed of the possibility of such damages. This   *
+ * *  limitation of liability shall not apply to liability for death or   *
+ * *  personal injury resulting from such party's negligence to the       *
+ * *  extent applicable law prohibits such limitation. Some               *
+ * *  jurisdictions do not allow the exclusion or limitation of           *
+ * *  incidental or consequential damages, so this exclusion and          *
+ * *  limitation may not apply to You.                                    *
+ * *                                                                      *
+ * ************************************************************************
+ *
+ * 8. Litigation
+ * -------------
+ *
+ * Any litigation relating to this License may be brought only in the
+ * courts of a jurisdiction where the defendant maintains its principal
+ * place of business and such litigation shall be governed by laws of that
+ * jurisdiction, without reference to its conflict-of-law provisions.
+ * Nothing in this Section shall prevent a party's ability to bring
+ * cross-claims or counter-claims.
+ *
+ * 9. Miscellaneous
+ * ----------------
+ *
+ * This License represents the complete agreement concerning the subject
+ * matter hereof. If any provision of this License is held to be
+ * unenforceable, such provision shall be reformed only to the extent
+ * necessary to make it enforceable. Any law or regulation which provides
+ * that the language of a contract shall be construed against the drafter
+ * shall not be used to construe this License against a Contributor.
+ *
+ * 10. Versions of the License
+ * ---------------------------
+ *
+ * 10.1. New Versions
+ *
+ * Mozilla Foundation is the license steward. Except as provided in Section
+ * 10.3, no one other than the license steward has the right to modify or
+ * publish new versions of this License. Each version will be given a
+ * distinguishing version number.
+ *
+ * 10.2. Effect of New Versions
+ *
+ * You may distribute the Covered Software under the terms of the version
+ * of the License under which You originally received the Covered Software,
+ * or under the terms of any subsequent version published by the license
+ * steward.
+ *
+ * 10.3. Modified Versions
+ *
+ * If you create software not governed by this License, and you want to
+ * create a new license for such software, you may create and use a
+ * modified version of this License if you rename the license and remove
+ * any references to the name of the license steward (except to note that
+ * such modified license differs from this License).
+ *
+ * 10.4. Distributing Source Code Form that is Incompatible With Secondary
+ * Licenses
+ *
+ * If You choose to distribute Source Code Form that is Incompatible With
+ * Secondary Licenses under the terms of this version of the License, the
+ * notice described in Exhibit B of this License must be attached.
+ *
+ * Exhibit A - Source Code Form License Notice
+ * -------------------------------------------
+ *
+ *   This Source Code Form is subject to the terms of the Mozilla Public
+ *   License, v. 2.0. If a copy of the MPL was not distributed with this
+ *   file, You can obtain one at http://mozilla.org/MPL/2.0/.
+ *
+ * If it is not possible or desirable to put the notice in a particular
+ * file, then You may include the notice in a location (such as a LICENSE
+ * file in a relevant directory) where a recipient would be likely to look
+ * for such a notice.
+ *
+ * You may add additional accurate notices of copyright ownership.
+ *
+ * Exhibit B - "Incompatible With Secondary Licenses" Notice
+ * ---------------------------------------------------------
+ *
+ *   This Source Code Form is "Incompatible With Secondary Licenses", as
+ *   defined by the Mozilla Public License, v. 2.0.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): downshift@9.5.0
+ *
+ * The MIT License (MIT)
+ * Copyright (c) 2017 PayPal
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (Apache-2.0): echarts@6.1.0
+ *
+ * echarts@6.1.0 NOTICE:
+ * Apache ECharts
+ * Copyright 2017-2026 The Apache Software Foundation
+ *
+ * This product includes software developed at
+ * The Apache Software Foundation (https://www.apache.org/).
+ *
+ * Apache License
+ *                            Version 2.0, January 2004
+ *                         http://www.apache.org/licenses/
+ *
+ *    TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+ *
+ *    1. Definitions.
+ *
+ *       "License" shall mean the terms and conditions for use, reproduction,
+ *       and distribution as defined by Sections 1 through 9 of this document.
+ *
+ *       "Licensor" shall mean the copyright owner or entity authorized by
+ *       the copyright owner that is granting the License.
+ *
+ *       "Legal Entity" shall mean the union of the acting entity and all
+ *       other entities that control, are controlled by, or are under common
+ *       control with that entity. For the purposes of this definition,
+ *       "control" means (i) the power, direct or indirect, to cause the
+ *       direction or management of such entity, whether by contract or
+ *       otherwise, or (ii) ownership of fifty percent (50%) or more of the
+ *       outstanding shares, or (iii) beneficial ownership of such entity.
+ *
+ *       "You" (or "Your") shall mean an individual or Legal Entity
+ *       exercising permissions granted by this License.
+ *
+ *       "Source" form shall mean the preferred form for making modifications,
+ *       including but not limited to software source code, documentation
+ *       source, and configuration files.
+ *
+ *       "Object" form shall mean any form resulting from mechanical
+ *       transformation or translation of a Source form, including but
+ *       not limited to compiled object code, generated documentation,
+ *       and conversions to other media types.
+ *
+ *       "Work" shall mean the work of authorship, whether in Source or
+ *       Object form, made available under the License, as indicated by a
+ *       copyright notice that is included in or attached to the work
+ *       (an example is provided in the Appendix below).
+ *
+ *       "Derivative Works" shall mean any work, whether in Source or Object
+ *       form, that is based on (or derived from) the Work and for which the
+ *       editorial revisions, annotations, elaborations, or other modifications
+ *       represent, as a whole, an original work of authorship. For the purposes
+ *       of this License, Derivative Works shall not include works that remain
+ *       separable from, or merely link (or bind by name) to the interfaces of,
+ *       the Work and Derivative Works thereof.
+ *
+ *       "Contribution" shall mean any work of authorship, including
+ *       the original version of the Work and any modifications or additions
+ *       to that Work or Derivative Works thereof, that is intentionally
+ *       submitted to Licensor for inclusion in the Work by the copyright owner
+ *       or by an individual or Legal Entity authorized to submit on behalf of
+ *       the copyright owner. For the purposes of this definition, "submitted"
+ *       means any form of electronic, verbal, or written communication sent
+ *       to the Licensor or its representatives, including but not limited to
+ *       communication on electronic mailing lists, source code control systems,
+ *       and issue tracking systems that are managed by, or on behalf of, the
+ *       Licensor for the purpose of discussing and improving the Work, but
+ *       excluding communication that is conspicuously marked or otherwise
+ *       designated in writing by the copyright owner as "Not a Contribution."
+ *
+ *       "Contributor" shall mean Licensor and any individual or Legal Entity
+ *       on behalf of whom a Contribution has been received by Licensor and
+ *       subsequently incorporated within the Work.
+ *
+ *    2. Grant of Copyright License. Subject to the terms and conditions of
+ *       this License, each Contributor hereby grants to You a perpetual,
+ *       worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+ *       copyright license to reproduce, prepare Derivative Works of,
+ *       publicly display, publicly perform, sublicense, and distribute the
+ *       Work and such Derivative Works in Source or Object form.
+ *
+ *    3. Grant of Patent License. Subject to the terms and conditions of
+ *       this License, each Contributor hereby grants to You a perpetual,
+ *       worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+ *       (except as stated in this section) patent license to make, have made,
+ *       use, offer to sell, sell, import, and otherwise transfer the Work,
+ *       where such license applies only to those patent claims licensable
+ *       by such Contributor that are necessarily infringed by their
+ *       Contribution(s) alone or by combination of their Contribution(s)
+ *       with the Work to which such Contribution(s) was submitted. If You
+ *       institute patent litigation against any entity (including a
+ *       cross-claim or counterclaim in a lawsuit) alleging that the Work
+ *       or a Contribution incorporated within the Work constitutes direct
+ *       or contributory patent infringement, then any patent licenses
+ *       granted to You under this License for that Work shall terminate
+ *       as of the date such litigation is filed.
+ *
+ *    4. Redistribution. You may reproduce and distribute copies of the
+ *       Work or Derivative Works thereof in any medium, with or without
+ *       modifications, and in Source or Object form, provided that You
+ *       meet the following conditions:
+ *
+ *       (a) You must give any other recipients of the Work or
+ *           Derivative Works a copy of this License; and
+ *
+ *       (b) You must cause any modified files to carry prominent notices
+ *           stating that You changed the files; and
+ *
+ *       (c) You must retain, in the Source form of any Derivative Works
+ *           that You distribute, all copyright, patent, trademark, and
+ *           attribution notices from the Source form of the Work,
+ *           excluding those notices that do not pertain to any part of
+ *           the Derivative Works; and
+ *
+ *       (d) If the Work includes a "NOTICE" text file as part of its
+ *           distribution, then any Derivative Works that You distribute must
+ *           include a readable copy of the attribution notices contained
+ *           within such NOTICE file, excluding those notices that do not
+ *           pertain to any part of the Derivative Works, in at least one
+ *           of the following places: within a NOTICE text file distributed
+ *           as part of the Derivative Works; within the Source form or
+ *           documentation, if provided along with the Derivative Works; or,
+ *           within a display generated by the Derivative Works, if and
+ *           wherever such third-party notices normally appear. The contents
+ *           of the NOTICE file are for informational purposes only and
+ *           do not modify the License. You may add Your own attribution
+ *           notices within Derivative Works that You distribute, alongside
+ *           or as an addendum to the NOTICE text from the Work, provided
+ *           that such additional attribution notices cannot be construed
+ *           as modifying the License.
+ *
+ *       You may add Your own copyright statement to Your modifications and
+ *       may provide additional or different license terms and conditions
+ *       for use, reproduction, or distribution of Your modifications, or
+ *       for any such Derivative Works as a whole, provided Your use,
+ *       reproduction, and distribution of the Work otherwise complies with
+ *       the conditions stated in this License.
+ *
+ *    5. Submission of Contributions. Unless You explicitly state otherwise,
+ *       any Contribution intentionally submitted for inclusion in the Work
+ *       by You to the Licensor shall be under the terms and conditions of
+ *       this License, without any additional terms or conditions.
+ *       Notwithstanding the above, nothing herein shall supersede or modify
+ *       the terms of any separate license agreement you may have executed
+ *       with Licensor regarding such Contributions.
+ *
+ *    6. Trademarks. This License does not grant permission to use the trade
+ *       names, trademarks, service marks, or product names of the Licensor,
+ *       except as required for reasonable and customary use in describing the
+ *       origin of the Work and reproducing the content of the NOTICE file.
+ *
+ *    7. Disclaimer of Warranty. Unless required by applicable law or
+ *       agreed to in writing, Licensor provides the Work (and each
+ *       Contributor provides its Contributions) on an "AS IS" BASIS,
+ *       WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+ *       implied, including, without limitation, any warranties or conditions
+ *       of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+ *       PARTICULAR PURPOSE. You are solely responsible for determining the
+ *       appropriateness of using or redistributing the Work and assume any
+ *       risks associated with Your exercise of permissions under this License.
+ *
+ *    8. Limitation of Liability. In no event and under no legal theory,
+ *       whether in tort (including negligence), contract, or otherwise,
+ *       unless required by applicable law (such as deliberate and grossly
+ *       negligent acts) or agreed to in writing, shall any Contributor be
+ *       liable to You for damages, including any direct, indirect, special,
+ *       incidental, or consequential damages of any character arising as a
+ *       result of this License or out of the use or inability to use the
+ *       Work (including but not limited to damages for loss of goodwill,
+ *       work stoppage, computer failure or malfunction, or any and all
+ *       other commercial damages or losses), even if such Contributor
+ *       has been advised of the possibility of such damages.
+ *
+ *    9. Accepting Warranty or Additional Liability. While redistributing
+ *       the Work or Derivative Works thereof, You may choose to offer,
+ *       and charge a fee for, acceptance of support, warranty, indemnity,
+ *       or other liability obligations and/or rights consistent with this
+ *       License. However, in accepting such obligations, You may act only
+ *       on Your own behalf and on Your sole responsibility, not on behalf
+ *       of any other Contributor, and only if You agree to indemnify,
+ *       defend, and hold each Contributor harmless for any liability
+ *       incurred by, or claims asserted against, such Contributor by reason
+ *       of your accepting any such warranty or additional liability.
+ *
+ *    END OF TERMS AND CONDITIONS
+ *
+ *    APPENDIX: How to apply the Apache License to your work.
+ *
+ *       To apply the Apache License to your work, attach the following
+ *       boilerplate notice, with the fields enclosed by brackets "[]"
+ *       replaced with your own identifying information. (Don't include
+ *       the brackets!)  The text should be enclosed in the appropriate
+ *       comment syntax for the file format. We also recommend that a
+ *       file or class name and description of purpose be included on the
+ *       same "printed page" as the copyright notice for easier
+ *       identification within third-party archives.
+ *
+ *    Copyright [yyyy] [name of copyright owner]
+ *
+ *    Licensed under the Apache License, Version 2.0 (the "License");
+ *    you may not use this file except in compliance with the License.
+ *    You may obtain a copy of the License at
+ *
+ *        http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *    Unless required by applicable law or agreed to in writing, software
+ *    distributed under the License is distributed on an "AS IS" BASIS,
+ *    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *    See the License for the specific language governing permissions and
+ *    limitations under the License.
+ *
+ *
+ *
+ *
+ *
+ * ========================================================================
+ * Apache ECharts Subcomponents:
+ *
+ * The Apache ECharts project contains subcomponents with separate copyright
+ * notices and license terms. Your use of the source code for these
+ * subcomponents is also subject to the terms and conditions of the following
+ * licenses.
+ *
+ * BSD 3-Clause (d3.js):
+ * The following files embed [d3.js](https://github.com/d3/d3) BSD 3-Clause:
+ *     `/src/chart/treemap/treemapLayout.ts`,
+ *     `/src/chart/tree/layoutHelper.ts`,
+ *     `/src/chart/graph/forceHelper.ts`,
+ *     `/src/util/number.ts`
+ * See `/licenses/LICENSE-d3` for details of the license.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): eventemitter3@5.0.4
+ *
+ * The MIT License (MIT)
+ *
+ * Copyright (c) 2014 Arnout Kazemier
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (BSD-3-Clause): hoist-non-react-statics@3.3.2
+ *
+ * Software License Agreement (BSD License)
+ * ========================================
+ *
+ * Copyright (c) 2015, Yahoo! Inc. All rights reserved.
+ * ----------------------------------------------------
+ *
+ * Redistribution and use of this software in source and binary forms, with or
+ * without modification, are permitted provided that the following conditions are
+ * met:
+ *
+ *   * Redistributions of source code must retain the above copyright notice, this
+ *     list of conditions and the following disclaimer.
+ *   * Redistributions in binary form must reproduce the above copyright notice,
+ *     this list of conditions and the following disclaimer in the documentation
+ *     and/or other materials provided with the distribution.
+ *   * Neither the name of Yahoo! Inc. nor the names of YUI's contributors may be
+ *     used to endorse or promote products derived from this software without
+ *     specific prior written permission of Yahoo! Inc.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ * ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+ * WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+ * ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+ * (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+ * LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON
+ * ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): html-parse-stringify@4.0.1
+ *
+ * MIT License
+ *
+ * Copyright (c) 2025 Henrik Joreteg <henrik@joreteg.com>
+ * Copyright (c) 2026-present i18next (https://github.com/i18next)
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): i18next-browser-languagedetector@8.3.0, react-i18next@17.1.13
+ *
+ * The MIT License (MIT)
+ *
+ * Copyright (c) 2015-present i18next
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): i18next@26.7.2
+ *
+ * The MIT License (MIT)
+ *
+ * Copyright (c) 2011-present i18next
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): is-mobile@5.0.0
+ *
+ * License: MIT
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): lodash@4.18.1
+ *
+ * Copyright OpenJS Foundation and other contributors <https://openjsf.org/>
+ *
+ * Based on Underscore.js, copyright Jeremy Ashkenas,
+ * DocumentCloud and Investigative Reporters & Editors <http://underscorejs.org/>
+ *
+ * This software consists of voluntary contributions made by many
+ * individuals. For exact contribution history, see the revision history
+ * available at https://github.com/lodash/lodash
+ *
+ * The following license applies to all parts of this software except as
+ * documented below:
+ *
+ * ====
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining
+ * a copy of this software and associated documentation files (the
+ * "Software"), to deal in the Software without restriction, including
+ * without limitation the rights to use, copy, modify, merge, publish,
+ * distribute, sublicense, and/or sell copies of the Software, and to
+ * permit persons to whom the Software is furnished to do so, subject to
+ * the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+ * LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ * OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+ * WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ *
+ * ====
+ *
+ * Copyright and related rights for sample code are waived via CC0. Sample
+ * code is defined as all source code displayed within the prose of the
+ * documentation.
+ *
+ * CC0: http://creativecommons.org/publicdomain/zero/1.0/
+ *
+ * ====
+ *
+ * Files located in the node_modules and vendor directories are externally
+ * maintained libraries used by this software which have their own
+ * licenses; we recommend you read them, as their terms may differ from the
+ * terms above.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): memoize-one@5.2.1, memoize-one@6.0.0
+ *
+ * MIT License
+ *
+ * Copyright (c) 2019 Alexander Reardon
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): micro-memoize@4.2.0
+ *
+ * MIT License
+ *
+ * Copyright (c) 2018 Tony Quetano
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): moment-timezone@0.6.6
+ *
+ * The MIT License (MIT)
+ *
+ * Copyright (c) JS Foundation and other contributors
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of
+ * this software and associated documentation files (the "Software"), to deal in
+ * the Software without restriction, including without limitation the rights to
+ * use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+ * the Software, and to permit persons to whom the Software is furnished to do so,
+ * subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+ * FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+ * COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+ * IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+ * CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): moment@2.31.0
+ *
+ * Copyright (c) OpenJS Foundation and other contributors
+ *
+ * Permission is hereby granted, free of charge, to any person
+ * obtaining a copy of this software and associated documentation
+ * files (the "Software"), to deal in the Software without
+ * restriction, including without limitation the rights to use,
+ * copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the
+ * Software is furnished to do so, subject to the following
+ * conditions:
+ *
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
+ * OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+ * HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+ * WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+ * OTHER DEALINGS IN THE SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): prop-types@15.8.1
+ *
+ * MIT License
+ *
+ * Copyright (c) 2013-present, Facebook, Inc.
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): react-colorful@5.8.1
+ *
+ * MIT License
+ *
+ * Copyright (c) 2020-present Vlad Shilov <omgovich@ya.ru>
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): react-from-dom@0.7.5
+ *
+ * MIT License
+ *
+ * Copyright (c) 2019, Gil Barbara
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining
+ * a copy of this software and associated documentation files (the
+ * "Software"), to deal in the Software without restriction, including
+ * without limitation the rights to use, copy, modify, merge, publish,
+ * distribute, sublicense, and/or sell copies of the Software, and to
+ * permit persons to whom the Software is furnished to do so, subject to
+ * the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+ * LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ * OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+ * WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): react-hook-form@7.92.0
+ *
+ * MIT License
+ *
+ * Copyright (c) 2019-present Beier(Bill) Luo
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): react-inlinesvg@4.6.0
+ *
+ * MIT License
+ *
+ * Copyright (c) 2014, Matthew Dapena-Tretter / Gil Barbara
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining
+ * a copy of this software and associated documentation files (the
+ * "Software"), to deal in the Software without restriction, including
+ * without limitation the rights to use, copy, modify, merge, publish,
+ * distribute, sublicense, and/or sell copies of the Software, and to
+ * permit persons to whom the Software is furnished to do so, subject to
+ * the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+ * LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ * OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+ * WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): react-is@16.13.1, react-is@18.3.1
+ *
+ * MIT License
+ *
+ * Copyright (c) Facebook, Inc. and its affiliates.
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): react-loading-skeleton@3.5.0
+ *
+ * Copyright 2023 David Tang
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): react-select@5.10.2
+ *
+ * The MIT License (MIT)
+ *
+ * Copyright (c) 2022 Jed Watson
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (BSD-3-Clause): react-transition-group@4.4.5
+ *
+ * BSD 3-Clause License
+ *
+ * Copyright (c) 2018, React Community
+ * Forked from React (https://github.com/facebook/react) Copyright 2013-present, Facebook, Inc.
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are met:
+ *
+ * * Redistributions of source code must retain the above copyright notice, this
+ *   list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright notice,
+ *   this list of conditions and the following disclaimer in the documentation
+ *   and/or other materials provided with the distribution.
+ *
+ * * Neither the name of the copyright holder nor the names of its
+ *   contributors may be used to endorse or promote products derived from
+ *   this software without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+ * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+ * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (Unlicense): react-use@17.6.1
+ *
+ * This is free and unencumbered software released into the public domain.
+ *
+ * Anyone is free to copy, modify, publish, use, compile, sell, or
+ * distribute this software, either in source code form or as a compiled
+ * binary, for any purpose, commercial or non-commercial, and by any
+ * means.
+ *
+ * In jurisdictions that recognize copyright laws, the author or authors
+ * of this software dedicate any and all copyright interest in the
+ * software to the public domain. We make this dedication for the benefit
+ * of the public at large and to the detriment of our heirs and
+ * successors. We intend this dedication to be an overt act of
+ * relinquishment in perpetuity of all present and future rights to this
+ * software under copyright law.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+ * IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR
+ * OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
+ * ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
+ * OTHER DEALINGS IN THE SOFTWARE.
+ *
+ * For more information, please refer to <https://unlicense.org>
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): react-window@1.8.11
+ *
+ * The MIT License (MIT)
+ *
+ * Copyright (c) 2018 Brian Vaughn
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (Apache-2.0): rxjs@7.8.2
+ *
+ * Apache License
+ *                          Version 2.0, January 2004
+ *                       http://www.apache.org/licenses/
+ *
+ *  TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+ *
+ *  1. Definitions.
+ *
+ *     "License" shall mean the terms and conditions for use, reproduction,
+ *     and distribution as defined by Sections 1 through 9 of this document.
+ *
+ *     "Licensor" shall mean the copyright owner or entity authorized by
+ *     the copyright owner that is granting the License.
+ *
+ *     "Legal Entity" shall mean the union of the acting entity and all
+ *     other entities that control, are controlled by, or are under common
+ *     control with that entity. For the purposes of this definition,
+ *     "control" means (i) the power, direct or indirect, to cause the
+ *     direction or management of such entity, whether by contract or
+ *     otherwise, or (ii) ownership of fifty percent (50%) or more of the
+ *     outstanding shares, or (iii) beneficial ownership of such entity.
+ *
+ *     "You" (or "Your") shall mean an individual or Legal Entity
+ *     exercising permissions granted by this License.
+ *
+ *     "Source" form shall mean the preferred form for making modifications,
+ *     including but not limited to software source code, documentation
+ *     source, and configuration files.
+ *
+ *     "Object" form shall mean any form resulting from mechanical
+ *     transformation or translation of a Source form, including but
+ *     not limited to compiled object code, generated documentation,
+ *     and conversions to other media types.
+ *
+ *     "Work" shall mean the work of authorship, whether in Source or
+ *     Object form, made available under the License, as indicated by a
+ *     copyright notice that is included in or attached to the work
+ *     (an example is provided in the Appendix below).
+ *
+ *     "Derivative Works" shall mean any work, whether in Source or Object
+ *     form, that is based on (or derived from) the Work and for which the
+ *     editorial revisions, annotations, elaborations, or other modifications
+ *     represent, as a whole, an original work of authorship. For the purposes
+ *     of this License, Derivative Works shall not include works that remain
+ *     separable from, or merely link (or bind by name) to the interfaces of,
+ *     the Work and Derivative Works thereof.
+ *
+ *     "Contribution" shall mean any work of authorship, including
+ *     the original version of the Work and any modifications or additions
+ *     to that Work or Derivative Works thereof, that is intentionally
+ *     submitted to Licensor for inclusion in the Work by the copyright owner
+ *     or by an individual or Legal Entity authorized to submit on behalf of
+ *     the copyright owner. For the purposes of this definition, "submitted"
+ *     means any form of electronic, verbal, or written communication sent
+ *     to the Licensor or its representatives, including but not limited to
+ *     communication on electronic mailing lists, source code control systems,
+ *     and issue tracking systems that are managed by, or on behalf of, the
+ *     Licensor for the purpose of discussing and improving the Work, but
+ *     excluding communication that is conspicuously marked or otherwise
+ *     designated in writing by the copyright owner as "Not a Contribution."
+ *
+ *     "Contributor" shall mean Licensor and any individual or Legal Entity
+ *     on behalf of whom a Contribution has been received by Licensor and
+ *     subsequently incorporated within the Work.
+ *
+ *  2. Grant of Copyright License. Subject to the terms and conditions of
+ *     this License, each Contributor hereby grants to You a perpetual,
+ *     worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+ *     copyright license to reproduce, prepare Derivative Works of,
+ *     publicly display, publicly perform, sublicense, and distribute the
+ *     Work and such Derivative Works in Source or Object form.
+ *
+ *  3. Grant of Patent License. Subject to the terms and conditions of
+ *     this License, each Contributor hereby grants to You a perpetual,
+ *     worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+ *     (except as stated in this section) patent license to make, have made,
+ *     use, offer to sell, sell, import, and otherwise transfer the Work,
+ *     where such license applies only to those patent claims licensable
+ *     by such Contributor that are necessarily infringed by their
+ *     Contribution(s) alone or by combination of their Contribution(s)
+ *     with the Work to which such Contribution(s) was submitted. If You
+ *     institute patent litigation against any entity (including a
+ *     cross-claim or counterclaim in a lawsuit) alleging that the Work
+ *     or a Contribution incorporated within the Work constitutes direct
+ *     or contributory patent infringement, then any patent licenses
+ *     granted to You under this License for that Work shall terminate
+ *     as of the date such litigation is filed.
+ *
+ *  4. Redistribution. You may reproduce and distribute copies of the
+ *     Work or Derivative Works thereof in any medium, with or without
+ *     modifications, and in Source or Object form, provided that You
+ *     meet the following conditions:
+ *
+ *     (a) You must give any other recipients of the Work or
+ *         Derivative Works a copy of this License; and
+ *
+ *     (b) You must cause any modified files to carry prominent notices
+ *         stating that You changed the files; and
+ *
+ *     (c) You must retain, in the Source form of any Derivative Works
+ *         that You distribute, all copyright, patent, trademark, and
+ *         attribution notices from the Source form of the Work,
+ *         excluding those notices that do not pertain to any part of
+ *         the Derivative Works; and
+ *
+ *     (d) If the Work includes a "NOTICE" text file as part of its
+ *         distribution, then any Derivative Works that You distribute must
+ *         include a readable copy of the attribution notices contained
+ *         within such NOTICE file, excluding those notices that do not
+ *         pertain to any part of the Derivative Works, in at least one
+ *         of the following places: within a NOTICE text file distributed
+ *         as part of the Derivative Works; within the Source form or
+ *         documentation, if provided along with the Derivative Works; or,
+ *         within a display generated by the Derivative Works, if and
+ *         wherever such third-party notices normally appear. The contents
+ *         of the NOTICE file are for informational purposes only and
+ *         do not modify the License. You may add Your own attribution
+ *         notices within Derivative Works that You distribute, alongside
+ *         or as an addendum to the NOTICE text from the Work, provided
+ *         that such additional attribution notices cannot be construed
+ *         as modifying the License.
+ *
+ *     You may add Your own copyright statement to Your modifications and
+ *     may provide additional or different license terms and conditions
+ *     for use, reproduction, or distribution of Your modifications, or
+ *     for any such Derivative Works as a whole, provided Your use,
+ *     reproduction, and distribution of the Work otherwise complies with
+ *     the conditions stated in this License.
+ *
+ *  5. Submission of Contributions. Unless You explicitly state otherwise,
+ *     any Contribution intentionally submitted for inclusion in the Work
+ *     by You to the Licensor shall be under the terms and conditions of
+ *     this License, without any additional terms or conditions.
+ *     Notwithstanding the above, nothing herein shall supersede or modify
+ *     the terms of any separate license agreement you may have executed
+ *     with Licensor regarding such Contributions.
+ *
+ *  6. Trademarks. This License does not grant permission to use the trade
+ *     names, trademarks, service marks, or product names of the Licensor,
+ *     except as required for reasonable and customary use in describing the
+ *     origin of the Work and reproducing the content of the NOTICE file.
+ *
+ *  7. Disclaimer of Warranty. Unless required by applicable law or
+ *     agreed to in writing, Licensor provides the Work (and each
+ *     Contributor provides its Contributions) on an "AS IS" BASIS,
+ *     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+ *     implied, including, without limitation, any warranties or conditions
+ *     of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+ *     PARTICULAR PURPOSE. You are solely responsible for determining the
+ *     appropriateness of using or redistributing the Work and assume any
+ *     risks associated with Your exercise of permissions under this License.
+ *
+ *  8. Limitation of Liability. In no event and under no legal theory,
+ *     whether in tort (including negligence), contract, or otherwise,
+ *     unless required by applicable law (such as deliberate and grossly
+ *     negligent acts) or agreed to in writing, shall any Contributor be
+ *     liable to You for damages, including any direct, indirect, special,
+ *     incidental, or consequential damages of any character arising as a
+ *     result of this License or out of the use or inability to use the
+ *     Work (including but not limited to damages for loss of goodwill,
+ *     work stoppage, computer failure or malfunction, or any and all
+ *     other commercial damages or losses), even if such Contributor
+ *     has been advised of the possibility of such damages.
+ *
+ *  9. Accepting Warranty or Additional Liability. While redistributing
+ *     the Work or Derivative Works thereof, You may choose to offer,
+ *     and charge a fee for, acceptance of support, warranty, indemnity,
+ *     or other liability obligations and/or rights consistent with this
+ *     License. However, in accepting such obligations, You may act only
+ *     on Your own behalf and on Your sole responsibility, not on behalf
+ *     of any other Contributor, and only if You agree to indemnify,
+ *     defend, and hold each Contributor harmless for any liability
+ *     incurred by, or claims asserted against, such Contributor by reason
+ *     of your accepting any such warranty or additional liability.
+ *
+ *  END OF TERMS AND CONDITIONS
+ *
+ *  APPENDIX: How to apply the Apache License to your work.
+ *
+ *     To apply the Apache License to your work, attach the following
+ *     boilerplate notice, with the fields enclosed by brackets "[]"
+ *     replaced with your own identifying information. (Don't include
+ *     the brackets!)  The text should be enclosed in the appropriate
+ *     comment syntax for the file format. We also recommend that a
+ *     file or class name and description of purpose be included on the
+ *     same "printed page" as the copyright notice for easier
+ *     identification within third-party archives.
+ *
+ *  Copyright (c) 2015-2018 Google, Inc., Netflix, Inc., Microsoft Corp. and contributors
+ *
+ *  Licensed under the Apache License, Version 2.0 (the "License");
+ *  you may not use this file except in compliance with the License.
+ *  You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ *  Unless required by applicable law or agreed to in writing, software
+ *  distributed under the License is distributed on an "AS IS" BASIS,
+ *  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ *  See the License for the specific language governing permissions and
+ *  limitations under the License.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (ISC): semver@7.8.6
+ *
+ * The ISC License
+ *
+ * Copyright (c) Isaac Z. Schlueter and Contributors
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
+ * IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (CC0-1.0): string-hash@1.1.3
+ *
+ * License: CC0-1.0
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): tabbable@6.5.1
+ *
+ * The MIT License (MIT)
+ *
+ * Copyright (c) 2015 David Clark
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): tinycolor2@1.6.0
+ *
+ * Copyright (c), Brian Grinstead, http://briangrinstead.com
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining
+ * a copy of this software and associated documentation files (the
+ * "Software"), to deal in the Software without restriction, including
+ * without limitation the rights to use, copy, modify, merge, publish,
+ * distribute, sublicense, and/or sell copies of the Software, and to
+ * permit persons to whom the Software is furnished to do so, subject to
+ * the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+ * LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ * OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+ * WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (0BSD): tslib@2.9.1
+ *
+ * Copyright (c) Microsoft Corporation.
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+ * REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
+ * AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+ * INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+ * LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
+ * OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+ * PERFORMANCE OF THIS SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): use-isomorphic-layout-effect@1.2.1
+ *
+ * MIT License
+ *
+ * Copyright (c) Mateusz Burzyński
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): xss@1.0.17
+ *
+ * Copyright (c) 2012-2018 Zongmin Lei(雷宗民) <leizongmin@gmail.com>
+ * http://ucdok.com
+ *
+ * The MIT License
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining
+ * a copy of this software and associated documentation files (the
+ * "Software"), to deal in the Software without restriction, including
+ * without limitation the rights to use, copy, modify, merge, publish,
+ * distribute, sublicense, and/or sell copies of the Software, and to
+ * permit persons to whom the Software is furnished to do so, subject to
+ * the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be
+ * included in all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+ * NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
+ * LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+ * OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+ * WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (MIT): zod@4.6.6
+ *
+ * MIT License
+ *
+ * Copyright (c) 2025 Colin McDonnell
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * Packages (BSD-3-Clause): zrender@6.1.0
+ *
+ * BSD 3-Clause License
+ *
+ * Copyright (c) 2017, Baidu Inc.
+ * All rights reserved.
+ *
+ * Redistribution and use in source and binary forms, with or without
+ * modification, are permitted provided that the following conditions are met:
+ *
+ * * Redistributions of source code must retain the above copyright notice, this
+ *   list of conditions and the following disclaimer.
+ *
+ * * Redistributions in binary form must reproduce the above copyright notice,
+ *   this list of conditions and the following disclaimer in the documentation
+ *   and/or other materials provided with the distribution.
+ *
+ * * Neither the name of the copyright holder nor the names of its
+ *   contributors may be used to endorse or promote products derived from
+ *   this software without specific prior written permission.
+ *
+ * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+ * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+ * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+ * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+ * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+ * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+ * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ *
+ * ------------------------------------------------------------------------
+ *
+ * /*!
+ *  * topojson-client 3.1.0 https://github.com/topojson/topojson-client (ISC License)
+ *  *
+ *  * Copyright 2012-2019 Michael Bostock
+ *  *
+ *  * Permission to use, copy, modify, and/or distribute this software for any purpose
+ *  * with or without fee is hereby granted, provided that the above copyright notice
+ *  * and this permission notice appear in all copies.
+ *  *
+ *  * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+ *  * REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+ *  * FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+ *  * INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+ *  * OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+ *  * TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+ *  * THIS SOFTWARE.
+ *  * /
+ *
+ * /*! *****************************************************************************
+ * Copyright (c) Microsoft Corporation.
+ *
+ * Permission to use, copy, modify, and/or distribute this software for any
+ * purpose with or without fee is hereby granted.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+ * REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY
+ * AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+ * INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM
+ * LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR
+ * OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
+ * PERFORMANCE OF THIS SOFTWARE.
+ * ***************************************************************************** * /
+ *
+ * /**
+ *  * @license React
+ *  * use-sync-external-store-shim.production.js
+ *  *
+ *  * Copyright (c) Meta Platforms, Inc. and affiliates.
+ *  *
+ *  * This source code is licensed under the MIT license found in the
+ *  * LICENSE file in the root directory of this source tree.
+ *  * /
+ */
+;(()=>{if(document.getElementById("grafana-viz-renderer-css"))return;const s=document.createElement("style");s.id="grafana-viz-renderer-css";s.textContent=".rc-slider{touch-action:none;box-sizing:border-box;-webkit-tap-highlight-color:#0000;border-radius:6px;width:100%;height:14px;padding:5px 0;position:relative}.rc-slider *{box-sizing:border-box;-webkit-tap-highlight-color:#0000}.rc-slider-rail{background-color:#e9e9e9;border-radius:6px;width:100%;height:4px;position:absolute}.rc-slider-track,.rc-slider-tracks{background-color:#abe2fb;border-radius:6px;height:4px;position:absolute}.rc-slider-track-draggable{z-index:1;box-sizing:content-box;background-clip:content-box;border-top:5px solid #0000;border-bottom:5px solid #0000;transform:translateY(-5px)}.rc-slider-handle{z-index:1;cursor:pointer;width:14px;height:14px;cursor:-webkit-grab;cursor:grab;opacity:.8;-webkit-user-select:none;user-select:none;touch-action:pan-x;background-color:#fff;border:2px solid #96dbfa;border-radius:50%;margin-top:-5px;position:absolute}.rc-slider-handle-dragging.rc-slider-handle-dragging.rc-slider-handle-dragging{border-color:#57c5f7;box-shadow:0 0 0 5px #96dbfa}.rc-slider-handle-dragging.rc-slider-handle-dragging.rc-slider-handle-dragging-delete{opacity:0}.rc-slider-handle:focus{box-shadow:none;outline:none}.rc-slider-handle:focus-visible{border-color:#2db7f5;box-shadow:0 0 0 3px #96dbfa}.rc-slider-handle-click-focused:focus{box-shadow:unset;border-color:#96dbfa}.rc-slider-handle:hover{border-color:#57c5f7}.rc-slider-handle:active{cursor:-webkit-grabbing;cursor:grabbing;border-color:#57c5f7;box-shadow:0 0 5px #57c5f7}.rc-slider-handle-disabled{box-shadow:none;cursor:not-allowed;background-color:#fff;border-color:#ccc}.rc-slider-handle-disabled:hover,.rc-slider-handle-disabled:active{box-shadow:none;cursor:not-allowed;border-color:#ccc}.rc-slider-mark{width:100%;font-size:12px;position:absolute;top:18px;left:0}.rc-slider-mark-text{color:#999;text-align:center;vertical-align:middle;cursor:pointer;display:inline-block;position:absolute}.rc-slider-mark-text-active{color:#666}.rc-slider-step{background:0 0;width:100%;height:4px;position:absolute}.rc-slider-dot{vertical-align:middle;cursor:pointer;background-color:#fff;border:2px solid #e9e9e9;border-radius:50%;width:8px;height:8px;position:absolute;bottom:-2px}.rc-slider-dot-active{border-color:#96dbfa}.rc-slider-dot-reverse{margin-right:-4px}.rc-slider-disabled{background-color:#e9e9e9}.rc-slider-disabled .rc-slider-track{background-color:#ccc}.rc-slider-disabled .rc-slider-handle,.rc-slider-disabled .rc-slider-dot{box-shadow:none;cursor:not-allowed;background-color:#fff;border-color:#ccc}.rc-slider-disabled .rc-slider-mark-text,.rc-slider-disabled .rc-slider-dot{cursor:not-allowed!important}.rc-slider-vertical{width:14px;height:100%;padding:0 5px}.rc-slider-vertical .rc-slider-rail{width:4px;height:100%}.rc-slider-vertical .rc-slider-track{width:4px;bottom:0;left:5px}.rc-slider-vertical .rc-slider-track-draggable{border:0;border-left:5px solid #0000;border-right:5px solid #0000;transform:translate(-5px)}.rc-slider-vertical .rc-slider-handle{z-index:1;touch-action:pan-y;margin-top:0;margin-left:-5px;position:absolute}.rc-slider-vertical .rc-slider-mark{height:100%;top:0;left:18px}.rc-slider-vertical .rc-slider-step{width:4px;height:100%}.rc-slider-vertical .rc-slider-dot{margin-left:-2px}.rc-slider-tooltip-zoom-down-enter,.rc-slider-tooltip-zoom-down-appear,.rc-slider-tooltip-zoom-down-leave{animation-duration:.3s;animation-play-state:paused;animation-fill-mode:both;display:block!important}.rc-slider-tooltip-zoom-down-enter.rc-slider-tooltip-zoom-down-enter-active,.rc-slider-tooltip-zoom-down-appear.rc-slider-tooltip-zoom-down-appear-active{animation-name:rcSliderTooltipZoomDownIn;animation-play-state:running}.rc-slider-tooltip-zoom-down-leave.rc-slider-tooltip-zoom-down-leave-active{animation-name:rcSliderTooltipZoomDownOut;animation-play-state:running}.rc-slider-tooltip-zoom-down-enter,.rc-slider-tooltip-zoom-down-appear{animation-timing-function:cubic-bezier(.23,1,.32,1);transform:scale(0)}.rc-slider-tooltip-zoom-down-leave{animation-timing-function:cubic-bezier(.755,.05,.855,.06)}@keyframes rcSliderTooltipZoomDownIn{0%{transform-origin:50% 100%;opacity:0;transform:scale(0)}to{transform-origin:50% 100%;transform:scale(1)}}@keyframes rcSliderTooltipZoomDownOut{0%{transform-origin:50% 100%;transform:scale(1)}to{transform-origin:50% 100%;opacity:0;transform:scale(0)}}.rc-slider-tooltip{visibility:visible;box-sizing:border-box;-webkit-tap-highlight-color:#0000;position:absolute;top:-9999px;left:-9999px}.rc-slider-tooltip *{box-sizing:border-box;-webkit-tap-highlight-color:#0000}.rc-slider-tooltip-hidden{display:none}.rc-slider-tooltip-placement-top{padding:4px 0 8px}.rc-slider-tooltip-inner{color:#fff;text-align:center;background-color:#6c6c6c;border-radius:6px;min-width:24px;height:24px;padding:6px 2px;font-size:12px;line-height:1;text-decoration:none;box-shadow:0 0 4px #d9d9d9}.rc-slider-tooltip-arrow{border-style:solid;border-color:#0000;width:0;height:0;position:absolute}.rc-slider-tooltip-placement-top .rc-slider-tooltip-arrow{border-width:4px 4px 0;border-top-color:#6c6c6c;margin-left:-4px;bottom:4px;left:50%}\n";document.head.prepend(s)})();
