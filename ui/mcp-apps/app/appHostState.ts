@@ -14,6 +14,7 @@ import { buildVizDebugReport, DEBUG_REPORT_URI } from './vizDebugReport';
 import { createVizLog, debugContextLines, type LogEntry, type LogLevel, vizLogLevel } from './vizLog';
 import { vizMessageText, vizQueryMessageText } from './vizMessage';
 import { vizFailureContext, vizModelContext } from './vizModelContext';
+import { isRelativeRange } from './queryMeta';
 import { forChart, runVizRefresh, toolError, withType } from './vizRefresh';
 import {
   parseSearchHits,
@@ -76,6 +77,8 @@ export type AppHostSnapshot = {
   vizMessage?: { sending: true } | { error: string; text?: string };
   /** The saves of the chart on screen (save.49 to save.56). */
   vizSave?: SaveState;
+  /** The save time of the data on screen when a restored relative view has not refreshed yet (`0` for a legacy record with unknown save time) (#1877). */
+  vizRestoredAt?: number;
   /**
    * Bumped on each tool input, result and cancellation from the host, never on
    * refresh. Keys the view, so state the user set up for one response does not
@@ -163,6 +166,8 @@ const VIEW_PREFIX = 'grafana-viz-view:';
 const VIEW_MAX_COUNT = 10;
 /** The most characters of one saved view, less than half of the smallest store (about 5 million characters). */
 const VIEW_MAX_CHARS = 2 << 20;
+/** The age after which a restored relative view refreshes automatically when the host allows server tool calls (#1877). */
+const VIEW_REFRESH_AGE_MS = 60_000;
 
 /** The keys of the saved views in the store. Throws with no store. */
 const viewKeys = (): string[] =>
@@ -186,6 +191,7 @@ const NO_VIEW = {
   vizChart: undefined,
   vizMessage: undefined,
   vizSave: undefined,
+  vizRestoredAt: undefined,
 } as const;
 
 const error = (message: string): McpAppFeedback => ({ tone: 'error', message });
@@ -239,7 +245,7 @@ export function createAppHostState(app: App): AppHostState {
   const applyResult = (
     response: unknown,
     patch: Partial<AppHostSnapshot> = {},
-    saved?: Pick<AppHostSnapshot, 'vizArgs' | 'viz' | 'vizChart'>,
+    saved?: Pick<AppHostSnapshot, 'vizArgs' | 'viz' | 'vizChart' | 'vizRestoredAt'>,
   ): boolean => {
     const { payload, channel } = extractToolPayload(response);
 
@@ -321,20 +327,28 @@ export function createAppHostState(app: App): AppHostState {
   };
 
   const sendVizContext = () => {
-    const { vizArgs, viz, vizChart } = snapshot;
+    const { vizArgs, viz, vizChart, vizRestoredAt } = snapshot;
     const state = vizState;
-    if (vizArgs && viz && state) sendModelContext(() => vizModelContext(vizArgs, viz, state, vizChart));
+    if (vizArgs && viz && state) sendModelContext(() => vizModelContext(vizArgs, viz, state, vizChart, vizRestoredAt));
   };
 
   // The localStorage key of this view: the viewUUID of the result, which the host replays when it remounts the App
   // (#1845). A host that strips _meta gives none, and then the view is not saved.
   let viewKey: string | undefined;
+  // When the data currently on screen was captured/saved, preserved across remounts and chart picks (#1877).
+  let dataSavedAt: number | undefined;
 
   const saveView = () => {
     const { vizArgs, vizChart, viz } = snapshot;
     if (!viewKey || !vizArgs || !viz) return;
+    const now = Date.now();
     // savedAt comes first, so savedViews reads it with no parse of the result.
-    const record = JSON.stringify({ savedAt: Date.now(), vizArgs, vizChart, viz });
+    // Only write dataSavedAt when known so a legacy record never stamps its remount time as the data capture time.
+    const record = JSON.stringify(
+      dataSavedAt !== undefined
+        ? { savedAt: now, dataSavedAt, vizArgs, vizChart, viz }
+        : { savedAt: now, vizArgs, vizChart, viz },
+    );
     // A view over the limit keeps its older record, and removes no other view.
     if (record.length > VIEW_MAX_CHARS) return;
     try {
@@ -363,8 +377,10 @@ export function createAppHostState(app: App): AppHostState {
   };
 
   /** The saved range, chart and result of a view, to draw in place of the result that the host replayed. */
-  const loadView = (key: string): Pick<AppHostSnapshot, 'vizArgs' | 'viz' | 'vizChart'> | undefined => {
-    let saved: { vizArgs?: unknown; vizChart?: unknown; viz?: unknown } | null;
+  const loadView = (
+    key: string,
+  ): (Pick<AppHostSnapshot, 'vizArgs' | 'viz' | 'vizChart'> & { dataSavedAt?: number }) | undefined => {
+    let saved: { savedAt?: unknown; dataSavedAt?: unknown; vizArgs?: unknown; vizChart?: unknown; viz?: unknown } | null;
     try {
       saved = JSON.parse(localStorage.getItem(key) ?? 'null');
     } catch {
@@ -373,7 +389,18 @@ export function createAppHostState(app: App): AppHostState {
     const vizArgs = parseVizArgs(saved?.vizArgs);
     const viz = parseVizResult(saved?.viz);
     if (!vizArgs || !viz) return undefined;
-    return { vizArgs, viz, vizChart: typeof saved?.vizChart === 'string' ? saved.vizChart : undefined };
+    // Legacy records lack dataSavedAt and rewrote savedAt on every remount, so do not fall back to savedAt.
+    const rawSavedAt = saved?.dataSavedAt;
+    const savedTime =
+      typeof rawSavedAt === 'number' && Number.isFinite(rawSavedAt) && rawSavedAt > 0 && rawSavedAt <= 8.64e15
+        ? rawSavedAt
+        : undefined;
+    return {
+      vizArgs,
+      viz,
+      vizChart: typeof saved?.vizChart === 'string' ? saved.vizChart : undefined,
+      dataSavedAt: savedTime,
+    };
   };
 
   // The old Renderer stays mounted until React commits the new call, so it can still report.
@@ -447,6 +474,7 @@ export function createAppHostState(app: App): AppHostState {
     contextSent = false;
     restored = false;
     viewKey = undefined;
+    dataSavedAt = undefined;
     // The answer to a message about the last chart changes nothing.
     lastMessage++;
     return { generation: snapshot.generation + 1, notice: undefined, refreshing: false };
@@ -496,13 +524,33 @@ export function createAppHostState(app: App): AppHostState {
     const patch = { ...nextCall(), ...NO_VIEW };
     const viewUUID = response._meta?.viewUUID;
     const key = typeof viewUUID === 'string' ? VIEW_PREFIX + viewUUID : undefined;
-    const saved = key ? loadView(key) : undefined;
+    const loaded = key ? loadView(key) : undefined;
+    let savedPatch: Pick<AppHostSnapshot, 'vizArgs' | 'viz' | 'vizChart' | 'vizRestoredAt'> | undefined;
+    if (loaded) {
+      const { dataSavedAt: savedTime, ...savedView } = loaded;
+      // 0 marks a legacy record whose data capture time is unknown (older builds rewrote savedAt on remount).
+      const vizRestoredAt = isRelativeRange(savedView.vizArgs!) ? (savedTime ?? 0) : undefined;
+      savedPatch = { ...savedView, vizRestoredAt };
+    }
     // The saved view goes in the same update as the result, so no listener gets the replayed result first.
-    if (applyResult(response, patch, saved) && snapshot.viz) {
+    if (applyResult(response, patch, savedPatch) && snapshot.viz) {
       viewKey = key;
-      restored = !!saved;
-      // A restored view is in use, so it is saved again as the newest view.
-      if (saved) saveView();
+      restored = !!loaded;
+      dataSavedAt = loaded ? loaded.dataSavedAt : Date.now();
+      // A restored view is in use, so it is saved again as the newest view while keeping dataSavedAt.
+      if (loaded) saveView();
+      const restoredAt = snapshot.vizRestoredAt;
+      if (restoredAt !== undefined && (restoredAt === 0 || Date.now() - restoredAt >= VIEW_REFRESH_AGE_MS)) {
+        const restoredGen = snapshot.generation;
+        void connected.then(
+          () => {
+            if (!isStale(restoredGen) && snapshot.serverTools && snapshot.vizRestoredAt !== undefined) {
+              void refreshViz({ id: `restore-${restoredGen}`, cause: 'refresh' });
+            }
+          },
+          () => {},
+        );
+      }
     }
   };
 
@@ -597,15 +645,18 @@ export function createAppHostState(app: App): AppHostState {
       const later = snapshot.vizChart;
       const keptLater = later !== undefined && later !== vizChart && vizCharts(outcome.viz).includes(later);
       const before = shownChart(snapshot.viz ?? viz, later);
+      const wasRestored = snapshot.vizRestoredAt !== undefined;
+      dataSavedAt = Date.now();
       set({
         vizArgs: keptPick ? withType(outcome.args, vizArgs.type) : outcome.args,
         viz: outcome.viz,
         vizNotices: outcome.notices,
         vizChart: keptLater ? later : keptPick ? vizChart : undefined,
+        vizRestoredAt: undefined,
       });
       saveView();
-      // Tell the model of a new range (state.14), or of a new chart once it has a context. Uses the last state.
-      const changed = contextSent && shownChart(outcome.viz, snapshot.vizChart) !== before;
+      // Tell the model of a new range (state.14), of a refreshed restored view (#1877), or of a new chart once it has a context.
+      const changed = contextSent && (wasRestored || shownChart(outcome.viz, snapshot.vizChart) !== before);
       if (request.cause === 'timeRange' || changed) sendVizContext();
       return undefined;
     } catch (cause) {

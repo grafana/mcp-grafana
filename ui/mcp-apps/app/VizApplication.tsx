@@ -13,7 +13,7 @@ import { DebugReport } from './DebugReport';
 import { SaveChart } from './SaveChart';
 import { VizMessageError } from './VizMessageError';
 import { vizQueryMessageText } from './vizMessage';
-import { queryMeta } from './queryMeta';
+import { formatTime, queryMeta } from './queryMeta';
 import { type SaveResult, saveKinds, savedTarget } from './vizSave';
 import type { Renderer } from './loadRenderer';
 import { buildVizSpec, shownChart, type VizArgs, type VizSpec, vizCharts, vizDatasourceLabel } from './vizSpec';
@@ -76,8 +76,8 @@ export function VizApplication({ host }: { host: AppHostState }) {
   const charts = viz ? vizCharts(viz) : [];
   const queries = useMemo(() => (vizArgs ? queryTexts(vizArgs) : []), [vizArgs]);
   const meta = useMemo(
-    () => (vizArgs && viz ? queryMeta(vizArgs, viz, timeZone) : undefined),
-    [vizArgs, viz, timeZone],
+    () => (vizArgs && viz ? queryMeta(vizArgs, viz, timeZone, state.vizRestoredAt) : undefined),
+    [vizArgs, viz, timeZone, state.vizRestoredAt],
   );
   // The last state of the Renderer. GrafanaApplication remounts this view for each call, which clears it.
   const [renderState, setRenderState] = useState<RenderState['state']>();
@@ -158,6 +158,16 @@ export function VizApplication({ host }: { host: AppHostState }) {
             ? { tone: 'info', message: 'Saving the chart…' }
             : undefined;
   const controls = !!viz && !state.isError && !loadFailure;
+  let restoredFeedback: McpAppFeedback | undefined;
+  if (state.vizRestoredAt !== undefined) {
+    restoredFeedback = {
+      tone: 'info',
+      message:
+        state.vizRestoredAt > 0
+          ? `Saved data from ${formatTime(state.vizRestoredAt, timeZone)}.`
+          : 'Saved data from an earlier session.',
+    };
+  }
 
   return (
     <McpAppShell
@@ -178,7 +188,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
             ? { tone: 'error', message: loadFailure }
             : vizArgs && !viz
               ? { tone: 'info', message: state.status }
-              : (messageFeedback ?? saveFeedback)
+              : (messageFeedback ?? saveFeedback ?? restoredFeedback)
       }
     >
       {vizArgs && (
