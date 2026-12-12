@@ -62,6 +62,18 @@ Before adding a tool, please check whether an existing one could answer the same
 
 If two open PRs would add overlapping tools, we'd rather consolidate them before merging than ship both and deprecate one later. Searching [open pull requests](https://github.com/grafana/mcp-grafana/pulls) for your tool's area before you start is genuinely worth the two minutes — it has saved contributors here from duplicating each other's work.
 
+## Check for an existing solution before re-implementing Grafana behavior
+
+Before writing code that copies Grafana behavior (such as query macro expansion, interval math, or datasource formatting), check these in order:
+
+1. **Grafana's HTTP API and datasource backends.** Does an endpoint already do the work — for example `/api/ds/query` for macro expansion and step calculation?
+2. **`gcx`.** Does `gcx` already expose the operation?
+3. **Code already in this repo.** Is there an existing helper that already handles it?
+
+If one of these does the work, use it instead of re-implementing it. If none fits, note in the PR description what you checked and why it did not fit so reviewers can see the check was made.
+
+When a local copy is still necessary (for example, when a query must be parsed before it is sent), name the upstream Grafana function it mirrors in a comment so future changes can keep them aligned.
+
 ## A note on AI-assisted contributions
 
 These are welcome, and plenty of good contributions to this repo were written with an agent's help. Two requests:

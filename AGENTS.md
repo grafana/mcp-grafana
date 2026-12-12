@@ -15,6 +15,7 @@ Go server and tools live at the root. `ui/mcp-apps` uses React, Vitest, and Test
 - New tools or tool name/shape changes: "New tools need an issue first" and "The three tiers" in CONTRIBUTING.md.
 - Tool catalog or schema changes: "Conventions that CI enforces" in CONTRIBUTING.md for gates, RBAC, and schema rules.
 - Tool descriptions or schema growth: "Measuring the token cost" in CONTRIBUTING.md.
+- Before copying or re-implementing Grafana behavior: "Check for an existing solution before re-implementing Grafana behavior" in CONTRIBUTING.md.
 - Signing error: [Signed commits](CONTRIBUTING.md#signed-commits). Never disable signing.
 
 ## Git
