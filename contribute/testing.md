@@ -10,11 +10,12 @@ From `ui/mcp-apps`:
 
 ```bash
 pnpm install --frozen-lockfile
+pnpm run lint
 pnpm run typecheck
 pnpm test
 ```
 
-The test command runs Vitest once. Type checking and test setup download the pinned Renderer.
+The lint command runs `oxlint` (including `no-nested-ternary`: prefer early returns, `if`/`else`, or lookup tables over nested ternary expressions). The test command runs Vitest once. Type checking and test setup download the pinned Renderer.
 Network access is required. Keep the existing provenance verification and renderer fixtures.
 
 From the repository root, run `mise run build-ui` after UI source changes and commit the resulting

@@ -597,11 +597,17 @@ export function createAppHostState(app: App): AppHostState {
       const later = snapshot.vizChart;
       const keptLater = later !== undefined && later !== vizChart && vizCharts(outcome.viz).includes(later);
       const before = shownChart(snapshot.viz ?? viz, later);
+      let nextChart: string | undefined;
+      if (keptLater) {
+        nextChart = later;
+      } else if (keptPick) {
+        nextChart = vizChart;
+      }
       set({
         vizArgs: keptPick ? withType(outcome.args, vizArgs.type) : outcome.args,
         viz: outcome.viz,
         vizNotices: outcome.notices,
-        vizChart: keptLater ? later : keptPick ? vizChart : undefined,
+        vizChart: nextChart,
       });
       saveView();
       // Tell the model of a new range (state.14), or of a new chart once it has a context. Uses the last state.
@@ -695,16 +701,18 @@ export function createAppHostState(app: App): AppHostState {
   };
 
   const searchVizSave = async (kind: SaveSearchKind, query: string) => {
-    const result = await callServerTool(
-      kind === 'dashboard'
-        ? { name: 'search_dashboards', arguments: withOrg({ ...(query ? { query } : {}), limit: SEARCH_LIMIT }) }
-        : kind === 'folder'
-          ? { name: 'search_folders', arguments: withOrg({ query }) }
-          : // search_notebooks needs a query; with none, the newest notebooks.
-            query
-            ? { name: 'search_notebooks', arguments: withOrg({ query, limit: SEARCH_LIMIT }) }
-            : { name: 'list_notebooks', arguments: withOrg({ limit: SEARCH_LIMIT }) },
-    ).catch(() => {
+    let call: Parameters<App['callServerTool']>[0];
+    if (kind === 'dashboard') {
+      call = { name: 'search_dashboards', arguments: withOrg({ ...(query ? { query } : {}), limit: SEARCH_LIMIT }) };
+    } else if (kind === 'folder') {
+      call = { name: 'search_folders', arguments: withOrg({ query }) };
+    } else if (query) {
+      // search_notebooks needs a query; with none, the newest notebooks.
+      call = { name: 'search_notebooks', arguments: withOrg({ query, limit: SEARCH_LIMIT }) };
+    } else {
+      call = { name: 'list_notebooks', arguments: withOrg({ limit: SEARCH_LIMIT }) };
+    }
+    const result = await callServerTool(call).catch(() => {
       // A JSON-RPC error: the server has no search tools, or the Host refused the call.
       throw new Error(SEARCH_UNAVAILABLE);
     });

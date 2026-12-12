@@ -115,7 +115,12 @@ export type SaveSearchKind = 'dashboard' | 'folder' | 'notebook';
  */
 export function parseSearchHits(payload: unknown, kind: SaveSearchKind): SaveSearchHit[] | undefined {
   if (kind === 'notebook') {
-    const notebooks = Array.isArray(payload) ? payload : isObject(payload) ? payload.notebooks : undefined;
+    let notebooks: unknown;
+    if (Array.isArray(payload)) {
+      notebooks = payload;
+    } else if (isObject(payload)) {
+      notebooks = payload.notebooks;
+    }
     if (!Array.isArray(notebooks)) return undefined;
     return notebooks
       .filter((hit): hit is Record<string, unknown> => isObject(hit) && typeof hit.uid === 'string' && !!hit.uid)

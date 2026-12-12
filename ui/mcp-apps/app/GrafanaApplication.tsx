@@ -8,13 +8,15 @@ import { VizApplication } from './VizApplication';
 export function GrafanaApplication({ host }: { host: AppHostState }) {
   const state = useSyncExternalStore(host.subscribe, host.getSnapshot, host.getSnapshot);
   useEffect(() => () => host.close(), [host]);
+  let view = <MetricsApplication host={host} />;
+  if (state.toolName === 'query_datasource') {
+    view = <VizApplication host={host} />;
+  } else if (state.toolName === 'get_tempo_trace' || state.trace) {
+    view = <TraceApplication host={host} />;
+  }
   return (
     <AppErrorBoundary key={state.generation} label="Grafana App" colorMode={state.colorMode}>
-      {state.toolName === 'query_datasource'
-        ? <VizApplication host={host} />
-        : state.toolName === 'get_tempo_trace' || state.trace
-          ? <TraceApplication host={host} />
-          : <MetricsApplication host={host} />}
+      {view}
     </AppErrorBoundary>
   );
 }

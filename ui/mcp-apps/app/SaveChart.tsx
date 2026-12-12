@@ -225,13 +225,9 @@ function SearchList({
           </li>
         ))}
       </ul>
-      {failure ? (
-        <p className={styles.error}>{failure}</p>
-      ) : !hits ? (
-        <p className={styles.status}>Searching…</p>
-      ) : hits.length === 0 ? (
-        <p className={styles.status}>No {label.toLowerCase()} found.</p>
-      ) : null}
+      {failure && <p className={styles.error}>{failure}</p>}
+      {!failure && !hits && <p className={styles.status}>Searching…</p>}
+      {!failure && hits?.length === 0 && <p className={styles.status}>No {label.toLowerCase()} found.</p>}
     </div>
   );
 }
@@ -328,20 +324,19 @@ export function SaveChart({
   };
   const notebook = step === 'notebook';
   const noun = notebook ? 'notebook' : 'dashboard';
-  const target: SaveTarget | undefined =
-    kind === 'existing'
-      ? notebook
-        ? notebookUid
-          ? { notebookUid }
-          : undefined
-        : dashboardUid
-          ? { dashboardUid }
-          : undefined
-      : !title.trim()
-        ? undefined
-        : notebook
-          ? { notebookTitle: title.trim() }
-          : { title: title.trim(), ...(folderUid ? { folderUid } : {}) };
+  let target: SaveTarget | undefined;
+  if (kind === 'existing') {
+    if (notebook) {
+      target = notebookUid ? { notebookUid } : undefined;
+    } else {
+      target = dashboardUid ? { dashboardUid } : undefined;
+    }
+  } else {
+    const trimmed = title.trim();
+    if (trimmed) {
+      target = notebook ? { notebookTitle: trimmed } : { title: trimmed, ...(folderUid ? { folderUid } : {}) };
+    }
+  }
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!target || saving) return;
@@ -449,7 +444,7 @@ export function SaveChart({
           Existing {noun}
         </label>
       </fieldset>
-      {kind === 'new' ? (
+      {kind === 'new' && (
         <>
           <label className={styles.field}>
             Title
@@ -466,11 +461,13 @@ export function SaveChart({
             />
           )}
         </>
-      ) : notebook ? (
-        <SearchList kind="notebook" label="Notebooks" value={notebookUid} onChange={setNotebookUid} search={search} />
-      ) : (
-        <SearchList kind="dashboard" label="Dashboards" value={dashboardUid} onChange={setDashboardUid} search={search} />
       )}
+      {kind === 'existing' &&
+        (notebook ? (
+          <SearchList kind="notebook" label="Notebooks" value={notebookUid} onChange={setNotebookUid} search={search} />
+        ) : (
+          <SearchList kind="dashboard" label="Dashboards" value={dashboardUid} onChange={setDashboardUid} search={search} />
+        ))}
       {save?.error && (
         <p className={styles.error} role="alert">
           {save.error}

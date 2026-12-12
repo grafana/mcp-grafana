@@ -70,13 +70,17 @@ export function buildVizDebugReport(parts: {
   entries: string[];
 }): VizDebugReport {
   const { spec, dataValues } = parts;
+  let reportSpec: VizDebugReport["spec"] = null;
+  if (spec) {
+    reportSpec = dataValues ? spec : specWithoutValues(spec);
+  }
   return {
     renderer: { version: manifest.version, sha256: manifest.sha256, contractVersion: manifest.contractVersion },
     hostInfo: parts.hostInfo ?? {},
     hostCapabilities: parts.hostCapabilities ?? {},
     args: parts.args ?? {},
     state: parts.state ?? null,
-    spec: spec ? (dataValues ? spec : specWithoutValues(spec)) : null,
+    spec: reportSpec,
     dataValues,
     entries: parts.entries,
   };
