@@ -7,32 +7,51 @@ name: viz Renderer provenance
 on:
   push:
     branches: [main]
-    paths:
-      - 'ui/mcp-apps/renderer/RENDERER'
-      - 'ui/mcp-apps/scripts/renderer.mjs'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - 'package.json'
-      - 'ui/mcp-apps/package.json'
-      - '.github/workflows/renderer-provenance.yml'
   pull_request:
-    paths:
-      - 'ui/mcp-apps/renderer/RENDERER'
-      - 'ui/mcp-apps/scripts/renderer.mjs'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - 'package.json'
-      - 'ui/mcp-apps/package.json'
-      - '.github/workflows/renderer-provenance.yml'
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      provenance: ${{ steps.filter.outputs.provenance }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          # Push filtering compares against the previous commit locally;
+          # PR filtering uses the API and only needs a shallow checkout.
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4
+        id: filter
+        with:
+          filters: |
+            provenance:
+              - 'ui/mcp-apps/renderer/RENDERER'
+              - 'ui/mcp-apps/scripts/renderer.mjs'
+              - 'pnpm-lock.yaml'
+              - 'pnpm-workspace.yaml'
+              - 'package.json'
+              - 'ui/mcp-apps/package.json'
+              - '.github/workflows/renderer-provenance.yml'
+
   verify:
     name: Verify the viz Renderer provenance
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.provenance == 'true')
     runs-on: ubuntu-latest
     steps:
+      - name: Fail if path detection failed
+        if: needs.changes.result != 'success'
+        run: |
+          echo "::error::Path detection job failed (result: ${{ needs.changes.result }}). Failing closed instead of skipping provenance verification."
+          exit 1
+
       - name: Checkout code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
