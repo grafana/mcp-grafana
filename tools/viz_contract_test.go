@@ -5,11 +5,14 @@ package tools
 import (
 	"encoding/json"
 	"io/fs"
+	"os"
+	"strings"
 	"testing"
 
 	vizcontract "github.com/grafana/viz-contract"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/mod/modfile"
 )
 
 func TestJSONArrayEach(t *testing.T) {
@@ -59,6 +62,35 @@ func TestIsInstant(t *testing.T) {
 	assert.Equal(t, false, vizSummary(frame(`[5,6,5]`))["isInstant"])
 	assert.Equal(t, false, vizSummary(frame(`[null,null,null]`))["isInstant"])
 	assert.Equal(t, 3, vizSummary(frame(`[5,6,5]`))["rowCountTotal"])
+}
+
+func TestVizContractVersionsMatch(t *testing.T) {
+	goMod, err := os.ReadFile("../go.mod")
+	require.NoError(t, err)
+	mod, err := modfile.Parse("go.mod", goMod, nil)
+	require.NoError(t, err)
+
+	var goVersion string
+	for _, dep := range mod.Require {
+		if dep.Mod.Path == "github.com/grafana/viz-contract" {
+			goVersion = dep.Mod.Version
+			break
+		}
+	}
+	require.NotEmpty(t, goVersion, "missing github.com/grafana/viz-contract in go.mod")
+
+	packageJSON, err := os.ReadFile("../ui/mcp-apps/package.json")
+	require.NoError(t, err)
+	var pkg struct {
+		DevDependencies map[string]string `json:"devDependencies"`
+	}
+	require.NoError(t, json.Unmarshal(packageJSON, &pkg))
+	npmVersion := pkg.DevDependencies["@grafana/viz-contract"]
+	require.NotEmpty(t, npmVersion, "missing @grafana/viz-contract in ui/mcp-apps/package.json devDependencies")
+
+	if strings.TrimPrefix(goVersion, "v") != npmVersion {
+		t.Fatalf("viz-contract versions differ: go.mod has %s, ui/mcp-apps/package.json has %s", goVersion, npmVersion)
+	}
 }
 
 // The Go constants are those of registry/constants.json of the pinned contract.
