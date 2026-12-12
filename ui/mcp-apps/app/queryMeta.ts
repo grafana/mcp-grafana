@@ -22,19 +22,42 @@ const STEP_UNITS: Array<[suffix: string, ms: number]> = [
 ];
 
 /**
- * The meta line of the query block: the time range, the step when the model set one, and the count of series.
+ * The meta line of the query block: the time range, the step when the model set one, the count of series, and the
+ * save time when a relative view shows saved data after a remount (#1877).
  * An instant query shows `Instant query` in place of the range and the step.
  */
-export function queryMeta(args: VizArgs, viz: VizResult, timeZone?: string): string {
+export function queryMeta(args: VizArgs, viz: VizResult, timeZone?: string, restoredAt?: number): string {
   const queries = objects(args.queries);
   const instant = queries.length > 0 && queries.every(isInstant);
   const step = instant ? undefined : stepLabel(queries);
   const series = seriesCount(viz);
+  let savedLabel: string | undefined;
+  if (restoredAt !== undefined) {
+    savedLabel = restoredAt > 0 ? `Saved ${formatTime(restoredAt, timeZone)}` : 'Saved data';
+  }
   return [
     instant ? 'Instant query' : rangeLabel(args, viz, timeZone),
     ...(step ? [`Step ${step}`] : []),
     `${series} series`,
+    ...(savedLabel ? [savedLabel] : []),
   ].join(' · ');
+}
+
+const isRelativeBound = (bound: string | number): boolean => typeof bound === 'string' && bound.startsWith('now');
+
+/**
+ * Reports whether the effective range of `args` moves with `now` (#1877). Arguments with no `from` or `to` use the
+ * relative defaults of the Source (`now-1h` to `now`), except an instant-only query that pins an explicit absolute `to`.
+ */
+export function isRelativeRange(args: VizArgs): boolean {
+  const queries = objects(args.queries);
+  const instant = queries.length > 0 && queries.every(isInstant);
+  const to = args.to ?? constants.defaultTo.value;
+  if (instant) {
+    return isRelativeBound(to);
+  }
+  const from = args.from ?? constants.defaultFrom.value;
+  return isRelativeBound(from) || isRelativeBound(to);
 }
 
 /**
@@ -95,7 +118,7 @@ export function seriesCount(viz: VizResult): number {
 }
 
 /** `2026-11-18 14:05:00`, in the time zone of the host, as the time picker of the Renderer shows a range. */
-function formatTime(ms: number, timeZone?: string): string {
+export function formatTime(ms: number, timeZone?: string): string {
   let format: Intl.DateTimeFormat;
   try {
     format = dateFormat(timeZone);
