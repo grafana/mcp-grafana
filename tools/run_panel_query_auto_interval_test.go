@@ -205,3 +205,61 @@ func runDatasourceTimeIntervalPanel(t *testing.T, panelInterval, minStep, expr s
 	require.NoError(t, err)
 	return sentExpr
 }
+
+// The same holds for the SQL and Elasticsearch data sources, where Grafana takes
+// the datasource's timeInterval as the lower limit of $__interval: a Postgres
+// datasource with 5m expands it to 5m over one hour, not the SQL default 1m.
+func TestRunSinglePanelQuery_DatasourceTimeIntervalLowerLimit(t *testing.T) {
+	var lookups int
+	var sent map[string]interface{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/datasources/uid/pg-uid":
+			lookups++
+			_, _ = io.WriteString(w, `{"uid":"pg-uid","type":"grafana-postgresql-datasource","jsonData":{"timeInterval":"5m"}}`)
+		case "/api/datasources/uid/es-uid":
+			lookups++
+			_, _ = io.WriteString(w, `{"uid":"es-uid","type":"elasticsearch","jsonData":{"timeInterval":"1m","timeField":"@timestamp"}}`)
+		case "/api/ds/query":
+			var payload struct {
+				Queries []map[string]interface{} `json:"queries"`
+			}
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+			sent = payload.Queries[0]
+			_ = json.NewEncoder(w).Encode(backend.QueryDataResponse{Responses: backend.Responses{"A": {}}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	panel := func(dsType, uid string, target map[string]interface{}) map[string]interface{} {
+		target["refId"] = "A"
+		return map[string]interface{}{"panels": []interface{}{map[string]interface{}{
+			"id": float64(1), "title": "p",
+			"datasource": map[string]interface{}{"type": dsType, "uid": uid},
+			"targets":    []interface{}{target},
+		}}}
+	}
+	params := singlePanelQueryParams{PanelID: 1, Start: "2024-01-15T10:00:00Z", End: "2024-01-15T11:00:00Z"}
+
+	params.DB = panel("grafana-postgresql-datasource", "pg-uid", map[string]interface{}{
+		"format": "time_series", "rawQuery": true,
+		"rawSql": "SELECT $__timeGroupAlias(t, $__interval), count(*) FROM m GROUP BY 1",
+	})
+	_, err := runSinglePanelQuery(enforceTestCtx(server, false), params)
+	require.NoError(t, err)
+	assert.Contains(t, safeString(sent, "rawSql"), "$__timeGroupAlias(t, 5m)")
+	assert.NotContains(t, safeString(sent, "rawSql"), "$__interval")
+
+	params.DB = panel("elasticsearch", "es-uid", map[string]interface{}{
+		"query":      "",
+		"metrics":    []interface{}{map[string]interface{}{"id": "1", "type": "count"}},
+		"bucketAggs": []interface{}{map[string]interface{}{"id": "2", "type": "date_histogram", "field": "@timestamp", "settings": map[string]interface{}{"interval": "auto"}}},
+	})
+	_, err = runSinglePanelQuery(enforceTestCtx(server, false), params)
+	require.NoError(t, err)
+	assert.EqualValues(t, 60000, sent["intervalMs"])
+	assert.Equal(t, 2, lookups)
+}

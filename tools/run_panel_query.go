@@ -301,10 +301,12 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 	if err != nil {
 		return nil, fmt.Errorf("parsing end time: %w", err)
 	}
-	if datasourceJSONData == nil && datasourceUID != "" && strings.EqualFold(datasourceType, "prometheus") {
+	if datasourceJSONData == nil && datasourceUID != "" && hasDatasourceMinInterval(datasourceType) &&
+		(panelData.Interval.minInterval == "" || strings.EqualFold(datasourceType, "prometheus")) &&
+		mcpgrafana.GrafanaClientFromContext(ctx) != nil {
 		// The panel declared its datasource type, so the lookup above was skipped, but
-		// the datasource's timeInterval is the scrape interval, and the interval's lower
-		// limit when the panel sets none.
+		// the datasource's timeInterval is the interval's lower limit when the panel
+		// sets none, and for Prometheus also the scrape interval.
 		if ds, err := datasource.ByUID(ctx, datasourceUID); err == nil && strings.EqualFold(ds.Type, datasourceType) {
 			datasourceJSONData = ds.JSONData
 		}
@@ -1059,17 +1061,28 @@ func prometheusScrapeInterval(minStep string, jsonData interface{}) time.Duratio
 	return 0
 }
 
+// hasDatasourceMinInterval reports whether the plugin takes a min interval from its settings.
+func hasDatasourceMinInterval(datasourceType string) bool {
+	switch strings.ToLower(datasourceType) {
+	case "prometheus", "postgres", "grafana-postgresql-datasource", "mysql", "mssql", elasticsearchDatasourceType:
+		return true
+	}
+	return false
+}
+
 // datasourceMinInterval is the plugin's DataSourceApi.interval: jsonData.timeInterval,
-// else 15s for Prometheus and 1m for the SQL datasources. Other plugins set none.
+// else 15s for Prometheus and 1m for the SQL datasources. Elasticsearch has no
+// default; other plugins set none.
 func datasourceMinInterval(datasourceType string, jsonData interface{}) string {
+	if !hasDatasourceMinInterval(datasourceType) {
+		return ""
+	}
 	var fallback string
 	switch strings.ToLower(datasourceType) {
 	case "prometheus":
 		fallback = "15s"
 	case "postgres", "grafana-postgresql-datasource", "mysql", "mssql":
 		fallback = "1m"
-	default:
-		return ""
 	}
 	settings, _ := jsonData.(map[string]interface{})
 	if interval := safeString(settings, "timeInterval"); interval != "" {
