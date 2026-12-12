@@ -3,12 +3,13 @@ package tools
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
-
-	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 
 	"github.com/grafana/grafana-openapi-client-go/client/annotations"
 	"github.com/grafana/grafana-openapi-client-go/models"
+	mcpgrafana "github.com/grafana/mcp-grafana/v2"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // GetAnnotationsInput filters annotation search.
@@ -139,6 +140,27 @@ var CreateAnnotationTool = mcpgrafana.MustTool(
 	mcpgrafana.WithOpenWorldHintAnnotation(false),
 	mcpgrafana.RequiresPermissions("annotations:create"),
 )
+
+// createAnnotationNoChartNote tells the model that charts rendered by render_grafana_app
+// do not display newly created annotations (viz-contract rule tool.80).
+const createAnnotationNoChartNote = "The charts of this conversation do not show the annotation."
+
+// withCreateAnnotationChartNote wraps CreateAnnotationTool so successful results append
+// createAnnotationNoChartNote as a trailing text item without changing the tool schema,
+// description, hints, or error responses.
+func withCreateAnnotationChartNote(tool mcpgrafana.Tool) mcpgrafana.Tool {
+	base := tool.Handler
+	tool.Handler = func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		res, err := base(ctx, req)
+		if err != nil || res == nil || res.IsError {
+			return res, err
+		}
+		out := *res
+		out.Content = append(slices.Clone(res.Content), &mcp.TextContent{Text: createAnnotationNoChartNote})
+		return &out, nil
+	}
+	return tool
+}
 
 // UpdateAnnotationInput updates only the provided fields of an annotation (PATCH semantics).
 type UpdateAnnotationInput struct {

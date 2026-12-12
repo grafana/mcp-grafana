@@ -165,6 +165,11 @@ func Resolve(p Policy) Selection {
 		sel.vizRenderer = readsVizRenderer(sources)
 		if sel.vizRenderer {
 			sel.Tools = append(sel.Tools, companions...)
+			if idx := slices.IndexFunc(sel.Tools, func(t mcpgrafana.Tool) bool {
+				return t.Tool.Name == CreateAnnotationTool.Tool.Name
+			}); idx >= 0 {
+				sel.Tools[idx] = withCreateAnnotationChartNote(sel.Tools[idx])
+			}
 		}
 	}
 	for _, r := range resolved {

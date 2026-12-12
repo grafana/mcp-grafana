@@ -8,12 +8,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"testing"
 
 	"github.com/grafana/grafana-openapi-client-go/client"
 	"github.com/grafana/grafana-openapi-client-go/models"
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -371,4 +373,104 @@ func TestUpdateAnnotation_RejectsMissingID(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "id is required")
 	}
+}
+
+func TestCreateAnnotation_ChartNoteMatchesQueryDatasourceListing(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/annotations":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"id":42,"message":"Annotation added"}`))
+		case "/api/annotations/graphite":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"id":43,"message":"Graphite annotation added"}`))
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			http.Error(w, "unexpected path", http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+
+	ctx := mockCtxWithClient(server)
+
+	callCreate := func(t *testing.T, sel Selection, rawArgs string) *mcp.CallToolResult {
+		t.Helper()
+		idx := slices.IndexFunc(sel.Tools, func(tool mcpgrafana.Tool) bool {
+			return tool.Tool.Name == CreateAnnotationTool.Tool.Name
+		})
+		require.GreaterOrEqual(t, idx, 0, "create_annotation must be in resolved tools")
+		assert.Equal(t, CreateAnnotationTool.Tool, sel.Tools[idx].Tool, "tool metadata and schema must not change")
+		res, err := sel.Tools[idx].Handler(ctx, &mcp.CallToolRequest{
+			Params: &mcp.CallToolParamsRaw{
+				Name:      CreateAnnotationTool.Tool.Name,
+				Arguments: json.RawMessage(rawArgs),
+			},
+		})
+		require.NoError(t, err)
+		require.NotNil(t, res)
+		return res
+	}
+
+	formats := []struct {
+		name            string
+		args            string
+		expectedMessage string
+	}{
+		{name: "standard", args: `{"text":"deploy v1.2"}`, expectedMessage: "Annotation added"},
+		{name: "graphite", args: `{"format":"graphite","what":"deploy v1.2","when":1710000000000}`, expectedMessage: "Graphite annotation added"},
+	}
+
+	t.Run("query_datasource listed appends note as last text item", func(t *testing.T) {
+		sel := Resolve(Policy{Categories: []string{"annotations", "rendering", "dsquery"}})
+		require.True(t, sel.vizRenderer, "render_grafana_app with query_datasource must be active")
+		for _, f := range formats {
+			t.Run(f.name, func(t *testing.T) {
+				res := callCreate(t, sel, f.args)
+				require.False(t, res.IsError)
+				require.Len(t, res.Content, 2)
+				first, ok := res.Content[0].(*mcp.TextContent)
+				require.True(t, ok, "first content item must be text")
+				assert.Contains(t, first.Text, f.expectedMessage)
+				last, ok := res.Content[len(res.Content)-1].(*mcp.TextContent)
+				require.True(t, ok, "last content item must be text")
+				assert.Equal(t, createAnnotationNoChartNote, last.Text)
+			})
+		}
+
+		t.Run("error result does not append note", func(t *testing.T) {
+			res := callCreate(t, sel, `{}`)
+			require.True(t, res.IsError)
+			require.Len(t, res.Content, 1)
+			tc, ok := res.Content[0].(*mcp.TextContent)
+			require.True(t, ok)
+			assert.NotContains(t, tc.Text, createAnnotationNoChartNote)
+		})
+	})
+
+	t.Run("query_datasource not listed keeps result unchanged", func(t *testing.T) {
+		policies := []struct {
+			name   string
+			policy Policy
+		}{
+			{name: "without dsquery", policy: Policy{Categories: []string{"annotations", "rendering", "prometheus"}}},
+			{name: "with render_grafana_app denied", policy: Policy{Categories: []string{"annotations", "rendering", "dsquery"}, Deny: []string{appToolName}}},
+		}
+		for _, p := range policies {
+			t.Run(p.name, func(t *testing.T) {
+				sel := Resolve(p.policy)
+				for _, f := range formats {
+					t.Run(f.name, func(t *testing.T) {
+						res := callCreate(t, sel, f.args)
+						require.False(t, res.IsError)
+						require.Len(t, res.Content, 1)
+						tc, ok := res.Content[0].(*mcp.TextContent)
+						require.True(t, ok)
+						assert.NotContains(t, tc.Text, createAnnotationNoChartNote)
+					})
+				}
+			})
+		}
+	})
 }
