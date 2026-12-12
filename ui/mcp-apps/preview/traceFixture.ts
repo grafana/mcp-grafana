@@ -1,5 +1,21 @@
 import type { TraceViewResult, TraceSpan } from '../src/trace/types';
 
+const FIXED_SPAN_NAMES = [
+  'POST /checkout/batch',
+  'checkout batch',
+  'process payment batch',
+  'authorize payment',
+] as const;
+
+const FIXED_DURATIONS = [32800, 32600, 13700, 12000] as const;
+
+function spanStartOffsetMs(index: number): number {
+  if (index < 2) return index * 12;
+  if (index === 2) return 18400;
+  if (index === 3) return 19400;
+  return (index * 137) % 31000;
+}
+
 export const trace: TraceViewResult = {
   traceId: '4bf92f3577b34da6a3ce929d0e0e4736',
   datasourceUid: 'tempo-demo',
@@ -10,16 +26,7 @@ export const trace: TraceViewResult = {
     (_, index): TraceSpan => ({
       id: index.toString(16).padStart(16, '0'),
       parentId: index === 0 ? undefined : (index < 4 ? index - 1 : 1).toString(16).padStart(16, '0'),
-      name:
-        index === 0
-          ? 'POST /checkout/batch'
-          : index === 1
-            ? 'checkout batch'
-            : index === 2
-              ? 'process payment batch'
-              : index === 3
-                ? 'authorize payment'
-                : `process item #${index}`,
+      name: FIXED_SPAN_NAMES[index] ?? `process item #${index}`,
       serviceName: [
         'frontend',
         'checkoutservice',
@@ -30,18 +37,8 @@ export const trace: TraceViewResult = {
         'shippingservice',
         'taxservice',
       ][index % 8],
-      startTimeMs:
-        1720000000000 + (index < 2 ? index * 12 : index === 2 ? 18400 : index === 3 ? 19400 : (index * 137) % 31000),
-      durationMs:
-        index === 0
-          ? 32800
-          : index === 1
-            ? 32600
-            : index === 2
-              ? 13700
-              : index === 3
-                ? 12000
-                : 25 + ((index * 73) % 1700),
+      startTimeMs: 1720000000000 + spanStartOffsetMs(index),
+      durationMs: FIXED_DURATIONS[index] ?? 25 + ((index * 73) % 1700),
       status: index === 3 ? 'error' : 'ok',
       attributes: index === 3 ? { 'rpc.system': 'grpc', 'rpc.method': 'Authorize' } : {},
       events:

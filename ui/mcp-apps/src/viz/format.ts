@@ -96,7 +96,12 @@ function formatSeconds(value: number, decimals?: number): DisplayValue {
 
 export function formatValue(value: number, unit: Unit = 'none', decimals?: number): DisplayValue {
   if (!Number.isFinite(value)) {
-    const text = Number.isNaN(value) ? 'NaN' : value > 0 ? '∞' : '-∞';
+    let text = '-∞';
+    if (Number.isNaN(value)) {
+      text = 'NaN';
+    } else if (value > 0) {
+      text = '∞';
+    }
     return { text, suffix: '', formatted: text };
   }
 
@@ -202,7 +207,12 @@ export function resolveThresholdColor(value: number, thresholds?: Threshold[]): 
  * places apply after scaling, which depends on each value's magnitude.
  */
 export function axisDecimals(values: number[], unit: Unit = 'none'): number | undefined {
-  const multiplier = unit === 'percentunit' ? 100 : unit === 'none' || unit === 'percent' ? 1 : undefined;
+  let multiplier: number | undefined;
+  if (unit === 'percentunit') {
+    multiplier = 100;
+  } else if (unit === 'none' || unit === 'percent') {
+    multiplier = 1;
+  }
   if (multiplier === undefined) return undefined;
 
   let min = Infinity;

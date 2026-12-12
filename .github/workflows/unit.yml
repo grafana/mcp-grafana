@@ -99,7 +99,7 @@ jobs:
 
       - name: Check MCP App UI
         working-directory: ui/mcp-apps
-        run: pnpm run typecheck && pnpm test
+        run: pnpm run lint && pnpm run typecheck && pnpm test
 
       - name: Fail if UI bundles drifted from sources
         run: |

@@ -85,6 +85,10 @@ run = "go run ./cmd/linters/jsonschema --path . --fix"
 description = "Lint for openapi client calls missing context propagation"
 run = "go run ./cmd/linters/openapi ./tools/... ./internal/datasource/... ./"
 
+[tasks.lint-ui]
+description = "Lint MCP App UI source"
+run = "pnpm --filter @grafana/mcp-shell run lint"
+
 # =============================================================================
 # TEST
 # =============================================================================

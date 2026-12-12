@@ -93,15 +93,17 @@ export function VizApplication({ host }: { host: AppHostState }) {
         : undefined,
     [host, spec, state.messages, renderState],
   );
-  const messageFeedback: McpAppFeedback | undefined = !vizMessage
-    ? undefined
-    : 'sending' in vizMessage
-      ? { tone: 'info', message: 'Sending to the chat…' }
-      : {
-          tone: 'error',
-          message: <VizMessageError {...vizMessage} />,
-          onDismiss: { onClick: host.closeVizMessage },
-        };
+  let messageFeedback: McpAppFeedback | undefined;
+  if (vizMessage) {
+    messageFeedback =
+      'sending' in vizMessage
+        ? { tone: 'info', message: 'Sending to the chat…' }
+        : {
+            tone: 'error',
+            message: <VizMessageError {...vizMessage} />,
+            onDismiss: { onClick: host.closeVizMessage },
+          };
+  }
   // A failed load of the Renderer. GrafanaApplication remounts this view for each new result, which clears it.
   const [loadFailure, setLoadFailure] = useState<string>();
   // The start of the Renderer toolbar (renderer.81): the picker and Save share the row of the time controls. It goes
@@ -133,31 +135,38 @@ export function VizApplication({ host }: { host: AppHostState }) {
   // while a newer save waits (save.56); Close then waits too. With the form closed, a failed save shows over it.
   const saved = vizSave?.saved && savedTarget(vizSave.saved);
   const savedUrl = saved?.target.url;
-  const saveFeedback: McpAppFeedback | undefined = !vizSave
-    ? undefined
-    : !saveOpen && !vizSave.saving && vizSave.error
-      ? {
-          tone: 'error',
-          message: vizSave.error,
-          // Close, also for a refused save: Send to chat is in the form (save.53).
-          onDismiss: { onClick: host.closeVizSave },
-        }
-      : vizSave.saved
-        ? {
-            tone: 'success',
-            message: <SavedMessage saved={vizSave.saved} defaults={vizSave.defaults} />,
-            ...(isSafeGrafanaUrl(savedUrl) && {
-              // The iframe cannot navigate itself; the Host opens the link (spec.7).
-              action: { label: `Open ${saved!.kind}`, onClick: () => host.openInGrafana({ url: savedUrl }) },
-            }),
-            onDismiss: { onClick: host.closeVizSave, disabled: vizSave.saving },
-          }
-        : saveOpen
-          ? undefined
-          : vizSave.saving
-            ? { tone: 'info', message: 'Saving the chart…' }
-            : undefined;
+  let saveFeedback: McpAppFeedback | undefined;
+  if (vizSave) {
+    if (!saveOpen && !vizSave.saving && vizSave.error) {
+      saveFeedback = {
+        tone: 'error',
+        message: vizSave.error,
+        // Close, also for a refused save: Send to chat is in the form (save.53).
+        onDismiss: { onClick: host.closeVizSave },
+      };
+    } else if (vizSave.saved) {
+      saveFeedback = {
+        tone: 'success',
+        message: <SavedMessage saved={vizSave.saved} defaults={vizSave.defaults} />,
+        ...(isSafeGrafanaUrl(savedUrl) && {
+          // The iframe cannot navigate itself; the Host opens the link (spec.7).
+          action: { label: `Open ${saved!.kind}`, onClick: () => host.openInGrafana({ url: savedUrl }) },
+        }),
+        onDismiss: { onClick: host.closeVizSave, disabled: vizSave.saving },
+      };
+    } else if (!saveOpen && vizSave.saving) {
+      saveFeedback = { tone: 'info', message: 'Saving the chart…' };
+    }
+  }
   const controls = !!viz && !state.isError && !loadFailure;
+  let feedback: McpAppFeedback | undefined = messageFeedback ?? saveFeedback;
+  if (state.isError) {
+    feedback = { tone: 'error', message: state.status };
+  } else if (loadFailure) {
+    feedback = { tone: 'error', message: loadFailure };
+  } else if (vizArgs && !viz) {
+    feedback = { tone: 'info', message: state.status };
+  }
 
   return (
     <McpAppShell
@@ -171,15 +180,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
           ? undefined
           : { label: 'Data source query', title: 'Query result', description: state.isError ? undefined : state.status }
       }
-      feedback={
-        state.isError
-          ? { tone: 'error', message: state.status }
-          : loadFailure
-            ? { tone: 'error', message: loadFailure }
-            : vizArgs && !viz
-              ? { tone: 'info', message: state.status }
-              : (messageFeedback ?? saveFeedback)
-      }
+      feedback={feedback}
     >
       {vizArgs && (
         <QueryBlock

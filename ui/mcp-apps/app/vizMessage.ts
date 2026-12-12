@@ -44,7 +44,13 @@ const quote = (value: string) => JSON.stringify(clean(value));
  */
 export function vizMessageText(spec: VizSpec, { series, point }: MessageRequest): string | undefined {
   const time = point.xType === 'time' && !!point.xIso && ISO.test(point.xIso);
-  const pattern = PATTERNS.get(time ? 'point-time' : point.xType === 'number' ? 'point-number' : 'point-string')!;
+  let patternKey = 'point-string';
+  if (time) {
+    patternKey = 'point-time';
+  } else if (point.xType === 'number') {
+    patternKey = 'point-number';
+  }
+  const pattern = PATTERNS.get(patternKey)!;
 
   // The first label of each key after cleaning, then the first maxMessageLabels of them.
   const labels = new Map<string, string>();

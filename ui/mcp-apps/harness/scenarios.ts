@@ -62,7 +62,8 @@ export function saveResult(params: URLSearchParams, name: string, args: Record<s
   }
   if (name === 'save_chart' && (args.notebookUid || args.notebookTitle)) {
     const uid = typeof args.notebookUid === 'string' ? args.notebookUid : 'nb-new';
-    const title = uid === 'nb-1' ? 'Latency investigation' : uid === 'nb-2' ? 'Error budget' : String(args.notebookTitle);
+    const knownTitles: Record<string, string> = { 'nb-1': 'Latency investigation', 'nb-2': 'Error budget' };
+    const title = knownTitles[uid] ?? String(args.notebookTitle);
     return { content: [{ type: 'text', text: `Saved to the notebook ${uid}.` }], structuredContent: {
       notebook: { uid, title, url: `http://localhost:3000/notebooks/${uid}?from=now-15m&to=now` },
       panel: { id: 1, type: 'timeseries' }, dropped: [],
@@ -98,7 +99,13 @@ if (scenario === 'go') {
     expr: fixture ? (expressions[fixture] ?? fixture) : 'node_load1',
     datasourceUid: 'grafanacloud-prom', queryType: fixture && fixture !== 'buckets' ? 'instant' : 'range',
   } } });
-  await bridge.sendToolResult(fixture === 'buckets' ? bucketResult() : fixture ? instantResult(fixture) : toolResult());
+  let metricsResult: Parameters<AppBridge["sendToolResult"]>[0] = toolResult();
+  if (fixture === 'buckets') {
+    metricsResult = bucketResult();
+  } else if (fixture) {
+    metricsResult = instantResult(fixture);
+  }
+  await bridge.sendToolResult(metricsResult);
 } else if (scenario.startsWith('panel')) {
   await bridge.sendToolResult(scenario === 'panel-error' ? {
     content: [{ type: 'text', text: 'Panel rendering failed: fixture error' }], isError: true,
