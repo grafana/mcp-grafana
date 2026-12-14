@@ -521,7 +521,11 @@ func dashboardExamples(ctx context.Context, g grafanaGetter, uid, dsType, queryT
 			if target["queryType"] == "upload" || (queryType != "" && target["queryType"] != queryType) {
 				continue
 			}
-			if len(target) == 0 || len(exampleJSON(target)) > maxExampleBytes {
+			if len(target) == 0 || q.RefID == "" {
+				continue
+			}
+			target["refId"] = q.RefID
+			if len(exampleJSON(target)) > maxExampleBytes {
 				continue
 			}
 			found = append(found, candidate{target, own})
