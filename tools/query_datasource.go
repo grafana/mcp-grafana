@@ -386,11 +386,18 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 	var ds *models.DataSource
 	mode := mcpgrafana.GrafanaConfigFromContext(ctx).PrometheusGuardrailMode
 	policy := len(prometheusEnforcedMatchers(ctx)) > 0 || (mode != "" && mode != mcpgrafana.PrometheusGuardrailOff)
-	if mcpgrafana.GrafanaClientFromContext(ctx) != nil || policy {
+	var lookup chan *models.DataSource
+	if policy {
 		ds, err = datasource.ByUID(ctx, uid)
-		if policy && (err != nil || ds == nil || ds.Type == "" || uid == "default") {
+		if err != nil || ds == nil || ds.Type == "" || uid == "default" {
 			return nil, fmt.Errorf("cannot verify datasource %q for Prometheus query policy", uid)
 		}
+	} else if mcpgrafana.GrafanaClientFromContext(ctx) != nil {
+		lookup = make(chan *models.DataSource, 1)
+		go func() {
+			source, _ := datasource.ByUID(ctx, uid)
+			lookup <- source
+		}()
 	}
 	if policy && isPromFlavor(ds.Type) {
 		for _, q := range queries {
@@ -403,13 +410,36 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 			if err != nil || ms <= 0 {
 				return nil, fmt.Errorf("invalid intervalMs for query %v", q["refId"])
 			}
+			step := time.Duration(ms) * time.Millisecond
+			settings, _ := ds.JSONData.(map[string]any)
+			scrapeText, _ := settings["timeInterval"].(string)
+			if interval, _ := q["interval"].(string); interval != "" {
+				step, err = time.ParseDuration(interval)
+				if err != nil || step <= 0 {
+					return nil, fmt.Errorf("invalid interval for query %v", q["refId"])
+				}
+				scrapeText = interval
+			}
+			scrape, err := time.ParseDuration(cmp.Or(scrapeText, "15s"))
+			if err != nil || scrape <= 0 {
+				return nil, fmt.Errorf("invalid datasource scrape interval")
+			}
+			points, err := strconv.ParseFloat(fmt.Sprint(q["maxDataPoints"]), 64)
+			if err != nil || points < 1 {
+				return nil, fmt.Errorf("invalid maxDataPoints for query %v", q["refId"])
+			}
+			step = max(step, time.Duration(float64(to.Sub(from))/points))
+			expanded := promGuardMacros(expr, to.Sub(from), step.Milliseconds(), max(step+scrape, 4*scrape).Milliseconds())
 			kind := "range"
 			if q["instant"] == true && q["range"] != true {
 				kind = "instant"
 			}
-			q["expr"], err = preparePrometheusExpression(ctx, expr, kind, from, to, max(1, int(ms/1000)), func() (*prometheusBackend, error) { return newPrometheusBackend(ctx, uid, ds) })
+			prepared, err := preparePrometheusExpression(ctx, expanded, kind, from, to, max(1, int(step/time.Second)), func() (*prometheusBackend, error) { return newPrometheusBackend(ctx, uid, ds) })
 			if err != nil {
 				return nil, err
+			}
+			if len(prometheusEnforcedMatchers(ctx)) > 0 {
+				q["expr"] = prepared
 			}
 		}
 	}
@@ -431,6 +461,9 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 	}
 	if len(batch.results) == 0 {
 		return nil, fmt.Errorf("the data source %s returned no results", uid)
+	}
+	if lookup != nil {
+		ds = <-lookup
 	}
 	batch.source = ds
 	if ds != nil {

@@ -509,3 +509,16 @@ func TestInstantDatasourceQueryPreservesRangeMacro(t *testing.T) {
 	expr := posted["queries"].([]any)[0].(map[string]any)["expr"]
 	require.Equal(t, `increase(requests_total{tenant="example"}[1h])`, expr)
 }
+
+func TestDatasourceMatcherPolicyRefusesUnverifiedQueries(t *testing.T) {
+	matchers, err := ParseEnforcedMatchers(`tenant="example"`)
+	require.NoError(t, err)
+	for _, args := range []string{
+		`{"datasourceUid":"unknown","queries":[{"refId":"A","expr":"up"}]}`,
+		`{"datasourceUid":"prom","queries":[{"refId":"A"}]}`,
+	} {
+		result, posted, err := runDatasourceTool(t, QueryDatasource, args, dsQueryResponse, mcpgrafana.GrafanaConfig{PrometheusEnforcedMatchers: matchers})
+		require.True(t, err != nil || result.IsError)
+		require.Nil(t, posted)
+	}
+}
