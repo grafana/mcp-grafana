@@ -23,7 +23,7 @@ import (
 )
 
 // query_datasource is a source of render_grafana_app: it charts the queries of any data source. It is not
-// registered, so the model reaches it only through render_grafana_app (viz-contract tool.3).
+// registered, so the model reaches it only through render_grafana_app.
 
 const (
 	defaultDSFrom          = "now-1h"
