@@ -702,6 +702,38 @@ test('Download debug report tells the user what the file has, and downloads it w
   }
 });
 
+test('Save > Download as PNG saves the image of the Renderer, and tells the model nothing', async ({ page }, info) => {
+  await page.goto('/?download=available&save=available');
+  const app = appFrame(page);
+  await rendered(app);
+  await app.getByRole('button', { name: 'Save', exact: true }).click();
+  const menu = app.getByRole('menu', { name: 'Save to' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['To dashboard', 'Download as PNG']);
+  await info.attach('save-menu', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+  await menu.getByRole('menuitem', { name: 'Download as PNG' }).click();
+  await expect(menu).toHaveCount(0);
+  await expect.poll(async () => (await events(page, 'download-file')).length).toBe(1);
+  const [{ contents }] = await events(page, 'download-file');
+  expect(contents).toHaveLength(1);
+  expect(contents[0].resource).toMatchObject({ uri: 'file:///chart.png', mimeType: 'image/png' });
+  const png = Buffer.from(contents[0].resource.blob, 'base64');
+  expect(png.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  expect(png.readUInt32BE(16)).toBeGreaterThan(0);
+  expect(png.readUInt32BE(20)).toBeGreaterThan(0);
+  await expect(app.getByRole('alert')).toHaveCount(0);
+  for (const event of await events(page, 'model-context')) expect(JSON.stringify(event)).not.toContain('image/png');
+});
+
+test('Save has no Download as PNG when the host cannot save files', async ({ page }) => {
+  await page.goto('/?save=available');
+  const app = appFrame(page);
+  await rendered(app);
+  // With the dashboard as the only target, Save opens its form, as before.
+  await app.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(app.getByRole('dialog', { name: 'Save to a dashboard' })).toBeVisible();
+  await expect(app.getByRole('menuitem', { name: 'Download as PNG' })).toHaveCount(0);
+});
+
 for (const download of ['none', 'refused']) {
   test(`Download debug report shows the report in a text box when the host download is ${download} (state.51)`, async ({ page }, info) => {
     await page.goto(download === 'none' ? '/' : '/?download=refused');

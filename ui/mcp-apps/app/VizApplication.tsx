@@ -1,5 +1,5 @@
 import { css } from '@emotion/css';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { type MutableRefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 
 import type { MessageRequest, RefreshRequest, RenderHandle, RenderState } from '../renderer/renderer.js';
@@ -81,6 +81,13 @@ export function VizApplication({ host }: { host: AppHostState }) {
   );
   // The last state of the Renderer. GrafanaApplication remounts this view for each call, which clears it.
   const [renderState, setRenderState] = useState<RenderState['state']>();
+  // The handle of the Renderer, for the image of the chart. RendererView sets it.
+  const renderHandle = useRef<RenderHandle | null>(null);
+  const imageFeedback: McpAppFeedback | undefined = !state.vizImage
+    ? undefined
+    : 'saving' in state.vizImage
+      ? { tone: 'info', message: 'Making the image of the chart…' }
+      : { tone: 'error', message: state.vizImage.error, onDismiss: { onClick: host.closeVizImage } };
   // state.38 to state.40: Ask in chat for the queries, while the chart is ready or has no data, when the Host takes
   // text and the text fits.
   const askQuery = useMemo(
@@ -178,7 +185,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
             ? { tone: 'error', message: loadFailure }
             : vizArgs && !viz
               ? { tone: 'info', message: state.status }
-              : (messageFeedback ?? saveFeedback)
+              : (messageFeedback ?? imageFeedback ?? saveFeedback)
       }
     >
       {vizArgs && (
@@ -209,6 +216,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
           onLog={host.logViz}
           logLevel={host.vizLogLevel()}
           onFailure={(message) => host.reportVizFailure(message, state.generation)}
+          handle={renderHandle}
         />
       ) : null}
       {controls &&
@@ -228,6 +236,14 @@ export function VizApplication({ host }: { host: AppHostState }) {
               onSave={host.saveViz}
               onSendToChat={sendSaveToChat}
               search={host.searchVizSave}
+              onDownloadImage={
+                renderState === 'ready' && state.downloads
+                  ? () => {
+                      const handle = renderHandle.current;
+                      if (handle) void host.downloadVizImage(() => handle.toImage());
+                    }
+                  : undefined
+              }
             />
             {/* In each final state, also with no debug (state.46). */}
             {renderState && <DebugReport onDownload={(dataValues) => host.downloadVizReport(spec, dataValues)} />}
@@ -255,6 +271,7 @@ function RendererView({
   onLog,
   logLevel,
   onFailure,
+  handle,
 }: {
   spec: VizSpec;
   load: () => Promise<Renderer>;
@@ -270,9 +287,10 @@ function RendererView({
   logLevel: LogLevel;
   /** A failed load, render or update, for the model; the banner and AppErrorBoundary show it to the user. */
   onFailure: (message: string) => void;
+  /** Holds the handle from render to destroy. */
+  handle: MutableRefObject<RenderHandle | null>;
 }) {
   const el = useRef<HTMLDivElement>(null);
-  const handle = useRef<RenderHandle | null>(null);
   // The spec to draw when the module loads, if it changed while the module was loading.
   const latest = useRef(spec);
   const [failure, setFailure] = useState<Error>();

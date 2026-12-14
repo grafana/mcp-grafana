@@ -1,5 +1,5 @@
 import { css } from '@emotion/css';
-import { ChevronLeft, LayoutGrid, NotebookPen, Save } from 'lucide-react';
+import { ChevronLeft, ImageDown, LayoutGrid, NotebookPen, Save } from 'lucide-react';
 import {
   type CSSProperties,
   type FormEvent,
@@ -66,6 +66,7 @@ const buildStyles = () => {
     form: css({ ...popover, gap: spacing[2], width: 280, overflowY: 'auto', padding: spacing[3] }),
     menu: css({ ...popover, minWidth: 160, padding: spacing[1] }),
     menuItem: css({ width: '100%', justifyContent: 'flex-start', gap: spacing[2] }),
+    divider: css({ height: 1, margin: `${spacing[1]} 0`, background: colors.line.border, border: 0 }),
     heading: css({
       display: 'flex',
       alignItems: 'center',
@@ -251,6 +252,7 @@ export function SaveChart({
   onSave,
   onSendToChat,
   search,
+  onDownloadImage,
 }: {
   /** The targets the user can save to (save.58). */
   kinds: SaveKind[];
@@ -263,6 +265,8 @@ export function SaveChart({
   /** Sends a refused save to the chat (save.53). With none, the form shows no control for it. */
   onSendToChat?: () => void;
   search: Search;
+  /** Downloads the chart as a PNG. With it, Save always opens the menu, which ends with this entry. */
+  onDownloadImage?: () => void;
 }) {
   const styles = getStyles();
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -278,7 +282,8 @@ export function SaveChart({
   const saving = !!save?.saving;
   // The target of the last submit. The chat text of a refused save holds it, so Send to chat shows only for it.
   const [submitted, setSubmitted] = useState<string>();
-  const firstStep: Step = kinds.length > 1 ? 'menu' : (kinds[0] ?? 'dashboard');
+  const hasMenu = kinds.length > 1 || !!onDownloadImage;
+  const firstStep: Step = hasMenu ? 'menu' : (kinds[0] ?? 'dashboard');
   const [step, setStep] = useState<Step>(firstStep);
   // Each open starts at the first step.
   const [wasOpen, setWasOpen] = useState(open);
@@ -320,7 +325,7 @@ export function SaveChart({
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
   }, [open, step, onOpenChange]);
 
-  if (kinds.length === 0 && !open) return null;
+  if (kinds.length === 0 && !onDownloadImage && !open) return null;
 
   const close = () => {
     onOpenChange(false);
@@ -395,6 +400,23 @@ export function SaveChart({
           </Button>
         );
       })}
+      {onDownloadImage && kinds.length > 0 && <hr className={styles.divider} />}
+      {onDownloadImage && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          className={styles.menuItem}
+          role="menuitem"
+          onClick={() => {
+            close();
+            onDownloadImage();
+          }}
+        >
+          <ImageDown size={14} aria-hidden="true" />
+          Download as PNG
+        </Button>
+      )}
     </div>
   );
 
@@ -412,7 +434,7 @@ export function SaveChart({
       onKeyDown={onKeyDown}
     >
       <h2 id={headingId} className={styles.heading}>
-        {kinds.length > 1 && (
+        {hasMenu && (
           <Button
             type="button"
             variant="ghost"
@@ -514,7 +536,7 @@ export function SaveChart({
         size="xs"
         // The look of the picker trigger, which the Renderer toolbar would reset.
         className={getPickerStyles().trigger}
-        aria-haspopup={kinds.length > 1 ? 'menu' : 'dialog'}
+        aria-haspopup={hasMenu ? 'menu' : 'dialog'}
         aria-expanded={open}
         onClick={() => (open ? close() : onOpenChange(true))}
       >

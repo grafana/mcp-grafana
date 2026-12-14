@@ -2,7 +2,7 @@ import type { App } from '@modelcontextprotocol/ext-apps';
 
 import constants from '@grafana/viz-contract/registry/constants.json';
 
-import type { MessageRequest, RefreshRequest, RenderState } from '../renderer/renderer.js';
+import type { ChartImage, MessageRequest, RefreshRequest, RenderState } from '../renderer/renderer.js';
 import type { McpAppColorMode, McpAppFeedback } from '../src/McpAppShell';
 import type { ParsedMetrics } from '../src/metrics/pickViz';
 import type { TraceViewResult } from '../src/trace/types';
@@ -72,8 +72,12 @@ export type AppHostSnapshot = {
   serverTools: boolean;
   /** The host takes text messages, or does not say (state.20), so the viz view can give Ask in chat. */
   messages: boolean;
+  /** The host saves files (downloadFile), so the viz view can give Download chart as PNG. */
+  downloads: boolean;
   /** The last Ask in chat: not answered yet, or failed, with the text to copy if any (state.25 to state.27). */
   vizMessage?: { sending: true } | { error: string; text?: string };
+  /** The last PNG download of the chart on screen: making the image and saving it, or its error until Close. */
+  vizImage?: { saving: true } | { error: string };
   /** The saves of the chart on screen (save.49 to save.56). */
   vizSave?: SaveState;
   /**
@@ -141,8 +145,25 @@ export type AppHostState = {
    * ui/download-file, or as text for a text box when the Host has no downloadFile or refuses it.
    */
   downloadVizReport: (spec: VizSpec | undefined, dataValues: boolean) => Promise<{ text?: string }>;
+  /**
+   * Saves the PNG that `capture` makes (the toImage of the Renderer) as a file with ui/download-file. The outcome goes
+   * to vizImage. A download while one runs does nothing, and the outcome of one after a new tool call is dropped.
+   */
+  downloadVizImage: (capture: () => Promise<ChartImage>) => Promise<void>;
+  /** Closes the error of a failed PNG download. */
+  closeVizImage: () => void;
   close: () => void;
 };
+
+/** The file of a chart image: the title in lowercase words joined by hyphens, or chart. */
+export function vizImageUri(title: string): string {
+  const name = title
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
+  return `file:///${name || 'chart'}.png`;
+}
 
 const WAITING = 'Waiting for query results…';
 /** A part of the text of the schema answer of render_grafana_app (schemaAnswerMarker in tools/app.go). */
@@ -198,6 +219,7 @@ export function createAppHostState(app: App): AppHostState {
     refreshing: false,
     serverTools: false,
     messages: false,
+    downloads: false,
     generation: 0,
   };
   const listeners = new Set<() => void>();
@@ -412,6 +434,31 @@ export function createAppHostState(app: App): AppHostState {
     }
   };
 
+  // As the debug report, the image goes only to the user, never to the model.
+  const downloadVizImage = async (capture: () => Promise<ChartImage>) => {
+    const { vizArgs, vizImage, downloads, generation } = snapshot;
+    if (!downloads || (vizImage && 'saving' in vizImage)) return;
+    set({ vizImage: { saving: true } });
+    let error: string | undefined;
+    try {
+      const { data } = await capture();
+      const uri = vizImageUri(typeof vizArgs?.title === 'string' ? vizArgs.title : '');
+      const result = await logged(
+        'ui/download-file',
+        app.downloadFile({ contents: [{ type: 'resource', resource: { uri, mimeType: 'image/png', blob: data } }] }),
+      ).catch(() => ({ isError: true }));
+      if (result.isError) error = 'The chart image was not saved.';
+    } catch {
+      error = 'Could not make an image of the chart.';
+    }
+    if (isStale(generation)) return;
+    set({ vizImage: error ? { error } : undefined });
+  };
+
+  const closeVizImage = () => {
+    if (snapshot.vizImage && 'error' in snapshot.vizImage) set({ vizImage: undefined });
+  };
+
   const pickVizChart = (chart: string) => {
     const { viz, vizChart } = snapshot;
     if (!viz || !vizCharts(viz).includes(chart) || chart === shownChart(viz, vizChart)) return;
@@ -449,7 +496,7 @@ export function createAppHostState(app: App): AppHostState {
     viewKey = undefined;
     // The answer to a message about the last chart changes nothing.
     lastMessage++;
-    return { generation: snapshot.generation + 1, notice: undefined, refreshing: false };
+    return { generation: snapshot.generation + 1, notice: undefined, refreshing: false, vizImage: undefined };
   };
 
   app.ontoolinput = (params) => {
@@ -528,7 +575,7 @@ export function createAppHostState(app: App): AppHostState {
       const capabilities = app.getHostCapabilities();
       // A Host with no message capability can still take ui/message (state.20).
       const messages = !capabilities?.message || !!capabilities.message.text;
-      set({ serverTools: !!capabilities?.serverTools, messages });
+      set({ serverTools: !!capabilities?.serverTools, messages, downloads: !!capabilities?.downloadFile });
       // The host context arrives during the handshake; replay it once connected.
       const context = app.getHostContext();
       if (context) app.onhostcontextchanged?.(context);
@@ -771,6 +818,8 @@ export function createAppHostState(app: App): AppHostState {
     vizLogLevel: () => vizLogLevel(vizDebug()),
     vizLogEntries: () => log.entries(),
     downloadVizReport,
+    downloadVizImage,
+    closeVizImage,
     close: () => void app.close(),
   };
 }
