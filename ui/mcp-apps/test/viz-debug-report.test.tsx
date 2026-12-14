@@ -97,6 +97,10 @@ describe('Download debug report (fixtures.44)', () => {
     const { downloadFile, sendMessage, updateModelContext } = await view();
     fireEvent.click(trigger());
     expect(within(dialog()).getByRole('checkbox', { name: 'Include data values' })).toHaveProperty('checked', false);
+    expect(within(dialog()).getByText('Check the file before you share it publicly.')).toBeTruthy();
+    expect(within(dialog()).getByRole('button', { name: 'What the file has' }).getAttribute('aria-describedby')).toBe(
+      within(dialog()).getByRole('tooltip', { hidden: true }).id,
+    );
     download();
     await waitFor(() => expect(downloadFile).toHaveBeenCalledTimes(1));
 
@@ -131,7 +135,7 @@ describe('Download debug report (fixtures.44)', () => {
     const { downloadFile } = await view();
     fireEvent.click(trigger());
     fireEvent.click(within(dialog()).getByRole('checkbox', { name: 'Include data values' }));
-    expect(within(dialog()).getByText('The file also has the values of the data.')).toBeTruthy();
+    expect(within(dialog()).queryByText('The file also has the values of the data.')).toBeNull();
     download();
     await waitFor(() => expect(downloadFile).toHaveBeenCalledTimes(1));
     const report = sentReport(downloadFile);
