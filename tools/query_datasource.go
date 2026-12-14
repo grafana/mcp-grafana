@@ -224,7 +224,7 @@ type dsSave struct {
 // get_chart_options. The zero value has no save_chart and has get_chart_options. noChartOptions is true when the
 // policy of the server denies get_chart_options: the texts for the model then do not name that tool. querySchema is
 // true when the server lists get_query_schema, which the note of a query with no rows names.
-type saveListing struct{ dashboard, notebook, noChartOptions, querySchema bool }
+type saveListing struct{ dashboard, notebook, noChartOptions, querySchema, prometheusTools bool }
 
 type dsPanel struct {
 	Type        string         `json:"type"`
@@ -321,7 +321,7 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		}
 		canSave <- save
 	}()
-	batch, err := queryGrafanaBatch(ctx, args.DatasourceUID, queries, args.From, args.To, from, to)
+	batch, err := queryGrafanaBatch(ctx, args.DatasourceUID, queries, args.From, args.To, from, to, listed.prometheusTools)
 	if errors.Is(err, errResponseBodyTooLarge) {
 		return dsTooLarge(), nil
 	}
@@ -378,7 +378,7 @@ type grafanaBatchResult struct {
 	suggestions map[string][]string
 }
 
-func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any, fromExpr, toExpr dsTime, from, to time.Time) (*grafanaBatchResult, error) {
+func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any, fromExpr, toExpr dsTime, from, to time.Time, guidance bool) (*grafanaBatchResult, error) {
 	client, baseURL, err := newDSQueryHTTPClient(ctx)
 	if err != nil {
 		return nil, err
@@ -466,7 +466,7 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 		ds = <-lookup
 	}
 	batch.source = ds
-	if ds != nil {
+	if guidance && ds != nil {
 		batch.suggestions = emptyResultSuggestions(ctx, ds, queries, batch.results, from, to)
 	}
 	return batch, nil

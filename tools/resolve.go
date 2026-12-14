@@ -159,7 +159,8 @@ func Resolve(p Policy) Selection {
 	save := saveListed && viewerBuilt
 	sel.Tools, sources = withListing(sel.Tools, sources, saveListing{
 		dashboard: save, notebook: save && notebookSaveListed(sel.Tools), noChartOptions: len(companions) == 0,
-		querySchema: slices.ContainsFunc(sel.Tools, func(t mcpgrafana.Tool) bool { return t.Tool.Name == GetQuerySchema.Tool.Name }),
+		prometheusTools: slices.ContainsFunc(sel.Tools, func(t mcpgrafana.Tool) bool { return t.Tool.Name == ListPrometheusMetricNames.Tool.Name }) && slices.ContainsFunc(sel.Tools, func(t mcpgrafana.Tool) bool { return t.Tool.Name == ListPrometheusLabelValues.Tool.Name }),
+		querySchema:     slices.ContainsFunc(sel.Tools, func(t mcpgrafana.Tool) bool { return t.Tool.Name == GetQuerySchema.Tool.Name }),
 	})
 	if viewerBuilt {
 		sel.Tools = append(sel.Tools, newAppTool(sources...))
