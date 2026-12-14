@@ -224,7 +224,7 @@ type dsSave struct {
 // get_chart_options. The zero value has no save_chart and has get_chart_options. noChartOptions is true when the
 // policy of the server denies get_chart_options: the texts for the model then do not name that tool. querySchema is
 // true when the server lists get_query_schema, which the note of a query with no rows names.
-type saveListing struct{ dashboard, notebook, noChartOptions, querySchema bool }
+type saveListing struct{ dashboard, notebook, noChartOptions, querySchema, prometheusTools bool }
 
 type dsPanel struct {
 	Type        string         `json:"type"`
@@ -387,7 +387,9 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 	}
 	if ds := <-source; ds != nil {
 		result.DatasourceName = ds.Name
-		result.Suggestions = emptyResultSuggestions(ctx, ds, queries, results, from, to)
+		if listed.prometheusTools {
+			result.Suggestions = emptyResultSuggestions(ctx, ds, queries, results, from, to)
+		}
 	}
 	result.notes = append(result.notes, emptyQueryNotes(results, listed, result.Suggestions)...)
 	// Past the budget the Source gives the too-large tool error, and no structured content (tool.24). The size is that
