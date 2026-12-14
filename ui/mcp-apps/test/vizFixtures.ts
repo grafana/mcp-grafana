@@ -22,3 +22,6 @@ export const vizMessageFixtureSets = readdirSync(root).filter((set) => existsSyn
 export const vizQueryMessageFixtureSets = readdirSync(root).filter((set) =>
   existsSync(join(root, set, 'query-message.json'))
 );
+
+// The sets with an image.json: the uri and the text of the image controls (fixtures.41).
+export const vizImageFixtureSets = readdirSync(root).filter((set) => existsSync(join(root, set, 'image.json')));

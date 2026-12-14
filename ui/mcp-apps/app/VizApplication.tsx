@@ -240,7 +240,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
                 renderState === 'ready' && state.downloads
                   ? () => {
                       const handle = renderHandle.current;
-                      if (handle) void host.downloadVizImage(() => handle.toImage());
+                      if (handle && spec) void host.downloadVizImage(spec, () => handle.toImage());
                     }
                   : undefined
               }

@@ -6,7 +6,7 @@ import { GrafanaApplication } from '../app/GrafanaApplication';
 import constants from '@grafana/viz-contract/registry/constants.json';
 
 import { createAppHostState, vizImageUri } from '../app/appHostState';
-import { readVizFixture } from './vizFixtures';
+import { readVizFixture, vizImageFixtureSets } from './vizFixtures';
 
 const PNG = 'iVBORw0KGgo=';
 
@@ -94,7 +94,7 @@ describe('Download as PNG in the Save menu', () => {
 
     await waitFor(() => expect(downloadFile).toHaveBeenCalledTimes(1));
     expect(downloadFile.mock.calls[0][0]).toEqual({
-      contents: [{ type: 'resource', resource: { uri: 'file:///chart.png', mimeType: 'image/png', blob: PNG } }],
+      contents: [{ type: 'resource', resource: { uri: 'file:///grafana-echartscartesian-panel.png', mimeType: 'image/png', blob: PNG } }],
     });
     expect(updateModelContext).not.toHaveBeenCalled();
     expect(sendMessage).not.toHaveBeenCalled();
@@ -237,16 +237,31 @@ describe('an open Save menu', () => {
   });
 });
 
+// fixtures.41: the uri of each set with an image.json.
 describe('vizImageUri', () => {
+  it('has fixture sets', () => {
+    expect(vizImageFixtureSets.length).toBeGreaterThan(0);
+  });
+
+  it.each(vizImageFixtureSets)('%s', (set) => {
+    expect(vizImageUri(readVizFixture(set, 'spec.json'))).toBe(readVizFixture(set, 'image.json').uri);
+  });
+
+  const spec = readVizFixture('message-no-title', 'spec.json');
+  const named = (title: string) => vizImageUri({ ...spec, panel: { ...spec.panel, title } });
+  const max = constants.maxImageNameChars.value;
+
   it.each([
-    ['Request rate by handler', 'file:///request-rate-by-handler.png'],
-    ['  CPU / Memory (%)  ', 'file:///cpu-memory.png'],
-    ['Débit réseau', 'file:///débit-réseau.png'],
-    ['', 'file:///chart.png'],
-    ['///', 'file:///chart.png'],
-    [`${'a'.repeat(79)} word`, `file:///${'a'.repeat(79)}.png`],
-  ])('names %j as %s', (title, uri) => {
-    expect(vizImageUri(title)).toBe(uri);
+    ['CPU / Memory (%)', 'file:///CPU---Memory-(%25).png'],
+    ['a\uD800b', 'file:///ab.png'],
+    ['///', 'file:///---.png'],
+    ['\u200B', 'file:///chart.png'],
+  ])('names %j as %s (state.32)', (title, uri) => {
+    expect(named(title)).toBe(uri);
+  });
+
+  it('cuts the name to maxImageNameChars code points', () => {
+    expect(named('😀'.repeat(max + 1))).toBe(`file:///${encodeURIComponent('😀'.repeat(max))}.png`);
   });
 });
 
@@ -265,6 +280,7 @@ describe('downloadVizImage', () => {
     const host = createAppHostState(app);
     return { app, host, downloadFile };
   }
+  const spec = readVizFixture('debug', 'spec.json');
   const showChart = (app: App) =>
     act(() => {
       app.ontoolinput?.({
@@ -279,8 +295,8 @@ describe('downloadVizImage', () => {
     showChart(app);
     let finish!: (image: { data: string; width: number; height: number }) => void;
     const capture = vi.fn(() => new Promise<{ data: string; width: number; height: number }>((r) => (finish = r)));
-    const first = host.downloadVizImage(capture);
-    await host.downloadVizImage(capture);
+    const first = host.downloadVizImage(spec, capture);
+    await host.downloadVizImage(spec, capture);
     expect(capture).toHaveBeenCalledTimes(1);
     expect(host.getSnapshot().vizImage).toEqual({ saving: true });
     finish({ data: PNG, width: 1, height: 1 });
@@ -291,21 +307,37 @@ describe('downloadVizImage', () => {
 
   const never = () => new Promise<never>(() => {});
 
-  it('ends a wait the Host never answers after saveTimeoutMs, with no error, and lets the user download again', async () => {
+  it('closes a PNG error when a save that started before it works', async () => {
+    let save!: (result: unknown) => void;
+    const { app, host } = hostWith(vi.fn(async () => ({ isError: true })));
+    (app.callServerTool as ReturnType<typeof vi.fn>).mockImplementation(() => new Promise((r) => (save = r)));
+    await waitFor(() => expect(host.getSnapshot().downloads).toBe(true));
+    showChart(app);
+    const saving = host.saveViz({ dashboardUid: 'd1' });
+    await host.downloadVizImage(spec, async () => ({ data: PNG, width: 1, height: 1 }));
+    expect(host.getSnapshot().vizImage).toEqual({ error: 'The chart image was not saved.' });
+
+    save(readVizFixture('save-result', 'save-result.json'));
+    await saving;
+    expect(host.getSnapshot().vizSave?.saved).toBeDefined();
+    expect(host.getSnapshot().vizImage).toBeUndefined();
+  });
+
+  it('ends a wait the Host never answers after imageTimeoutMs, with no error, and lets the user download again', async () => {
     const { app, host, downloadFile } = hostWith(vi.fn(never));
     await waitFor(() => expect(host.getSnapshot().downloads).toBe(true));
     showChart(app);
     vi.useFakeTimers();
     try {
-      void host.downloadVizImage(async () => ({ data: PNG, width: 1, height: 1 }));
-      await vi.advanceTimersByTimeAsync(constants.saveTimeoutMs.value - 1);
+      void host.downloadVizImage(spec, async () => ({ data: PNG, width: 1, height: 1 }));
+      await vi.advanceTimersByTimeAsync(constants.imageTimeoutMs.value - 1);
       expect(host.getSnapshot().vizImage).toEqual({ saving: true });
       await vi.advanceTimersByTimeAsync(1);
     } finally {
       vi.useRealTimers();
     }
     expect(host.getSnapshot().vizImage).toBeUndefined();
-    void host.downloadVizImage(async () => ({ data: PNG, width: 1, height: 1 }));
+    void host.downloadVizImage(spec, async () => ({ data: PNG, width: 1, height: 1 }));
     await waitFor(() => expect(downloadFile).toHaveBeenCalledTimes(2));
   });
 
@@ -315,7 +347,7 @@ describe('downloadVizImage', () => {
     (app.callServerTool as ReturnType<typeof vi.fn>).mockImplementation(never);
     await waitFor(() => expect(host.getSnapshot().downloads).toBe(true));
     showChart(app);
-    const pending = host.downloadVizImage(async () => ({ data: PNG, width: 1, height: 1 }));
+    const pending = host.downloadVizImage(spec, async () => ({ data: PNG, width: 1, height: 1 }));
     await waitFor(() => expect(refuse).toBeDefined());
 
     void host.saveViz({ dashboardUid: 'd1' });
@@ -330,7 +362,7 @@ describe('downloadVizImage', () => {
     await waitFor(() => expect(host.getSnapshot().downloads).toBe(true));
     showChart(app);
     let fail!: (cause: Error) => void;
-    const pending = host.downloadVizImage(() => new Promise((_, reject) => (fail = reject)));
+    const pending = host.downloadVizImage(spec, () => new Promise((_, reject) => (fail = reject)));
     showChart(app);
     expect(host.getSnapshot().vizImage).toBeUndefined();
     fail(new Error('destroyed'));

@@ -11,7 +11,7 @@ import { loadRenderer, type Renderer } from './loadRenderer';
 import { extractToolPayload, parsePrometheusResult } from './parsePrometheusResult';
 import { parseTraceResult } from './parseTraceResult';
 import { buildVizDebugReport, DEBUG_REPORT_URI } from './vizDebugReport';
-import { createVizLog, debugContextLines, type LogEntry, type LogLevel, vizLogLevel } from './vizLog';
+import { createVizLog, debugContextLines, type LogEntry, type LogLevel, visible, vizLogLevel } from './vizLog';
 import { vizMessageText, vizQueryMessageText } from './vizMessage';
 import { vizFailureContext, vizModelContext } from './vizModelContext';
 import { forChart, runVizRefresh, toolError, withType } from './vizRefresh';
@@ -146,24 +146,26 @@ export type AppHostState = {
    */
   downloadVizReport: (spec: VizSpec | undefined, dataValues: boolean) => Promise<{ text?: string }>;
   /**
-   * Saves the PNG that `capture` makes (the toImage of the Renderer) as a file with ui/download-file. The outcome goes
-   * to vizImage. A download while one runs does nothing. The wait ends with no error after saveTimeoutMs. The outcome
-   * is dropped after a new tool call, or when Ask in chat or Save starts.
+   * Saves the PNG that `capture` makes (the toImage of the Renderer) as a file with ui/download-file, named after
+   * `spec`, the viz spec on screen. The outcome goes to vizImage. A download while one runs does nothing. The wait
+   * ends with no error after imageTimeoutMs. The outcome is dropped after a new tool call, or when Ask in chat or
+   * Save starts.
    */
-  downloadVizImage: (capture: () => Promise<ChartImage>) => Promise<void>;
+  downloadVizImage: (spec: VizSpec, capture: () => Promise<ChartImage>) => Promise<void>;
   /** Closes the error of a failed PNG download. */
   closeVizImage: () => void;
   close: () => void;
 };
 
-/** The file of a chart image: the title in lowercase words joined by hyphens, or chart. */
-export function vizImageUri(title: string): string {
-  const name = title
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, '-')
-    .slice(0, 80)
-    .replace(/^-+|-+$/g, '');
-  return `file:///${name || 'chart'}.png`;
+/**
+ * The file of a chart image (state.32): the title or the panel type, with no lone surrogate and no hidden characters
+ * (state.23 steps 1 and 2), white space and the characters that a file name cannot have as -, cut to
+ * maxImageNameChars code points, or chart.
+ */
+export function vizImageUri(spec: VizSpec): string {
+  const shown = visible((spec.panel.title || spec.panel.type).replace(/\p{Cs}/gu, ''));
+  const name = [...shown.replace(/\s+|[/\\:*?"<>|]/g, '-')].slice(0, constants.maxImageNameChars.value).join('');
+  return `file:///${encodeURIComponent(name || 'chart')}.png`;
 }
 
 const WAITING = 'Waiting for query results…';
@@ -438,8 +440,8 @@ export function createAppHostState(app: App): AppHostState {
   };
 
   // As the debug report, the image goes only to the user, never to the model.
-  const downloadVizImage = async (capture: () => Promise<ChartImage>) => {
-    const { vizArgs, vizImage, downloads, generation } = snapshot;
+  const downloadVizImage = async (spec: VizSpec, capture: () => Promise<ChartImage>) => {
+    const { vizImage, downloads, generation } = snapshot;
     if (!downloads || (vizImage && 'saving' in vizImage)) return;
     // The banner shows the latest action, so an older Ask in chat error goes.
     closeVizMessage();
@@ -450,14 +452,12 @@ export function createAppHostState(app: App): AppHostState {
       lastImage++;
       set({ vizImage: error ? { error } : undefined });
     };
-    // A Host that never answers can still have saved the file, so the wait ends with no error.
-    // The download is a Host call as a save is, so it waits as long.
-    const timeout = setTimeout(() => finish(), constants.saveTimeoutMs.value);
+    // state.33: a Host that never answers can still have saved the file, so the wait ends with no error.
+    const timeout = setTimeout(() => finish(), constants.imageTimeoutMs.value);
     set({ vizImage: { saving: true } });
     try {
       const { data } = await capture();
-      const uri = vizImageUri(typeof vizArgs?.title === 'string' ? vizArgs.title : '');
-      finish((await downloadFile({ uri, mimeType: 'image/png', blob: data })) ? undefined : 'The chart image was not saved.');
+      finish((await downloadFile({ uri: vizImageUri(spec), mimeType: 'image/png', blob: data })) ? undefined : 'The chart image was not saved.');
     } catch {
       finish('Could not make an image of the chart.');
     }
@@ -748,6 +748,7 @@ export function createAppHostState(app: App): AppHostState {
           shownSave = id;
           set({ vizSave: { saving: !!snapshot.vizSave?.saving, saved, defaults } });
           closeVizMessage();
+          closeVizImage();
         },
       },
     );
@@ -756,8 +757,11 @@ export function createAppHostState(app: App): AppHostState {
     if (outcome.saved) shownSave = id;
     const { saved, defaults } = outcome.saved ? outcome : (snapshot.vizSave ?? {});
     set({ vizSave: { saving: false, ...outcome, saved, defaults } });
-    // An older Ask in chat error would hide the saved panel.
-    if (outcome.saved) closeVizMessage();
+    // An older Ask in chat or PNG error would hide the saved panel.
+    if (outcome.saved) {
+      closeVizMessage();
+      closeVizImage();
+    }
     return !!outcome.saved;
   };
 
