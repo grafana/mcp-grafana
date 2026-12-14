@@ -171,7 +171,7 @@ func Resolve(p Policy) Selection {
 		}
 		description := r.description
 		if r.name == "dsquery" && !viewerBuilt {
-			description = "Data source queries: Get values directly with query_datasource."
+			description = "Grafana Beyond: Get values directly with query_datasource."
 		}
 		if r.reduced && r.reducedDescription != "" {
 			description = r.reducedDescription
