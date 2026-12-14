@@ -92,7 +92,7 @@ func TestEmptyGuidanceSlowMetadataStillReturnsFrames(t *testing.T) {
 	}))
 	defer server.Close()
 	start := time.Now()
-	result, err := queryDatasourceWith(mockDatasourcesCtx(server), QueryDatasourceParams{DatasourceUID: "prom", Queries: []map[string]any{{"refId": "A", "expr": "up offset 1h"}, {"refId": "B", "expr": "up"}}}, saveListing{prometheusTools: true})
+	result, err := queryDatasourceWith(mockDatasourcesCtx(server), QueryDatasourceParams{datasourceValuesParams: datasourceValuesParams{DatasourceUID: "prom", Queries: []map[string]any{{"refId": "A", "expr": "up offset 1h"}, {"refId": "B", "expr": "up"}}}}, saveListing{prometheusTools: true})
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 	require.Less(t, time.Since(start), 2*time.Second)
