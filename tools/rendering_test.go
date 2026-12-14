@@ -1235,11 +1235,31 @@ func TestGetPanelImage(t *testing.T) {
 		require.NoError(t, err)
 	})
 
+	for _, key := range []string{"region", "var-", "orgId"} {
+		t.Run("Rejects invalid variable "+key, func(t *testing.T) {
+			calls := 0
+			ctx := mcpgrafana.WithGrafanaConfig(t.Context(), mcpgrafana.GrafanaConfig{
+				URL: "http://grafana.test",
+				BaseTransport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+					calls++
+					return nil, fmt.Errorf("unexpected HTTP request")
+				}),
+			})
+			_, err := getPanelImage(ctx, GetPanelImageParams{
+				DashboardUID: "test-dash",
+				Variables:    map[string]StringOrSlice{key: {"west"}},
+			})
+			assert.ErrorContains(t, err, "invalid dashboard variable")
+			assert.Zero(t, calls)
+		})
+	}
+
 	t.Run("With multi-value dashboard variables", func(t *testing.T) {
+		want := []string{"172.16.31.129", "172.16.32.99"}
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// Multi-value variables should appear as multiple query params
 			values := r.URL.Query()["var-instance"]
-			assert.ElementsMatch(t, []string{"172.16.31.129", "172.16.32.99"}, values)
+			assert.Equal(t, want, values)
 
 			w.Header().Set("Content-Type", "image/png")
 			w.WriteHeader(http.StatusOK)
@@ -1253,14 +1273,17 @@ func TestGetPanelImage(t *testing.T) {
 		}
 		ctx := mcpgrafana.WithGrafanaConfig(context.Background(), grafanaCfg)
 
-		_, err := getPanelImage(ctx, GetPanelImageParams{
+		result, err := getPanelImage(ctx, GetPanelImageParams{
 			DashboardUID: "test-dash",
-			Variables: map[string]StringOrSlice{
-				"var-instance": {"172.16.31.129", "172.16.32.99"},
-			},
+			Variables:    map[string]StringOrSlice{"var-instance": want},
 		})
-
 		require.NoError(t, err)
+		require.Len(t, result.Content, 2)
+		link, ok := result.Content[1].(*mcp.TextContent)
+		require.True(t, ok)
+		u, err := url.Parse(link.Text)
+		require.NoError(t, err)
+		assert.Equal(t, want, u.Query()["var-instance"])
 	})
 
 	t.Run("Org ID header is set when configured", func(t *testing.T) {

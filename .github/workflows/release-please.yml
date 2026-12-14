@@ -1,0 +1,50 @@
+name: release-please
+
+# Keeps a release PR open with the next version and its CHANGELOG.md entry. Merging that PR creates the v* tag and the
+# GitHub Release. The tag starts release.yml and docker.yml.
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read # the override check reads PR descriptions
+      id-token: write # create-github-app-token reads the app key from Vault
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          # History and tags, to list the commits since the last release.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # release-please reads override blocks from the live PR descriptions, which a PR author can edit after the merge.
+      # Stop before release-please runs if a block changes a commit type.
+      - name: Check commit override blocks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/check-commit-override.sh --since-last-release
+
+      # The app token, not GITHUB_TOKEN: a tag pushed with GITHUB_TOKEN starts no workflow.
+      # Vault issues this token only for the path of this file, the push event and main. Those are set in the
+      # GitHub App token configuration that Grafana keeps for this repository: change them there before you rename
+      # this file or add a trigger.
+      - name: Generate GitHub App token
+        id: app-token
+        uses: grafana/shared-workflows/actions/create-github-app-token@5bbb526b1728ca57fbe1750c4c27ab6ab06171c2 # create-github-app-token/v1.0
+        with:
+          github_app: grafana-mcp-delivery-bot
+
+      - name: Run release-please
+        uses: googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848 # v5.0.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}

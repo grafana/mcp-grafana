@@ -586,6 +586,11 @@ func (dt *disabledTools) processTools(s *mcp.Server) {
 func (dt *disabledTools) buildInstructions() string {
 	var capabilities []string
 	for _, c := range tools.Resolve(dt.policy()).Categories {
+		if c.Name == "dsquery" {
+			// First, because some clients cut long instructions and this line has the name that users ask for (#1853).
+			capabilities = slices.Insert(capabilities, 0, c.Description)
+			continue
+		}
 		capabilities = append(capabilities, c.Description)
 	}
 
@@ -1008,7 +1013,8 @@ func corsMiddleware(origins []string, next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", corsAllowedHeaders)
-			w.Header().Set("Access-Control-Expose-Headers", "Mcp-Session-Id")
+			// WWW-Authenticate lets a browser client read why a 401 was sent, such as an expired token.
+			w.Header().Set("Access-Control-Expose-Headers", "Mcp-Session-Id, WWW-Authenticate")
 			if r.Method == "OPTIONS" {
 				w.WriteHeader(http.StatusNoContent)
 				return

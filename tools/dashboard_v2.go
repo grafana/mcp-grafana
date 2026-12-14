@@ -237,6 +237,7 @@ func extractPanelQueriesV2(panel map[string]interface{}) []panelQuery {
 			RefID:      safeString(pqSpec, "refId"),
 			interval:   panelIntervalOptionsV2(panel),
 		}
+		result.interval.minStep = safeString(body, "interval")
 
 		// As in v1, a target built in a visual editor has no string expression;
 		// hand back the query body rather than dropping the panel.
@@ -428,6 +429,7 @@ func extractPanelInfoV2(panel map[string]interface{}, queryIndex int) (*panelInf
 	target["refId"] = safeString(pqSpec, "refId")
 	target["datasource"] = map[string]interface{}{"uid": info.DatasourceUID, "type": info.DatasourceType}
 	info.RawTarget = target
+	info.Interval.minStep = safeString(target, "interval")
 
 	// CloudWatch and Infinity panels use structured targets rather than string expressions
 	info.Query = panelQueryExpression(target, info.DatasourceType)

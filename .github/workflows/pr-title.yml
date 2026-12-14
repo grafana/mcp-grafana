@@ -1,0 +1,47 @@
+name: PR title
+
+# The PR title becomes the squash commit subject. release-please reads only conventional commits, so a PR with another
+# title is left out of the changelog and does not count toward the next version.
+# This needs the repository setting "Default to pull request title" for squash merges. With "Default commit message",
+# a PR with one commit merges with the subject of that commit, which this workflow does not read.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  conventional:
+    name: Conventional commit title
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      # A feat, fix or perf PR must write its changelog entry in the override block of the description.
+      # The rule that a block keeps the commit type is early feedback here: release-please.yml runs it again on
+      # main, where a PR cannot change the script.
+      - name: Check the changelog entry in the description
+        env:
+          MESSAGE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          bash scripts/check-commit-override.sh --self-test
+          if ! reason=$(bash scripts/check-commit-override.sh); then
+            echo "::error::$reason. See 'Changelog entries' in CONTRIBUTING.md."
+            exit 1
+          fi
+
+      - name: Check the title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          re='^(feat|fix|chore|docs|test|ci|refactor|perf|build|style|revert)(\([^)]+\))?!?: .+'
+          if [[ ! "$TITLE" =~ $re ]]; then
+            echo "::error::The PR title must be a conventional commit, for example 'fix(loki): escape the label name'. See CONTRIBUTING.md."
+            exit 1
+          fi

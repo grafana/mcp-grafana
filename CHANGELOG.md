@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.8.0](https://github.com/grafana/mcp-grafana/compare/v2.7.0...v2.8.0) (2026-12-11)
+
+
+### Features
+
+* **alerting:** list notification groups of the built-in Alertmanager in alerting_silences_read ([#980](https://github.com/grafana/mcp-grafana/issues/980)) ([710444e](https://github.com/grafana/mcp-grafana/commit/710444e2e9a9ca458b78dbb60048e90b480ea023))
+
+
+### Bug Fixes
+
+* **render_grafana_app:** a prompt that names Grafana Beyond now opens the chart in the Grafana App ([#1855](https://github.com/grafana/mcp-grafana/issues/1855)) ([d7f1ea2](https://github.com/grafana/mcp-grafana/commit/d7f1ea22b095e3fffceba5b05344cc8f33c03170))
+* **rendering:** reject dashboard variable names that do not start with var- in get_panel_image ([#1839](https://github.com/grafana/mcp-grafana/issues/1839)) ([c617858](https://github.com/grafana/mcp-grafana/commit/c617858e5bd1c46ca6cd30c99c62ce212cf3425c))
+* **run_panel_query:** return data for rate() panels on Prometheus data sources with a 1m scrape interval ([#1822](https://github.com/grafana/mcp-grafana/issues/1822)) ([60615fa](https://github.com/grafana/mcp-grafana/commit/60615faca5dafe1208455393134c96428b09e07f))
+
+## [2.7.0](https://github.com/grafana/mcp-grafana/compare/v2.6.0...v2.7.0) (2026-12-09)
+
+
+### Features
+
+* **apps:** publish the MCP Apps shell to npm ([#1650](https://github.com/grafana/mcp-grafana/issues/1650)) ([553d7b3](https://github.com/grafana/mcp-grafana/commit/553d7b3e4e24c3fc43d0042d05fb396912ff2f99))
+* **tools:** accept chart options in query_datasource and add get_chart_options ([#1837](https://github.com/grafana/mcp-grafana/issues/1837)) ([a071f9f](https://github.com/grafana/mcp-grafana/commit/a071f9fd97ba2c50f4907eee9aa35455eac452ae))
+
 ## [2.6.0] - 2026-12-08
 
 **Interactive Grafana charts across data sources, enabled by default**
