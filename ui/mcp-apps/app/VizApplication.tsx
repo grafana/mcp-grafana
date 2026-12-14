@@ -185,7 +185,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
             ? { tone: 'error', message: loadFailure }
             : vizArgs && !viz
               ? { tone: 'info', message: state.status }
-              : (messageFeedback ?? imageFeedback ?? saveFeedback)
+              : (imageFeedback ?? messageFeedback ?? saveFeedback)
       }
     >
       {vizArgs && (

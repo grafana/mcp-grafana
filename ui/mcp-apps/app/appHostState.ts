@@ -438,6 +438,8 @@ export function createAppHostState(app: App): AppHostState {
   const downloadVizImage = async (capture: () => Promise<ChartImage>) => {
     const { vizArgs, vizImage, downloads, generation } = snapshot;
     if (!downloads || (vizImage && 'saving' in vizImage)) return;
+    // The banner shows the latest action, so an older Ask in chat error goes.
+    closeVizMessage();
     set({ vizImage: { saving: true } });
     let error: string | undefined;
     try {
@@ -671,6 +673,7 @@ export function createAppHostState(app: App): AppHostState {
     };
     // With no answer, the Host can still have the message, so the App shows no error (state.27).
     const timeout = setTimeout(() => answer(false), constants.messageTimeoutMs.value);
+    closeVizImage();
     set({ vizMessage: { sending: true } });
     sendMessage({ role: 'user', content: [{ type: 'text', text }] }).then(
       (result) => answer(!!result.isError),
@@ -681,8 +684,10 @@ export function createAppHostState(app: App): AppHostState {
   const askVizPoint = (spec: VizSpec, request: MessageRequest) => {
     if (messageSending()) return;
     const text = vizMessageText(spec, request);
-    if (text === undefined) set({ vizMessage: { error: MESSAGE_TOO_LONG } });
-    else sendVizMessage(text);
+    if (text === undefined) {
+      closeVizImage();
+      set({ vizMessage: { error: MESSAGE_TOO_LONG } });
+    } else sendVizMessage(text);
   };
 
   // state.39 to state.41: the App shows the control only when the text fits (state.40).

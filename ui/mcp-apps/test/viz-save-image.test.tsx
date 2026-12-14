@@ -174,6 +174,50 @@ describe('Download as PNG in the Save menu', () => {
   });
 });
 
+describe('the banner of a PNG download', () => {
+  const MESSAGE_FAILED = 'The chat did not take the message. Copy the text into the chat.';
+
+  it('shows a refused download at once, over an older Ask in chat error', async () => {
+    renderer.toImage.mockResolvedValue({ data: PNG, width: 800, height: 400 });
+    const { sendMessage } = await view({ downloadFile: vi.fn(async (_params: Download) => ({ isError: true })) });
+    sendMessage.mockResolvedValue({ isError: true });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
+    expect((await screen.findByRole('alert')).textContent).toContain(MESSAGE_FAILED);
+
+    downloadPng();
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('The chart image was not saved.'));
+    expect(screen.queryByText(MESSAGE_FAILED, { exact: false })).toBeNull();
+  });
+
+  it('gives way to a new Ask in chat after a failed download', async () => {
+    renderer.toImage.mockRejectedValue(new Error('not ready'));
+    const { sendMessage } = await view();
+    sendMessage.mockResolvedValue({ isError: true });
+
+    downloadPng();
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not make an image of the chart.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(MESSAGE_FAILED));
+    expect(screen.queryByText('Could not make an image of the chart.')).toBeNull();
+  });
+});
+
+describe('an open Save menu', () => {
+  it('closes when it loses its last entry', async () => {
+    await view();
+    fireEvent.click(saveButton()!);
+    expect(screen.getByRole('menu', { name: 'Save to' })).toBeTruthy();
+
+    const options = renderer.render.mock.calls[0][2] as { onState: (s: unknown) => void };
+    act(() => options.onState({ state: 'error', notices: [] }));
+
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(saveButton()).toBeNull();
+  });
+});
+
 describe('vizImageUri', () => {
   it.each([
     ['Request rate by handler', 'file:///request-rate-by-handler.png'],

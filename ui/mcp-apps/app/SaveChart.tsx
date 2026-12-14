@@ -325,7 +325,13 @@ export function SaveChart({
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
   }, [open, step, onOpenChange]);
 
-  if (kinds.length === 0 && !onDownloadImage && !open) return null;
+  // A menu that lost its last entry, as Download as PNG when the chart leaves the ready state, closes.
+  const emptyMenu = open && step === 'menu' && kinds.length === 0 && !onDownloadImage;
+  useEffect(() => {
+    if (emptyMenu) onOpenChange(false);
+  }, [emptyMenu, onOpenChange]);
+
+  if (kinds.length === 0 && !onDownloadImage && (!open || emptyMenu)) return null;
 
   const close = () => {
     onOpenChange(false);
