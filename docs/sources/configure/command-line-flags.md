@@ -186,7 +186,7 @@ Refer to [Anonymous usage statistics](../../anonymous-usage-statistics/) for the
 - `--disable-cloudlogging`: Disable Google Cloud Logging tools.
 - `--disable-azuremonitor`: Disable Azure Monitor tools.
 - `--disable-examples`: Disable query examples tools.
-- `--disable-sql`: Disable SQL datasource tools (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery). Aliases `--disable-clickhouse`, `--disable-snowflake`, `--disable-athena` also work.
+- `--disable-sql`: Disable SQL datasource tools (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery, Trino). Aliases `--disable-clickhouse`, `--disable-snowflake`, `--disable-athena` also work.
 - `--disable-runpanelquery`: Disable run panel query tools.
 - `--disable-graphite`: Disable Graphite tools.
 - `--disable-dsquery`: Disable the `query_datasource` source of `render_grafana_app`.

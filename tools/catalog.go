@@ -234,8 +234,8 @@ var catalog = []category{
 	}},
 	{
 		name:               "sql",
-		description:        "SQL: Query supported SQL datasources (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery) via Grafana with macro substitution, schema discovery, and variable support.",
-		reducedDescription: "SQL: List tables and describe table schemas in SQL datasources (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery). Query execution is disabled.",
+		description:        "SQL: Query supported SQL datasources (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery, Trino) via Grafana with macro substitution, schema discovery, and variable support.",
+		reducedDescription: "SQL: List tables and describe table schemas in SQL datasources (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery, Trino). Query execution is disabled.",
 		tools: []toolSpec{
 			read(ListSQLDatabases), read(ListSQLTables), read(DescribeSQLTable),
 			writeQuery(QuerySQL),
