@@ -13,7 +13,7 @@ func emptyResultSuggestions(ctx context.Context, ds *models.DataSource, queries 
 		return nil
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, emptyCauseTimeout)
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	backend, err := newPrometheusBackend(ctx, ds.UID, ds)
 	if err != nil {
