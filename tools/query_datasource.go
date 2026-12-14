@@ -406,21 +406,21 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 				return nil, fmt.Errorf("query %v needs a Prometheus expression", q["refId"])
 			}
 			stepMs, _ := json.Marshal(q["intervalMs"])
-			ms, err := strconv.ParseInt(string(stepMs), 10, 64)
-			if err != nil || ms <= 0 {
+			ms, err := strconv.ParseFloat(string(stepMs), 64)
+			if err != nil || ms < 1 || ms > float64((1<<63-1)/int64(time.Millisecond)) {
 				return nil, fmt.Errorf("invalid intervalMs for query %v", q["refId"])
 			}
 			step := time.Duration(ms) * time.Millisecond
 			settings, _ := ds.JSONData.(map[string]any)
 			scrapeText, _ := settings["timeInterval"].(string)
 			if interval, _ := q["interval"].(string); interval != "" {
-				step, err = time.ParseDuration(interval)
+				step, err = gtime.ParseIntervalStringToTimeDuration(interval)
 				if err != nil || step <= 0 {
 					return nil, fmt.Errorf("invalid interval for query %v", q["refId"])
 				}
 				scrapeText = interval
 			}
-			scrape, err := time.ParseDuration(cmp.Or(scrapeText, "15s"))
+			scrape, err := gtime.ParseIntervalStringToTimeDuration(cmp.Or(scrapeText, "15s"))
 			if err != nil || scrape <= 0 {
 				return nil, fmt.Errorf("invalid datasource scrape interval")
 			}
