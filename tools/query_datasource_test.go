@@ -27,7 +27,7 @@ const dsQueryResponse = `{"results":{
 // runQueryDatasource calls the source as render_grafana_app does, against a fake /api/ds/query.
 func runQueryDatasource(t *testing.T, arguments, response string) (*mcp.CallToolResult, map[string]any, error) {
 	t.Helper()
-	return runDatasourceTool(t, QueryDatasource, arguments, response)
+	return runDatasourceTool(t, newQueryDatasource(saveListing{prometheusTools: true}), arguments, response)
 }
 
 func runDatasourceTool(t *testing.T, tool mcpgrafana.Tool, arguments, response string, configs ...mcpgrafana.GrafanaConfig) (*mcp.CallToolResult, map[string]any, error) {
@@ -333,7 +333,7 @@ func TestQueryDatasourceNoUnitHasNoFieldConfig(t *testing.T) {
 func TestQueryDatasourceEmptyGuidanceText(t *testing.T) {
 	result, _, err := runQueryDatasource(t, `{"datasourceUid":"prom","queries":[{"refId":"A","expr":"up offset 1h"}]}`, `{"results":{"A":{"frames":[]}}}`)
 	require.NoError(t, err)
-	require.Contains(t, appText("query_datasource", result.StructuredContent), "Query A: Run it without the offset or @ modifier, or check that the shifted time range has data.")
+	require.Contains(t, appText("query_datasource", result.StructuredContent), "Query A: The query uses an offset or @ modifier")
 }
 
 func TestQueryDatasourceNoRowsDoesNotCheckType(t *testing.T) {
