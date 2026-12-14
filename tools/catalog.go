@@ -247,7 +247,7 @@ var catalog = []category{
 			query(QueryGraphite), query(QueryGraphiteDensity),
 		},
 	},
-	{name: "dsquery", description: "Data source queries: Get values with query_datasource or chart them with render_grafana_app.", tools: []toolSpec{
+	{name: "dsquery", description: "Grafana Beyond: Get datasource values directly with query_datasource.", tools: []toolSpec{
 		asAppSource(writeQuery(queryDatasourceValues)), asAppCompanion(write(SaveChart)), asAppCompanion(read(GetChartOptions)),
 	}},
 	{name: "plugin", description: "Plugins: Check whether Grafana plugins are installed and fetch plugin details.", tools: []toolSpec{

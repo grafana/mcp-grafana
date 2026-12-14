@@ -28,6 +28,8 @@ const (
 	defaultDSFrom          = "now-1h"
 	defaultDSTo            = "now"
 	defaultDSMaxDataPoints = 1000
+	directResultBytes      = 32 << 10
+	directDefaultPoints    = 100
 	maxDSResultBytes       = 1 << 20
 	maxDSTitleChars        = 100
 )
@@ -326,9 +328,9 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		}
 		canSave <- save
 	}()
-	batch, err := queryGrafanaBatch(ctx, args.DatasourceUID, queries, args.From, args.To, from, to)
+	batch, err := queryGrafanaBatch(ctx, args.DatasourceUID, queries, args.From, args.To, from, to, maxDSResultBytes)
 	if errors.Is(err, errResponseBodyTooLarge) {
-		return dsTooLarge(), nil
+		return dsTooLarge(maxDSResultBytes), nil
 	}
 	if err != nil {
 		return nil, err
@@ -368,7 +370,7 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		return nil, err
 	}
 	if size > maxDSResultBytes {
-		return dsTooLarge(), nil
+		return dsTooLarge(maxDSResultBytes), nil
 	}
 	out := mcpgrafana.NewToolResultText(fmt.Sprintf("Queried data source %s.", args.DatasourceUID))
 	out.StructuredContent = result
@@ -383,7 +385,7 @@ type grafanaBatchResult struct {
 	suggestions map[string][]string
 }
 
-func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any, fromExpr, toExpr dsTime, from, to time.Time) (*grafanaBatchResult, error) {
+func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any, fromExpr, toExpr dsTime, from, to time.Time, limit int) (*grafanaBatchResult, error) {
 	client, baseURL, err := newDSQueryHTTPClient(ctx)
 	if err != nil {
 		return nil, err
@@ -422,7 +424,7 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 		"queries": queries,
 		"from":    string(cmp.Or(fromExpr, defaultDSFrom)),
 		"to":      string(cmp.Or(toExpr, defaultDSTo)),
-	}, maxDSResultBytes)
+	}, int64(limit))
 	if err != nil {
 		return nil, fmt.Errorf("querying data source %s: %w", uid, err)
 	}
@@ -505,8 +507,8 @@ func dsResultSize(result QueryDatasourceResult) (int, error) {
 	return len(body) - len("null") + len(results), nil
 }
 
-func dsTooLarge() *mcp.CallToolResult {
-	return dsToolError("too-large", fmt.Sprintf("The result is larger than %d bytes. Use a shorter range, a larger intervalMs or fewer series.", maxDSResultBytes))
+func dsTooLarge(limit int) *mcp.CallToolResult {
+	return dsToolError("too-large", fmt.Sprintf("The result is larger than %d bytes. Use a shorter range, a larger intervalMs or fewer series.", limit))
 }
 
 // dsToolError is a tool error of states.json: one text item, the code, a colon, a space and the message (tool.25).
@@ -546,6 +548,10 @@ func dsIntervalMs(rangeMs int64, maxDataPoints float64) int64 {
 
 // prepareDSQueries checks the queries and gives each one the defaults of tool.9 to tool.12. The input is not changed.
 func prepareDSQueries(uid string, queries []map[string]any, from, to time.Time) ([]map[string]any, error) {
+	return prepareDSQueriesWithDefault(uid, queries, from, to, defaultDSMaxDataPoints)
+}
+
+func prepareDSQueriesWithDefault(uid string, queries []map[string]any, from, to time.Time, points int) ([]map[string]any, error) {
 	if len(queries) == 0 {
 		return nil, fmt.Errorf("queries needs at least one query")
 	}
@@ -573,7 +579,7 @@ func prepareDSQueries(uid string, queries []map[string]any, from, to time.Time) 
 		} else {
 			query["datasource"] = map[string]any{"uid": uid}
 		}
-		maxDataPoints := float64(defaultDSMaxDataPoints)
+		maxDataPoints := float64(points)
 		if v, ok := in["maxDataPoints"]; ok {
 			n, isNumber := v.(float64)
 			if !isNumber || n < 1 {
@@ -581,7 +587,7 @@ func prepareDSQueries(uid string, queries []map[string]any, from, to time.Time) 
 			}
 			maxDataPoints = n
 		} else {
-			query["maxDataPoints"] = defaultDSMaxDataPoints
+			query["maxDataPoints"] = points
 		}
 		if _, ok := in["intervalMs"]; !ok {
 			query["intervalMs"] = dsIntervalMs(rangeMs, maxDataPoints)
@@ -600,7 +606,7 @@ type datasourceValuesResult struct {
 // schema under the same source name.
 var queryDatasourceValues = mcpgrafana.MustTool(
 	"query_datasource",
-	"Return Grafana datasource query values as frames, with field names, labels and samples, without opening a chart.",
+	"Return Grafana datasource query values as frames, with field names, labels and samples, without opening a chart. Set maxDataPoints or intervalMs to control sampling.",
 	func(ctx context.Context, args datasourceValuesParams) (*mcp.CallToolResult, error) {
 		if args.DatasourceUID == "" {
 			return nil, fmt.Errorf("datasourceUid is required")
@@ -609,13 +615,13 @@ var queryDatasourceValues = mcpgrafana.MustTool(
 		if err != nil {
 			return nil, err
 		}
-		queries, err := prepareDSQueries(args.DatasourceUID, args.Queries, from, to)
+		queries, err := prepareDSQueriesWithDefault(args.DatasourceUID, args.Queries, from, to, directDefaultPoints)
 		if err != nil {
 			return nil, err
 		}
-		batch, err := queryGrafanaBatch(ctx, args.DatasourceUID, queries, args.From, args.To, from, to)
+		batch, err := queryGrafanaBatch(ctx, args.DatasourceUID, queries, args.From, args.To, from, to, directResultBytes)
 		if errors.Is(err, errResponseBodyTooLarge) {
-			return dsTooLarge(), nil
+			return dsTooLarge(directResultBytes), nil
 		}
 		if err != nil {
 			return nil, err
@@ -624,8 +630,8 @@ var queryDatasourceValues = mcpgrafana.MustTool(
 		if err != nil {
 			return nil, err
 		}
-		if len(body) > maxDSResultBytes {
-			return dsTooLarge(), nil
+		if len(body) > directResultBytes {
+			return dsTooLarge(directResultBytes), nil
 		}
 		return mcpgrafana.NewToolResultText(string(body)), nil
 	},

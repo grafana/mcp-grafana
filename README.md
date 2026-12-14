@@ -673,8 +673,7 @@ For a selected URL, the server does not use `GRAFANA_SERVICE_ACCOUNT_TOKEN`, `GR
 - `--disable-sql`: Disable SQL datasource tools (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery). Aliases `--disable-clickhouse`, `--disable-snowflake`, `--disable-athena` also work.
 - `--disable-runpanelquery`: Disable run panel query tools
 - `--disable-graphite`: Disable Graphite tools
-- `query_datasource` returns datasource frames, including field labels and values, directly to the model. Use `render_grafana_app` with `toolName: "query_datasource"` when a chart is requested.
-- `--disable-dsquery`: Disable both forms of `query_datasource`.
+- `--disable-dsquery`: Disable both direct datasource values and the `query_datasource` chart source.
 - `--disable-plugin`: Disable plugin tools
 - `--disable-api`: Disable API tools
 - `--disable-config`: Disable config-generation tools

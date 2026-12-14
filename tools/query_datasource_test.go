@@ -522,3 +522,10 @@ func TestInstantDatasourceQueryPreservesRangeMacro(t *testing.T) {
 	expr := posted["queries"].([]any)[0].(map[string]any)["expr"]
 	require.Equal(t, `increase(requests_total{tenant="example"}[1h])`, expr)
 }
+
+func TestDirectDatasourceResultLimit(t *testing.T) {
+	result, _, err := runDatasourceTool(t, queryDatasourceValues, `{"datasourceUid":"prom","queries":[{"refId":"A","expr":"up"}]}`, strings.Repeat(" ", directResultBytes)+dsQueryResponse)
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Contains(t, result.Content[0].(*mcp.TextContent).Text, "32768")
+}
