@@ -5,6 +5,9 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -67,4 +70,38 @@ func TestEmptyResultSuggestionsCapsBatch(t *testing.T) {
 	suggestions := emptyResultSuggestions(context.Background(), &models.DataSource{UID: "prom", Type: "prometheus"}, queries, results, now.Add(-time.Hour), now)
 	require.Len(t, suggestions, 3)
 	require.Len(t, suggestions["C"], 2)
+}
+
+func TestEmptyGuidanceSlowMetadataStillReturnsFrames(t *testing.T) {
+	cancelled := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/datasources/uid/prom":
+			io.WriteString(w, `{"uid":"prom","type":"prometheus","name":"Prometheus"}`)
+		case "/api/ds/query":
+			io.WriteString(w, `{"results":{"A":{"frames":[]},"B":{"frames":[]}}}`)
+		default:
+			if strings.Contains(r.URL.Path, "/label/") {
+				<-r.Context().Done()
+				close(cancelled)
+				return
+			}
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	start := time.Now()
+	result, err := queryDatasourceWith(mockDatasourcesCtx(server), QueryDatasourceParams{DatasourceUID: "prom", Queries: []map[string]any{{"refId": "A", "expr": "up offset 1h"}, {"refId": "B", "expr": "up"}}}, saveListing{prometheusTools: true})
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	require.Less(t, time.Since(start), 2*time.Second)
+	got := result.StructuredContent.(*QueryDatasourceResult)
+	require.Contains(t, got.Suggestions, "A")
+	require.JSONEq(t, `{"A":{"frames":[]},"B":{"frames":[]}}`, string(got.Data.Results))
+	select {
+	case <-cancelled:
+	case <-time.After(time.Second):
+		t.Fatal("metadata request was not cancelled")
+	}
 }

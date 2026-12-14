@@ -89,3 +89,27 @@ func TestPrometheusEnforcementWithCardinalityGuardrail(t *testing.T) {
 		})
 	}
 }
+
+func TestDatasourceCardinalityRefusesBeforeQuery(t *testing.T) {
+	var probes, posts atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/datasources/uid/prometheus":
+			w.Write([]byte(`{"uid":"prometheus","id":1,"type":"prometheus","name":"prometheus"}`))
+		case "/api/datasources/proxy/uid/prometheus/api/v1/status/tsdb":
+			probes.Add(1)
+			w.Write([]byte(cardinalityHighJSON))
+		case "/api/ds/query":
+			posts.Add(1)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	ctx := mcpgrafana.WithGrafanaConfig(mockDatasourcesCtx(server), mcpgrafana.GrafanaConfig{URL: server.URL, PrometheusGuardrailMode: "enforce", PrometheusGuardrailMaxMetricCardinality: 100000})
+	_, err := queryDatasourceWith(ctx, QueryDatasourceParams{DatasourceUID: "prometheus", Queries: []map[string]any{{"refId": "A", "expr": "http_requests_total"}}}, saveListing{})
+	require.ErrorContains(t, err, "100001 series")
+	require.EqualValues(t, 1, probes.Load())
+	require.Zero(t, posts.Load())
+}
