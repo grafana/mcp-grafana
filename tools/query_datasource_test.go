@@ -529,3 +529,16 @@ func TestDirectDatasourceResultLimit(t *testing.T) {
 	require.True(t, result.IsError)
 	require.Contains(t, result.Content[0].(*mcp.TextContent).Text, "32768")
 }
+
+func TestDatasourceMatcherPolicyRefusesUnverifiedQueries(t *testing.T) {
+	matchers, err := ParseEnforcedMatchers(`tenant="example"`)
+	require.NoError(t, err)
+	for _, args := range []string{
+		`{"datasourceUid":"unknown","queries":[{"refId":"A","expr":"up"}]}`,
+		`{"datasourceUid":"prom","queries":[{"refId":"A"}]}`,
+	} {
+		result, posted, err := runDatasourceTool(t, QueryDatasource, args, dsQueryResponse, mcpgrafana.GrafanaConfig{PrometheusEnforcedMatchers: matchers})
+		require.True(t, err != nil || result.IsError)
+		require.Nil(t, posted)
+	}
+}

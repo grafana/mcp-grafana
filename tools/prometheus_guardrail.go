@@ -88,7 +88,11 @@ func assessPromQuery(expr, queryType string, start, end time.Time, stepSeconds i
 
 	var extension time.Duration
 	if p.MaxRange > 0 || p.RequireSelectiveLabels {
-		ast, err := promGuardParser.ParseExpr(promGuardSubstituteMacros(expr, window, stepSeconds))
+		macroWindow := window
+		if !start.IsZero() && end.After(start) {
+			macroWindow = end.Sub(start)
+		}
+		ast, err := promGuardParser.ParseExpr(promGuardSubstituteMacros(expr, macroWindow, stepSeconds))
 		if err == nil {
 			err = promGuardDurationExpr(ast)
 		}
@@ -136,10 +140,16 @@ func promGuardSubstituteMacros(expr string, window time.Duration, stepSeconds in
 		step = 60 // the backend's default
 	}
 	// Grafana widens the step so no series exceeds maxDataPoints.
-	interval := strconv.FormatInt(max(step, int64(window/time.Second)/prometheusMaxPointsPerSeries), 10)
-	// The backend sends the step as the query's min interval, which Grafana
-	// takes as the scrape interval: $__rate_interval is four of them.
-	rateInterval := strconv.FormatInt(4*step, 10)
+	return promGuardMacros(expr, window, 1000*max(step, int64(window/time.Second)/prometheusMaxPointsPerSeries), 4000*step)
+}
+
+func promGuardMacros(expr string, window time.Duration, intervalMs, rateMs int64) string {
+	format := func(ms int64) string {
+		if ms%1000 == 0 {
+			return strconv.FormatInt(ms/1000, 10) + "s"
+		}
+		return strconv.FormatInt(ms, 10) + "ms"
+	}
 	rangeMs := window.Milliseconds()
 	rangeS := strconv.FormatInt((rangeMs+500)/1000, 10)
 	// Longer names come first: the replacer tries them in argument order.
@@ -147,10 +157,10 @@ func promGuardSubstituteMacros(expr string, window time.Duration, stepSeconds in
 		"${__range_ms}", strconv.FormatInt(rangeMs, 10), "$__range_ms", strconv.FormatInt(rangeMs, 10),
 		"${__range_s}", rangeS, "$__range_s", rangeS,
 		"${__range}", rangeS+"s", "$__range", rangeS+"s",
-		"${__rate_interval_ms}", rateInterval+"000", "$__rate_interval_ms", rateInterval+"000",
-		"${__rate_interval}", rateInterval+"s", "$__rate_interval", rateInterval+"s",
-		"${__interval_ms}", interval+"000", "$__interval_ms", interval+"000",
-		"${__interval}", interval+"s", "$__interval", interval+"s",
+		"${__rate_interval_ms}", strconv.FormatInt(rateMs, 10), "$__rate_interval_ms", strconv.FormatInt(rateMs, 10),
+		"${__rate_interval}", format(rateMs), "$__rate_interval", format(rateMs),
+		"${__interval_ms}", strconv.FormatInt(intervalMs, 10), "$__interval_ms", strconv.FormatInt(intervalMs, 10),
+		"${__interval}", format(intervalMs), "$__interval", format(intervalMs),
 	).Replace(expr)
 }
 

@@ -55,3 +55,16 @@ func TestPrometheusSchemaExamplesPrepareUnchanged(t *testing.T) {
 	_, err := prepareDSQueries("prom", queries, now.Add(-time.Hour), now)
 	require.NoError(t, err)
 }
+
+func TestEmptyResultSuggestionsCapsBatch(t *testing.T) {
+	results := map[string]vizResult{}
+	var queries []map[string]any
+	for _, ref := range []string{"A", "B", "C", "D", "E"} {
+		results[ref] = vizResult{}
+		queries = append(queries, map[string]any{"refId": ref, "expr": "up offset 1h"})
+	}
+	now := time.Now()
+	suggestions := emptyResultSuggestions(context.Background(), &models.DataSource{UID: "prom", Type: "prometheus"}, queries, results, now.Add(-time.Hour), now)
+	require.Len(t, suggestions, 3)
+	require.Len(t, suggestions["C"], 2)
+}

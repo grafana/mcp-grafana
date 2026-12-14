@@ -154,7 +154,8 @@ func Resolve(p Policy) Selection {
 	save := saveListed && viewerBuilt
 	sel.Tools, sources = withListing(sel.Tools, sources, saveListing{
 		dashboard: save, notebook: save && notebookSaveListed(sel.Tools), noChartOptions: len(companions) == 0,
-		querySchema: slices.ContainsFunc(sel.Tools, func(t mcpgrafana.Tool) bool { return t.Tool.Name == GetQuerySchema.Tool.Name }),
+		prometheusTools: slices.ContainsFunc(sel.Tools, func(t mcpgrafana.Tool) bool { return t.Tool.Name == ListPrometheusMetricNames.Tool.Name }) && slices.ContainsFunc(sel.Tools, func(t mcpgrafana.Tool) bool { return t.Tool.Name == ListPrometheusLabelValues.Tool.Name }),
+		querySchema:     slices.ContainsFunc(sel.Tools, func(t mcpgrafana.Tool) bool { return t.Tool.Name == GetQuerySchema.Tool.Name }),
 	})
 	if viewerBuilt {
 		sel.Tools = append(sel.Tools, newAppTool(sources...))
@@ -201,6 +202,10 @@ func (s Selection) Register(srv *mcp.Server) {
 // the model can call. It lists save_chart only next to a render_grafana_app that draws query_datasource (save.26).
 // Then query_datasource tells the App that the user can save (tool.51).
 func withListing(tools, sources []mcpgrafana.Tool, listed saveListing) ([]mcpgrafana.Tool, []mcpgrafana.Tool) {
+	if direct := slices.IndexFunc(tools, func(t mcpgrafana.Tool) bool { return t.Tool.Name == queryDatasourceValues.Tool.Name }); direct >= 0 {
+		tools = slices.Clone(tools)
+		tools[direct] = newDatasourceValues(listed)
+	}
 	i := slices.IndexFunc(sources, func(t mcpgrafana.Tool) bool { return t.Tool.Name == QueryDatasource.Tool.Name })
 	if i < 0 {
 		return tools, sources

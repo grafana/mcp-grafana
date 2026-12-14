@@ -15,6 +15,10 @@ func emptyResultSuggestions(ctx context.Context, ds *models.DataSource, queries 
 
 	ctx, cancel := context.WithTimeout(ctx, emptyCauseTimeout)
 	defer cancel()
+	backend, err := newPrometheusBackend(ctx, ds.UID, ds)
+	if err != nil {
+		return nil
+	}
 	suggestions := make(map[string][]string)
 	diagnosed := 0
 	// Limit extra metadata traffic for large batches as well as total elapsed time.
@@ -33,12 +37,8 @@ func emptyResultSuggestions(ctx context.Context, ds *models.DataSource, queries 
 		if q["instant"] == true && q["range"] != true {
 			start = time.Time{}
 		}
-		b, err := newPrometheusBackend(ctx, ds.UID, ds)
-		if err == nil {
-			hints := prometheusEmptyHints(ctx, b, expr, start, to, start, 0)
-			if hints.Reason != "" {
-				suggestions[ref] = hints.SuggestedActions
-			}
+		if cause := promEmptyCause(ctx, backend, expr, start, to, 0); cause != nil {
+			suggestions[ref] = []string{cause.Summary, cause.Action}
 		}
 		diagnosed++
 		if diagnosed >= maxEmptyQueries || ctx.Err() != nil {
