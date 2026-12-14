@@ -408,6 +408,17 @@ export function createAppHostState(app: App): AppHostState {
     if (vizArgs && viz) sendModelContext(() => vizFailureContext(vizArgs, viz, message, vizChart));
   };
 
+  /** Saves one file with ui/download-file. Gives false when the Host has no downloadFile, refuses it or fails. */
+  const downloadFile = async (resource: { uri: string; mimeType: string } & ({ text: string } | { blob: string })) => {
+    if (!app.getHostCapabilities()?.downloadFile) return false;
+    try {
+      const result = await logged('ui/download-file', app.downloadFile({ contents: [{ type: 'resource', resource }] }));
+      return !result.isError;
+    } catch {
+      return false;
+    }
+  };
+
   const downloadVizReport = async (spec: VizSpec | undefined, dataValues: boolean) => {
     const report = buildVizDebugReport({
       hostInfo: app.getHostVersion(),
@@ -420,18 +431,7 @@ export function createAppHostState(app: App): AppHostState {
     });
     const text = JSON.stringify(report, null, 2);
     // The report goes only to the user, never to the model (state.52).
-    if (!app.getHostCapabilities()?.downloadFile) return { text };
-    try {
-      const result = await logged(
-        'ui/download-file',
-        app.downloadFile({
-          contents: [{ type: 'resource', resource: { uri: DEBUG_REPORT_URI, mimeType: 'application/json', text } }],
-        }),
-      );
-      return result.isError ? { text } : {};
-    } catch {
-      return { text };
-    }
+    return (await downloadFile({ uri: DEBUG_REPORT_URI, mimeType: 'application/json', text })) ? {} : { text };
   };
 
   // As the debug report, the image goes only to the user, never to the model.
@@ -443,11 +443,7 @@ export function createAppHostState(app: App): AppHostState {
     try {
       const { data } = await capture();
       const uri = vizImageUri(typeof vizArgs?.title === 'string' ? vizArgs.title : '');
-      const result = await logged(
-        'ui/download-file',
-        app.downloadFile({ contents: [{ type: 'resource', resource: { uri, mimeType: 'image/png', blob: data } }] }),
-      ).catch(() => ({ isError: true }));
-      if (result.isError) error = 'The chart image was not saved.';
+      if (!(await downloadFile({ uri, mimeType: 'image/png', blob: data }))) error = 'The chart image was not saved.';
     } catch {
       error = 'Could not make an image of the chart.';
     }
