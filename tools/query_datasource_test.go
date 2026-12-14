@@ -542,3 +542,29 @@ func TestDatasourceMatcherPolicyRefusesUnverifiedQueries(t *testing.T) {
 		require.Nil(t, posted)
 	}
 }
+
+func TestDatasourcePrometheusTiming(t *testing.T) {
+	matchers, err := ParseEnforcedMatchers(`tenant="example"`)
+	require.NoError(t, err)
+	for _, tc := range []struct{ interval, want string }{{"", "[1m]"}, {`,"interval":"1m"`, "[4m]"}} {
+		args := `{"datasourceUid":"prom","from":"now-1h","queries":[{"refId":"A","expr":"rate(x[$__rate_interval])","intervalMs":5000` + tc.interval + `}]}`
+		result, posted, err := runDatasourceTool(t, QueryDatasource, args, dsQueryResponse, mcpgrafana.GrafanaConfig{PrometheusEnforcedMatchers: matchers})
+		require.NoError(t, err)
+		require.False(t, result.IsError)
+		require.Contains(t, posted["queries"].([]any)[0].(map[string]any)["expr"], tc.want)
+	}
+	policy := mcpgrafana.GrafanaConfig{PrometheusGuardrailMode: "enforce", PrometheusGuardrailMaxPoints: 1000, PrometheusGuardrailMaxRange: 24 * time.Hour}
+	for _, tc := range []struct {
+		window, target string
+		blocked        bool
+	}{
+		{"3h", `"expr":"up","intervalMs":3600000,"interval":"1s","maxDataPoints":11000`, true},
+		{"3h", `"expr":"up","intervalMs":1000,"interval":"1h","maxDataPoints":11000`, false},
+		{"30d", `"expr":"increase(x[$__range])","instant":true`, true},
+	} {
+		args := `{"datasourceUid":"prom","from":"now-` + tc.window + `","queries":[{"refId":"A",` + tc.target + `}]}`
+		result, posted, err := runDatasourceTool(t, QueryDatasource, args, dsQueryResponse, policy)
+		require.Equal(t, tc.blocked, err != nil || result.IsError)
+		require.Equal(t, tc.blocked, posted == nil)
+	}
+}
