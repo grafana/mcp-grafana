@@ -147,7 +147,8 @@ export type AppHostState = {
   downloadVizReport: (spec: VizSpec | undefined, dataValues: boolean) => Promise<{ text?: string }>;
   /**
    * Saves the PNG that `capture` makes (the toImage of the Renderer) as a file with ui/download-file. The outcome goes
-   * to vizImage. A download while one runs does nothing, and the outcome of one after a new tool call is dropped.
+   * to vizImage. A download while one runs does nothing. The wait ends with no error after saveTimeoutMs. The outcome
+   * is dropped after a new tool call, or when Ask in chat or Save starts.
    */
   downloadVizImage: (capture: () => Promise<ChartImage>) => Promise<void>;
   /** Closes the error of a failed PNG download. */
@@ -160,8 +161,8 @@ export function vizImageUri(title: string): string {
   const name = title
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 80);
+    .slice(0, 80)
+    .replace(/^-+|-+$/g, '');
   return `file:///${name || 'chart'}.png`;
 }
 
@@ -325,6 +326,8 @@ export function createAppHostState(app: App): AppHostState {
   // The newest save started, and the save whose panel vizSave shows.
   let lastSave = 0;
   let shownSave = 0;
+  // The id of the last PNG download. Only its outcome counts.
+  let lastImage = 0;
 
   const sendModelContext = (build: () => string) => {
     if (!app.getHostCapabilities()?.updateModelContext) return;
@@ -440,21 +443,36 @@ export function createAppHostState(app: App): AppHostState {
     if (!downloads || (vizImage && 'saving' in vizImage)) return;
     // The banner shows the latest action, so an older Ask in chat error goes.
     closeVizMessage();
+    const id = ++lastImage;
+    const finish = (error?: string) => {
+      clearTimeout(timeout);
+      if (id !== lastImage || isStale(generation)) return;
+      lastImage++;
+      set({ vizImage: error ? { error } : undefined });
+    };
+    // A Host that never answers can still have saved the file, so the wait ends with no error.
+    // The download is a Host call as a save is, so it waits as long.
+    const timeout = setTimeout(() => finish(), constants.saveTimeoutMs.value);
     set({ vizImage: { saving: true } });
-    let error: string | undefined;
     try {
       const { data } = await capture();
       const uri = vizImageUri(typeof vizArgs?.title === 'string' ? vizArgs.title : '');
-      if (!(await downloadFile({ uri, mimeType: 'image/png', blob: data }))) error = 'The chart image was not saved.';
+      finish((await downloadFile({ uri, mimeType: 'image/png', blob: data })) ? undefined : 'The chart image was not saved.');
     } catch {
-      error = 'Could not make an image of the chart.';
+      finish('Could not make an image of the chart.');
     }
-    if (isStale(generation)) return;
-    set({ vizImage: error ? { error } : undefined });
   };
 
   const closeVizImage = () => {
     if (snapshot.vizImage && 'error' in snapshot.vizImage) set({ vizImage: undefined });
+  };
+
+  // The banner shows the latest action, so a newer Ask in chat or Save drops a download wait as well
+  // as its error, and that download's outcome no longer shows.
+  const leaveVizImage = () => {
+    if (!snapshot.vizImage) return;
+    lastImage++;
+    set({ vizImage: undefined });
   };
 
   const pickVizChart = (chart: string) => {
@@ -673,7 +691,7 @@ export function createAppHostState(app: App): AppHostState {
     };
     // With no answer, the Host can still have the message, so the App shows no error (state.27).
     const timeout = setTimeout(() => answer(false), constants.messageTimeoutMs.value);
-    closeVizImage();
+    leaveVizImage();
     set({ vizMessage: { sending: true } });
     sendMessage({ role: 'user', content: [{ type: 'text', text }] }).then(
       (result) => answer(!!result.isError),
@@ -685,7 +703,7 @@ export function createAppHostState(app: App): AppHostState {
     if (messageSending()) return;
     const text = vizMessageText(spec, request);
     if (text === undefined) {
-      closeVizImage();
+      leaveVizImage();
       set({ vizMessage: { error: MESSAGE_TOO_LONG } });
     } else sendVizMessage(text);
   };
@@ -714,6 +732,7 @@ export function createAppHostState(app: App): AppHostState {
     // An answer after a new tool call is about a chart that is gone.
     const stale = () => snapshot.generation !== generation;
     const id = ++lastSave;
+    leaveVizImage();
     // A new save keeps the saved panel on screen until it has one of its own.
     set({ vizSave: { saving: true, saved: vizSave?.saved, defaults: vizSave?.defaults } });
     const outcome = await runVizSave(

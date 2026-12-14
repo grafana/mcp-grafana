@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { GrafanaApplication } from '../app/GrafanaApplication';
+import constants from '@grafana/viz-contract/registry/constants.json';
+
 import { createAppHostState, vizImageUri } from '../app/appHostState';
 import { readVizFixture } from './vizFixtures';
 
@@ -202,6 +204,23 @@ describe('the banner of a PNG download', () => {
     await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(MESSAGE_FAILED));
     expect(screen.queryByText('Could not make an image of the chart.')).toBeNull();
   });
+  it('gives way to a new Ask in chat while it waits, and a later refusal does not hide the chat error', async () => {
+    renderer.toImage.mockResolvedValue({ data: PNG, width: 800, height: 400 });
+    let refuse!: (result: { isError: boolean }) => void;
+    const downloadFile = vi.fn((_params: Download) => new Promise((r) => (refuse = r)));
+    const { sendMessage } = await view({ downloadFile });
+    sendMessage.mockResolvedValue({ isError: true });
+
+    downloadPng();
+    expect(await screen.findByText('Making the image of the chart…')).toBeTruthy();
+    await waitFor(() => expect(downloadFile).toHaveBeenCalledTimes(1));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Explain' }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain(MESSAGE_FAILED));
+    await act(async () => refuse({ isError: true }));
+    expect(screen.getByRole('alert').textContent).toContain(MESSAGE_FAILED);
+    expect(screen.queryByText('The chart image was not saved.')).toBeNull();
+  });
 });
 
 describe('an open Save menu', () => {
@@ -225,6 +244,7 @@ describe('vizImageUri', () => {
     ['Débit réseau', 'file:///débit-réseau.png'],
     ['', 'file:///chart.png'],
     ['///', 'file:///chart.png'],
+    [`${'a'.repeat(79)} word`, `file:///${'a'.repeat(79)}.png`],
   ])('names %j as %s', (title, uri) => {
     expect(vizImageUri(title)).toBe(uri);
   });
@@ -266,6 +286,42 @@ describe('downloadVizImage', () => {
     finish({ data: PNG, width: 1, height: 1 });
     await first;
     expect(downloadFile).toHaveBeenCalledTimes(1);
+    expect(host.getSnapshot().vizImage).toBeUndefined();
+  });
+
+  const never = () => new Promise<never>(() => {});
+
+  it('ends a wait the Host never answers after saveTimeoutMs, with no error, and lets the user download again', async () => {
+    const { app, host, downloadFile } = hostWith(vi.fn(never));
+    await waitFor(() => expect(host.getSnapshot().downloads).toBe(true));
+    showChart(app);
+    vi.useFakeTimers();
+    try {
+      void host.downloadVizImage(async () => ({ data: PNG, width: 1, height: 1 }));
+      await vi.advanceTimersByTimeAsync(constants.saveTimeoutMs.value - 1);
+      expect(host.getSnapshot().vizImage).toEqual({ saving: true });
+      await vi.advanceTimersByTimeAsync(1);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(host.getSnapshot().vizImage).toBeUndefined();
+    void host.downloadVizImage(async () => ({ data: PNG, width: 1, height: 1 }));
+    await waitFor(() => expect(downloadFile).toHaveBeenCalledTimes(2));
+  });
+
+  it('gives way to a save while it waits, and its later refusal shows nothing', async () => {
+    let refuse!: (result: { isError: boolean }) => void;
+    const { app, host } = hostWith(vi.fn(() => new Promise((r) => (refuse = r))));
+    (app.callServerTool as ReturnType<typeof vi.fn>).mockImplementation(never);
+    await waitFor(() => expect(host.getSnapshot().downloads).toBe(true));
+    showChart(app);
+    const pending = host.downloadVizImage(async () => ({ data: PNG, width: 1, height: 1 }));
+    await waitFor(() => expect(refuse).toBeDefined());
+
+    void host.saveViz({ dashboardUid: 'd1' });
+    expect(host.getSnapshot().vizImage).toBeUndefined();
+    refuse({ isError: true });
+    await pending;
     expect(host.getSnapshot().vizImage).toBeUndefined();
   });
 
