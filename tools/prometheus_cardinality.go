@@ -106,6 +106,9 @@ func assessPromCardinality(ctx context.Context, expr, queryType string, start, e
 		}
 		return promGuardDecision{}
 	}
+	// Count once per query before backend resolution, including cache hits,
+	// shared refreshes and lookups that fail before an HTTP request.
+	promGuardrailInstrumentsFor(cfg.MeterProviderOrDefault()).recordCardinalityMetadataRequired(ctx)
 	b, err := backend()
 	if err != nil {
 		return cardinalityUnknown(promCardinalityMetadataUnavailable)
