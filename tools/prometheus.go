@@ -186,26 +186,16 @@ func queryPrometheusBackend(ctx context.Context, args QueryPrometheusParams) (mo
 		}
 		return backendErr
 	}
-	if err := guardPrometheusQuery(ctx, args.Expr, queryType, startTime, endTime, args.StepSeconds, func() promGuardDecision {
-		return assessPromCardinality(ctx, args.Expr, queryType, startTime, endTime, args.StepSeconds, func() (*prometheusBackend, error) {
-			if err := loadBackend(); err != nil {
-				return nil, err
-			}
-			b, ok := backend.(*prometheusBackend)
-			if !ok {
-				return nil, fmt.Errorf("backend does not support TSDB metadata")
-			}
-			return b, nil
-		})
-	}); err != nil {
-		return nil, nil, nil, err
-	}
-
-	window := time.Duration(0)
-	if !startTime.IsZero() && !endTime.IsZero() && endTime.After(startTime) {
-		window = endTime.Sub(startTime)
-	}
-	expr, err := enforcePromQL(ctx, args.Expr, window, args.StepSeconds)
+	expr, err := preparePrometheusExpression(ctx, args.Expr, queryType, startTime, endTime, promStepDuration(args.StepSeconds), func() (*prometheusBackend, error) {
+		if err := loadBackend(); err != nil {
+			return nil, err
+		}
+		b, ok := backend.(*prometheusBackend)
+		if !ok {
+			return nil, fmt.Errorf("backend does not support TSDB metadata")
+		}
+		return b, nil
+	})
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -216,6 +206,19 @@ func queryPrometheusBackend(ctx context.Context, args QueryPrometheusParams) (mo
 
 	result, warnings, err := backend.Query(ctx, expr, queryType, startTime, endTime, args.StepSeconds)
 	return result, warnings, backend, err
+}
+
+func preparePrometheusExpression(ctx context.Context, expr, queryType string, start, end time.Time, step time.Duration, backend func() (*prometheusBackend, error)) (string, error) {
+	if err := guardPrometheusQuery(ctx, expr, queryType, start, end, step, func() promGuardDecision {
+		return assessPromCardinality(ctx, expr, queryType, start, end, int(step/time.Second), backend)
+	}); err != nil {
+		return "", err
+	}
+	var window time.Duration
+	if !start.IsZero() && end.After(start) {
+		window = end.Sub(start)
+	}
+	return enforcePromQL(ctx, expr, window, int(step/time.Second))
 }
 
 // queryPrometheusWithHints wraps queryPrometheus and adds hints for empty results.
@@ -239,13 +242,7 @@ func queryPrometheusWithHints(ctx context.Context, args QueryPrometheusParams) (
 		if args.QueryType == "instant" {
 			probeStart = time.Time{}
 		}
-		response.Hints = GenerateEmptyResultHints(HintContext{
-			DatasourceType: "prometheus",
-			Query:          args.Expr,
-			StartTime:      startTime,
-			EndTime:        endTime,
-			Cause:          promEmptyCause(ctx, backend, args.Expr, probeStart, endTime, args.StepSeconds),
-		})
+		response.Hints = GenerateEmptyResultHints(HintContext{DatasourceType: "prometheus", Query: args.Expr, StartTime: startTime, EndTime: endTime, Cause: promEmptyCause(ctx, backend, args.Expr, probeStart, endTime, args.StepSeconds)})
 	}
 
 	return response, nil

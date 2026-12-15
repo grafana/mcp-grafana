@@ -26,6 +26,11 @@ const dsQueryResponse = `{"results":{
 // runQueryDatasource calls the source as render_grafana_app does, against a fake /api/ds/query.
 func runQueryDatasource(t *testing.T, arguments, response string) (*mcp.CallToolResult, map[string]any, error) {
 	t.Helper()
+	return runDatasourceTool(t, newQueryDatasource(saveListing{metricNames: true, labelValues: true}), arguments, response)
+}
+
+func runDatasourceTool(t *testing.T, tool mcpgrafana.Tool, arguments, response string, configs ...mcpgrafana.GrafanaConfig) (*mcp.CallToolResult, map[string]any, error) {
+	t.Helper()
 	var posted map[string]any
 	grafana := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The handler runs outside the test goroutine, so it must not use require.
@@ -46,10 +51,15 @@ func runQueryDatasource(t *testing.T, arguments, response string) (*mcp.CallTool
 		_, _ = w.Write([]byte(response))
 	}))
 	t.Cleanup(grafana.Close)
-	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: grafana.URL})
+	config := mcpgrafana.GrafanaConfig{}
+	if len(configs) > 0 {
+		config = configs[0]
+	}
+	config.URL = grafana.URL
+	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), config)
 	ctx = mcpgrafana.WithGrafanaClient(ctx, mcpgrafana.NewGrafanaClient(ctx, grafana.URL, "", nil))
-	result, err := newQueryDatasource(saveListing{}).Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
-		Name: "query_datasource", Arguments: json.RawMessage(arguments),
+	result, err := tool.Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
+		Name: tool.Tool.Name, Arguments: json.RawMessage(arguments),
 	}})
 	return result, posted, err
 }
@@ -464,4 +474,80 @@ func TestQueryDatasourceAppliesLokiEnforcedMatchers(t *testing.T) {
 	refused := err != nil || (result != nil && result.IsError)
 	assert.True(t, refused)
 	assert.Nil(t, posted)
+}
+
+func TestDatasourceExecutionParity(t *testing.T) {
+	const frames = `{"results":{"A":{"frames":[{"schema":{"refId":"A","fields":[{"name":"time","type":"time","typeInfo":{"frame":"time.Time"}},{"name":"value","type":"number","labels":{"job":"probe"},"typeInfo":{"frame":"float64"}}]},"data":{"values":[[1700000000000],[1.5]]}}]}}}`
+	for _, kind := range []string{"range", "instant"} {
+		t.Run(kind, func(t *testing.T) {
+			legacy, lp, err := runDatasourceTool(t, QueryPrometheus, fmt.Sprintf(`{"datasourceUid":"prom","expr":"up","queryType":%q,"startTime":"2023-11-14T21:13:20Z","endTime":"2023-11-14T22:13:20Z","stepSeconds":30}`, kind), frames)
+			require.NoError(t, err)
+			require.False(t, legacy.IsError)
+			actual, posted, err := runQueryDatasource(t, fmt.Sprintf(`{"datasourceUid":"prom","from":"1699996400000","to":"1700000000000","queries":[{"refId":"A","datasource":{"uid":"prom","type":"prometheus"},"expr":"up","instant":%t,"range":%t,"interval":"30s","intervalMs":30000,"maxDataPoints":11000}]}`, kind == "instant", kind == "range"), frames)
+			require.NoError(t, err)
+			require.False(t, actual.IsError)
+			require.Equal(t, lp["queries"], posted["queries"])
+			require.Equal(t, lp["to"], posted["to"])
+			if kind == "range" {
+				require.Equal(t, lp["from"], posted["from"])
+			}
+			require.Contains(t, legacy.Content[0].(*mcp.TextContent).Text, "1.5")
+			require.Contains(t, legacy.Content[0].(*mcp.TextContent).Text, "probe")
+			require.Contains(t, string(actual.StructuredContent.(*QueryDatasourceResult).Data.Results), "1.5")
+		})
+	}
+}
+
+func TestInstantDatasourceQueryPreservesRangeMacro(t *testing.T) {
+	matchers, err := ParseEnforcedMatchers(`tenant="example"`)
+	require.NoError(t, err)
+	result, posted, err := runDatasourceTool(t, QueryDatasource,
+		`{"datasourceUid":"prom","from":"now-1h","to":"now","queries":[{"refId":"A","expr":"increase(requests_total[$__range])","instant":true}]}`,
+		dsQueryResponse, mcpgrafana.GrafanaConfig{PrometheusEnforcedMatchers: matchers})
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	expr := posted["queries"].([]any)[0].(map[string]any)["expr"]
+	require.Equal(t, `increase(requests_total{tenant="example"}[1h])`, expr)
+}
+
+func TestDatasourceMatcherPolicyRefusesUnverifiedQueries(t *testing.T) {
+	matchers, err := ParseEnforcedMatchers(`tenant="example"`)
+	require.NoError(t, err)
+	for _, args := range []string{
+		`{"datasourceUid":"unknown","queries":[{"refId":"A","expr":"up"}]}`,
+		`{"datasourceUid":"prom","queries":[{"refId":"A"}]}`,
+	} {
+		result, posted, err := runDatasourceTool(t, QueryDatasource, args, dsQueryResponse, mcpgrafana.GrafanaConfig{PrometheusEnforcedMatchers: matchers})
+		require.True(t, err != nil || result.IsError)
+		require.Nil(t, posted)
+	}
+}
+
+func TestDatasourcePrometheusTiming(t *testing.T) {
+	matchers, err := ParseEnforcedMatchers(`tenant="example"`)
+	require.NoError(t, err)
+	for _, tc := range []struct{ interval, want string }{{"", "[1m]"}, {`,"interval":"1s"`, "[6s]"}, {`,"interval":"0s"`, "[1m]"}, {`,"interval":"$__rate_interval"`, "[1m]"}, {`,"interval":"$__interval"`, "[20s]"}, {`,"interval":"$__interval_ms"`, "[20s]"}, {`,"interval":"${__interval_ms}"`, "[20s]"}, {`,"interval":"1m"`, "[4m]"}, {`,"interval":"1d"`, "[4d]"}, {`,"interval":"<10m>"`, "[40m]"}, {`,"interval":"30"`, "[2m]"}} {
+		args := `{"datasourceUid":"prom","from":"now-1h","queries":[{"refId":"A","expr":"rate(x[$__rate_interval])","intervalMs":5000.5` + tc.interval + `}]}`
+		result, posted, err := runDatasourceTool(t, QueryDatasource, args, dsQueryResponse, mcpgrafana.GrafanaConfig{PrometheusEnforcedMatchers: matchers})
+		require.NoError(t, err)
+		require.False(t, result.IsError)
+		require.Contains(t, posted["queries"].([]any)[0].(map[string]any)["expr"], tc.want)
+	}
+	policy := mcpgrafana.GrafanaConfig{PrometheusGuardrailMode: "enforce", PrometheusGuardrailMaxPoints: 1000, PrometheusGuardrailMaxRange: 24 * time.Hour}
+	for _, tc := range []struct {
+		window, target string
+		blocked        bool
+	}{
+		{"1m", `"expr":"up","interval":"500ms","maxDataPoints":11000`, false},
+		{"3h", `"expr":"up","interval":"1s","intervalFactor":1000000`, false},
+		{"10m", `"expr":"up","interval":"500ms","maxDataPoints":11000`, true},
+		{"3h", `"expr":"up","intervalMs":3600000,"interval":"1s","maxDataPoints":11000`, true},
+		{"3h", `"expr":"up","intervalMs":1000,"interval":"1h","maxDataPoints":11000`, false},
+		{"30d", `"expr":"increase(x[$__range])","instant":true`, true},
+	} {
+		args := `{"datasourceUid":"prom","from":"now-` + tc.window + `","queries":[{"refId":"A",` + tc.target + `}]}`
+		result, posted, err := runDatasourceTool(t, QueryDatasource, args, dsQueryResponse, policy)
+		require.Equal(t, tc.blocked, err != nil || result.IsError)
+		require.Equal(t, tc.blocked, posted == nil)
+	}
 }

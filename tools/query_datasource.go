@@ -331,56 +331,14 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		}
 		canSave <- save
 	}()
-	client, baseURL, err := newDSQueryHTTPClient(ctx)
-	if err != nil {
-		return nil, err
-	}
-	// Best effort, and alongside the query so the chart does not wait for it: without the name the App shows the UID.
-	source := make(chan *models.DataSource, 1)
-	go func() {
-		defer close(source)
-		if mcpgrafana.GrafanaClientFromContext(ctx) == nil {
-			return
-		}
-		if ds, err := datasource.ByUID(ctx, args.DatasourceUID); err == nil {
-			source <- ds
-		}
-	}()
-	// The raw body, so that data.results is the results object of the response with no change (tool.15). The
-	// results are in the structured content as they came, and Grafana writes compact JSON, so a body past the budget
-	// gives a result past it: stop reading there (tool.24).
-	queryStart := time.Now()
-	status, raw, err := doDSQueryRaw(ctx, client, baseURL, map[string]any{
-		"queries": queries,
-		"from":    string(cmp.Or(args.From, defaultDSFrom)),
-		"to":      string(cmp.Or(args.To, defaultDSTo)),
-	}, maxDSResultBytes)
+	batch, err := queryGrafanaBatch(ctx, args.DatasourceUID, queries, args.From, args.To, from, to, listed)
 	if errors.Is(err, errResponseBodyTooLarge) {
 		return dsTooLarge(), nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("querying data source %s: %w", args.DatasourceUID, err)
+		return nil, err
 	}
-	capturedAt := dsNow().UnixMilli()
-	results, rawResults, decodeErr := decodeDSResults(raw)
-	frames := 0
-	for _, r := range results {
-		frames += len(r.Frames)
-	}
-	log.add("info", "queried", "queries", strconv.Itoa(len(queries)), "status", strconv.Itoa(status),
-		"took", fmt.Sprintf("%dms", time.Since(queryStart).Milliseconds()), "results", strconv.Itoa(len(results)), "frames", strconv.Itoa(frames))
-	// tool.16: a status other than 200 with results is a partial result, and the failed queries become notes
-	// (tool.29). Without results, it is an error.
-	if status != http.StatusOK && (decodeErr != nil || len(results) == 0) {
-		return nil, fmt.Errorf("querying data source %s: %w", args.DatasourceUID, dsQueryStatusError(status, raw))
-	}
-	if decodeErr != nil {
-		return nil, fmt.Errorf("reading the response of data source %s: %w", args.DatasourceUID, decodeErr)
-	}
-	if len(results) == 0 {
-		return nil, fmt.Errorf("the data source %s returned no results", args.DatasourceUID)
-	}
-
+	results := batch.results
 	chart, alternatives, code, mismatch := chooseDSChart(results, args.Type, args.Unit, args.Title.text())
 	if mismatch == "" {
 		log.add("info", "chart", "chart", chart.Name, "cause", dsChartCause(args.Type, results, chart), "alternatives", strconv.Itoa(len(alternatives)))
@@ -394,8 +352,8 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		Alternatives: alternatives,
 		Data: dsData{
 			Range:      dsRange{From: from.UnixMilli(), To: to.UnixMilli()},
-			CapturedAt: capturedAt,
-			Results:    rawResults,
+			CapturedAt: batch.capturedAt,
+			Results:    batch.raw,
 		},
 		Save:   <-canSave,
 		notes:  failedQueryNotes(results),
@@ -408,7 +366,7 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 				refIDs = append(refIDs, id)
 			}
 		}
-		if result.dataLines, err = vizDataLines(refIDs, results, rawResults); err != nil {
+		if result.dataLines, err = vizDataLines(refIDs, results, batch.raw); err != nil {
 			return nil, err
 		}
 	}
@@ -416,9 +374,9 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 	if url, err := grafanaBaseURLFromContext(ctx); err == nil {
 		result.GrafanaURL = url
 	}
-	if ds := <-source; ds != nil {
+	if ds := batch.source; ds != nil {
 		result.DatasourceName = ds.Name
-		result.Suggestions = emptyResultSuggestions(ctx, ds, queries, results, from, to, listed)
+		result.Suggestions = batch.suggestions
 	}
 	result.notes = append(result.notes, emptyQueryNotes(results, listed, result.Suggestions)...)
 	// Past the budget the Source gives the too-large tool error, and no structured content (tool.24). The size is that
@@ -434,6 +392,153 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 	out := mcpgrafana.NewToolResultText(fmt.Sprintf("Queried data source %s.", args.DatasourceUID))
 	out.StructuredContent = result
 	return out, nil
+}
+
+type grafanaBatchResult struct {
+	source      *models.DataSource
+	capturedAt  int64
+	raw         json.RawMessage
+	results     map[string]vizResult
+	suggestions map[string][]string
+}
+
+// Mirrors Grafana promlib CalculatePrometheusInterval and calculateRateInterval.
+func datasourcePrometheusTiming(ds *models.DataSource, q map[string]any, expr string, window time.Duration) (string, time.Duration, error) {
+	stepMs, _ := json.Marshal(q["intervalMs"])
+	ms, err := strconv.ParseFloat(string(stepMs), 64)
+	if err != nil || ms < 1 || ms > float64((1<<63-1)/int64(time.Millisecond)) {
+		return "", 0, fmt.Errorf("invalid intervalMs for query %v", q["refId"])
+	}
+	settings, _ := ds.JSONData.(map[string]any)
+	dsInterval, _ := settings["timeInterval"].(string)
+	interval, _ := q["interval"].(string)
+	intervalVariable := false
+	rateVariable := false
+	switch interval {
+	case "$__rate_interval", "${__rate_interval}", "$__rate_interval_ms", "${__rate_interval_ms}":
+		rateVariable = true
+		interval = ""
+	case "$__interval", "${__interval}", "$__interval_ms", "${__interval_ms}":
+		intervalVariable = true
+		interval = ""
+	case "0s":
+		interval = ""
+	}
+	step, err := gtime.GetIntervalFrom(dsInterval, interval, int64(ms), 15*time.Second)
+	if err != nil || step <= 0 {
+		return "", 0, fmt.Errorf("invalid interval for query %v", q["refId"])
+	}
+	scrape, err := gtime.GetIntervalFrom(dsInterval, interval, 0, 15*time.Second)
+	if err != nil || scrape <= 0 {
+		return "", 0, fmt.Errorf("invalid datasource scrape interval")
+	}
+	points, err := strconv.ParseFloat(fmt.Sprint(q["maxDataPoints"]), 64)
+	if err != nil || points < 1 {
+		return "", 0, fmt.Errorf("invalid maxDataPoints for query %v", q["refId"])
+	}
+	if calculated := time.Duration(float64(window) / points); calculated >= step {
+		step = gtime.RoundInterval(calculated)
+	}
+	step = max(step, gtime.RoundInterval(window/11000))
+	if intervalVariable {
+		scrape = step
+	}
+	rate := max(step+scrape, 4*scrape)
+	if rateVariable {
+		step = rate
+	} else if f := q["intervalFactor"]; f != nil {
+		value := fmt.Sprint(f)
+		if number, ok := f.(float64); ok {
+			value = strconv.FormatFloat(number, 'f', -1, 64)
+		}
+		factor, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || factor < 0 || factor > int64((1<<63-1)/step) {
+			return "", 0, fmt.Errorf("invalid intervalFactor for query %v", q["refId"])
+		}
+		step *= time.Duration(max(int64(1), factor))
+		rate = max(step+scrape, 4*scrape)
+	}
+	return promGuardMacros(expr, window, step.Milliseconds(), rate.Milliseconds()), step, nil
+}
+
+func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any, fromExpr, toExpr dsTime, from, to time.Time, listed saveListing) (*grafanaBatchResult, error) {
+	client, baseURL, err := newDSQueryHTTPClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ds *models.DataSource
+	mode := mcpgrafana.GrafanaConfigFromContext(ctx).PrometheusGuardrailMode
+	policy := len(prometheusEnforcedMatchers(ctx)) > 0 || (mode != "" && mode != mcpgrafana.PrometheusGuardrailOff)
+	var lookup chan *models.DataSource
+	if policy {
+		ds, err = datasource.ByUID(ctx, uid)
+		if err != nil || ds == nil || ds.Type == "" || uid == "default" {
+			return nil, fmt.Errorf("cannot verify datasource %q for Prometheus query policy", uid)
+		}
+	} else if mcpgrafana.GrafanaClientFromContext(ctx) != nil {
+		lookup = make(chan *models.DataSource, 1)
+		go func() {
+			source, _ := datasource.ByUID(ctx, uid)
+			lookup <- source
+		}()
+	}
+	if policy && isPromFlavor(ds.Type) {
+		for _, q := range queries {
+			expr, ok := q["expr"].(string)
+			if !ok {
+				return nil, fmt.Errorf("query %v needs a Prometheus expression", q["refId"])
+			}
+			expanded, step, err := datasourcePrometheusTiming(ds, q, expr, to.Sub(from))
+			if err != nil {
+				return nil, err
+			}
+			kind := "range"
+			if q["instant"] == true && q["range"] != true {
+				kind = "instant"
+			}
+			prepared, err := preparePrometheusExpression(ctx, expanded, kind, from, to, step, func() (*prometheusBackend, error) { return newPrometheusBackend(ctx, uid, ds) })
+			if err != nil {
+				return nil, err
+			}
+			if len(prometheusEnforcedMatchers(ctx)) > 0 {
+				q["expr"] = prepared
+			}
+		}
+	}
+	queryStart := time.Now()
+	status, body, err := doDSQueryRaw(ctx, client, baseURL, map[string]any{
+		"queries": queries,
+		"from":    string(cmp.Or(fromExpr, defaultDSFrom)),
+		"to":      string(cmp.Or(toExpr, defaultDSTo)),
+	}, maxDSResultBytes)
+	if err != nil {
+		return nil, fmt.Errorf("querying data source %s: %w", uid, err)
+	}
+	batch := &grafanaBatchResult{capturedAt: dsNow().UnixMilli()}
+	batch.results, batch.raw, err = decodeDSResults(body)
+	frames := 0
+	for _, r := range batch.results {
+		frames += len(r.Frames)
+	}
+	vizDebugLogFrom(ctx).add("info", "queried", "queries", strconv.Itoa(len(queries)), "status", strconv.Itoa(status),
+		"took", fmt.Sprintf("%dms", time.Since(queryStart).Milliseconds()), "results", strconv.Itoa(len(batch.results)), "frames", strconv.Itoa(frames))
+	if status != http.StatusOK && (err != nil || len(batch.results) == 0) {
+		return nil, fmt.Errorf("querying data source %s: %w", uid, dsQueryStatusError(status, body))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading the response of data source %s: %w", uid, err)
+	}
+	if len(batch.results) == 0 {
+		return nil, fmt.Errorf("the data source %s returned no results", uid)
+	}
+	if lookup != nil {
+		ds = <-lookup
+	}
+	batch.source = ds
+	if ds != nil {
+		batch.suggestions = emptyResultSuggestions(ctx, ds, queries, batch.results, from, to, listed)
+	}
+	return batch, nil
 }
 
 // chooseDSChart gives the chart of the type, or the chart of the pick, and the other charts that fit the frames
