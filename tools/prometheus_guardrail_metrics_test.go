@@ -89,7 +89,7 @@ func TestPrometheusGuardrailMetricsVerdicts(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			reader := sdkmetric.NewManualReader()
 			ctx := newPromGuardMetricsContext(t, reader, tc.mode, 192*time.Hour, 11000)
-			_ = guardPrometheusQuery(ctx, tc.expr, "range", tc.start, promGuardEnd, tc.step)
+			_ = guardPrometheusQuery(ctx, tc.expr, "range", tc.start, promGuardEnd, promStepDuration(tc.step))
 
 			// Exactly one counter moves, by one: the verdicts partition the
 			// guarded queries.
@@ -106,22 +106,22 @@ func TestPrometheusGuardrailMetricsRecordNothingWhenNotGuarded(t *testing.T) {
 	t.Run("mode off", func(t *testing.T) {
 		reader := sdkmetric.NewManualReader()
 		ctx := newPromGuardMetricsContext(t, reader, mcpgrafana.PrometheusGuardrailOff, 192*time.Hour, 11000)
-		require.NoError(t, guardPrometheusQuery(ctx, `up`, "range", start, promGuardEnd, 1))
-		require.NoError(t, guardPrometheusQuery(ctx, `rate(x[$window])`, "range", start, promGuardEnd, 1))
+		require.NoError(t, guardPrometheusQuery(ctx, `up`, "range", start, promGuardEnd, time.Second))
+		require.NoError(t, guardPrometheusQuery(ctx, `rate(x[$window])`, "range", start, promGuardEnd, time.Second))
 		assert.Empty(t, promGuardCounts(t, reader))
 	})
 
 	t.Run("mode unset", func(t *testing.T) {
 		reader := sdkmetric.NewManualReader()
 		ctx := newPromGuardMetricsContext(t, reader, "", 192*time.Hour, 11000)
-		require.NoError(t, guardPrometheusQuery(ctx, `up`, "range", start, promGuardEnd, 1))
+		require.NoError(t, guardPrometheusQuery(ctx, `up`, "range", start, promGuardEnd, time.Second))
 		assert.Empty(t, promGuardCounts(t, reader))
 	})
 
 	t.Run("unknown query type", func(t *testing.T) {
 		reader := sdkmetric.NewManualReader()
 		ctx := newPromGuardMetricsContext(t, reader, mcpgrafana.PrometheusGuardrailEnforce, 192*time.Hour, 11000)
-		require.NoError(t, guardPrometheusQuery(ctx, `up`, "rnage", start, promGuardEnd, 1))
+		require.NoError(t, guardPrometheusQuery(ctx, `up`, "rnage", start, promGuardEnd, time.Second))
 		assert.Empty(t, promGuardCounts(t, reader))
 	})
 }
@@ -131,7 +131,7 @@ func TestPrometheusGuardrailMetricsRecordNothingWhenNotGuarded(t *testing.T) {
 func TestPrometheusGuardrailMetricsUseInjectedMeterProvider(t *testing.T) {
 	reader := sdkmetric.NewManualReader()
 	ctx := newPromGuardMetricsContext(t, reader, mcpgrafana.PrometheusGuardrailEnforce, 192*time.Hour, 11000)
-	require.Error(t, guardPrometheusQuery(ctx, `up`, "range", promGuardEnd.Add(-30*24*time.Hour), promGuardEnd, 3600))
+	require.Error(t, guardPrometheusQuery(ctx, `up`, "range", promGuardEnd.Add(-30*24*time.Hour), promGuardEnd, 3600*time.Second))
 
 	var data metricdata.ResourceMetrics
 	require.NoError(t, reader.Collect(context.Background(), &data))
@@ -149,7 +149,7 @@ func TestPrometheusGuardrailMetricsExportedName(t *testing.T) {
 	exporter, err := otelprom.New(otelprom.WithRegisterer(registry))
 	require.NoError(t, err)
 	ctx := newPromGuardMetricsContext(t, exporter, mcpgrafana.PrometheusGuardrailEnforce, 192*time.Hour, 11000)
-	require.Error(t, guardPrometheusQuery(ctx, `up`, "range", promGuardEnd.Add(-30*24*time.Hour), promGuardEnd, 3600))
+	require.Error(t, guardPrometheusQuery(ctx, `up`, "range", promGuardEnd.Add(-30*24*time.Hour), promGuardEnd, 3600*time.Second))
 
 	families, err := registry.Gather()
 	require.NoError(t, err)

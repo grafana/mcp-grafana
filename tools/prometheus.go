@@ -186,7 +186,7 @@ func queryPrometheusBackend(ctx context.Context, args QueryPrometheusParams) (mo
 		}
 		return backendErr
 	}
-	expr, err := preparePrometheusExpression(ctx, args.Expr, queryType, startTime, endTime, args.StepSeconds, func() (*prometheusBackend, error) {
+	expr, err := preparePrometheusExpression(ctx, args.Expr, queryType, startTime, endTime, promStepDuration(args.StepSeconds), func() (*prometheusBackend, error) {
 		if err := loadBackend(); err != nil {
 			return nil, err
 		}
@@ -208,9 +208,9 @@ func queryPrometheusBackend(ctx context.Context, args QueryPrometheusParams) (mo
 	return result, warnings, backend, err
 }
 
-func preparePrometheusExpression(ctx context.Context, expr, queryType string, start, end time.Time, step int, backend func() (*prometheusBackend, error)) (string, error) {
+func preparePrometheusExpression(ctx context.Context, expr, queryType string, start, end time.Time, step time.Duration, backend func() (*prometheusBackend, error)) (string, error) {
 	if err := guardPrometheusQuery(ctx, expr, queryType, start, end, step, func() promGuardDecision {
-		return assessPromCardinality(ctx, expr, queryType, start, end, step, backend)
+		return assessPromCardinality(ctx, expr, queryType, start, end, int(step/time.Second), backend)
 	}); err != nil {
 		return "", err
 	}
@@ -218,7 +218,7 @@ func preparePrometheusExpression(ctx context.Context, expr, queryType string, st
 	if !start.IsZero() && end.After(start) {
 		window = end.Sub(start)
 	}
-	return enforcePromQL(ctx, expr, window, step)
+	return enforcePromQL(ctx, expr, window, int(step/time.Second))
 }
 
 // queryPrometheusWithHints wraps queryPrometheus and adds hints for empty results.

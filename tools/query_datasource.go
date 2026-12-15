@@ -65,6 +65,7 @@ type QueryDatasourceParams struct {
 	Title         *dsTitle         `json:"title,omitempty" jsonschema:"description=Optional title of the chart\\, for example HTTP requests by handler. The chart shows it as a panel title."`
 	Options       map[string]any   `json:"options,omitempty" jsonschema:"description=Optional panel options of the chart\\, as in a Grafana panel JSON. Needs type. Do not guess: get_chart_options lists them."`
 	FieldConfig   map[string]any   `json:"fieldConfig,omitempty" jsonschema:"description=Optional field options of the chart: defaults and overrides\\, as in a Grafana panel JSON. Needs type. get_chart_options lists them."`
+	DataLines     bool             `json:"dataLines,omitempty" jsonschema:"description=With true\\, the result also has one line for each number field with its points\\, min\\, max and last value."`
 	Debug         bool             `json:"debug,omitempty" jsonschema:"description=With true\\, the result also has log lines that say what the tool did with the arguments\\, to find the cause of a problem."`
 }
 
@@ -137,7 +138,12 @@ type QueryDatasourceResult struct {
 	notes []string
 	// listed has the tools that the server lists, so the chart line names only those.
 	listed saveListing
+	// dataLines are for render_grafana_app, with dataLines true (tool.53).
+	dataLines []string
 }
+
+// AppDataLines gives the data lines, after the chart line (tool.53).
+func (r *QueryDatasourceResult) AppDataLines() []string { return r.dataLines }
 
 // AppChartLine tells the model the chart of the result, and the tools that take it (tool.46, save.29). It names a
 // tool only when the server lists it.
@@ -353,6 +359,17 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		notes:  failedQueryNotes(results),
 		listed: listed,
 	}
+	if args.DataLines {
+		refIDs := make([]string, 0, len(args.Queries))
+		for _, q := range args.Queries {
+			if id, ok := q["refId"].(string); ok {
+				refIDs = append(refIDs, id)
+			}
+		}
+		if result.dataLines, err = vizDataLines(refIDs, results, batch.raw); err != nil {
+			return nil, err
+		}
+	}
 	// The App links to Grafana when the Source knows a URL a browser can open (tool.27).
 	if url, err := grafanaBaseURLFromContext(ctx); err == nil {
 		result.GrafanaURL = url
@@ -395,13 +412,16 @@ func datasourcePrometheusTiming(ds *models.DataSource, q map[string]any, expr st
 	settings, _ := ds.JSONData.(map[string]any)
 	dsInterval, _ := settings["timeInterval"].(string)
 	interval, _ := q["interval"].(string)
-	requested := interval
+	intervalVariable := false
 	rateVariable := false
 	switch interval {
 	case "$__rate_interval", "${__rate_interval}", "$__rate_interval_ms", "${__rate_interval_ms}":
 		rateVariable = true
 		interval = ""
-	case "$__interval", "${__interval}", "$__interval_ms", "${__interval_ms}", "0s":
+	case "$__interval", "${__interval}", "$__interval_ms", "${__interval_ms}":
+		intervalVariable = true
+		interval = ""
+	case "0s":
 		interval = ""
 	}
 	step, err := gtime.GetIntervalFrom(dsInterval, interval, int64(ms), 15*time.Second)
@@ -420,14 +440,18 @@ func datasourcePrometheusTiming(ds *models.DataSource, q map[string]any, expr st
 		step = gtime.RoundInterval(calculated)
 	}
 	step = max(step, gtime.RoundInterval(window/11000))
-	if requested == "$__interval" || requested == "${__interval}" {
+	if intervalVariable {
 		scrape = step
 	}
 	rate := max(step+scrape, 4*scrape)
 	if rateVariable {
 		step = rate
 	} else if f := q["intervalFactor"]; f != nil {
-		factor, err := strconv.ParseInt(fmt.Sprint(f), 10, 64)
+		value := fmt.Sprint(f)
+		if number, ok := f.(float64); ok {
+			value = strconv.FormatFloat(number, 'f', -1, 64)
+		}
+		factor, err := strconv.ParseInt(value, 10, 64)
 		if err != nil || factor < 0 || factor > int64((1<<63-1)/step) {
 			return "", 0, fmt.Errorf("invalid intervalFactor for query %v", q["refId"])
 		}
@@ -472,10 +496,7 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 			if q["instant"] == true && q["range"] != true {
 				kind = "instant"
 			}
-			if kind == "range" && mode == mcpgrafana.PrometheusGuardrailEnforce && step < time.Second {
-				return nil, fmt.Errorf("Prometheus range step must be at least one second when guardrails are enforced")
-			}
-			prepared, err := preparePrometheusExpression(ctx, expanded, kind, from, to, max(1, int(step/time.Second)), func() (*prometheusBackend, error) { return newPrometheusBackend(ctx, uid, ds) })
+			prepared, err := preparePrometheusExpression(ctx, expanded, kind, from, to, step, func() (*prometheusBackend, error) { return newPrometheusBackend(ctx, uid, ds) })
 			if err != nil {
 				return nil, err
 			}

@@ -71,7 +71,7 @@ func TestAssessPromQueryRange(t *testing.T) {
 	policy := promGuardPolicy{MaxRange: 192 * time.Hour}
 
 	t.Run("range query adds its own window", func(t *testing.T) {
-		d := assessPromQuery(`rate(x[2d])`, "range", promGuardEnd.Add(-7*24*time.Hour), promGuardEnd, 3600, policy)
+		d := assessPromQuery(`rate(x[2d])`, "range", promGuardEnd.Add(-7*24*time.Hour), promGuardEnd, 3600*time.Second, policy)
 		require.Equal(t, promGuardBlock, d.Verdict)
 		assert.Contains(t, d.Violations[0].Message, "216h0m0s")
 		assert.Contains(t, d.Violations[0].Message, "including 48h0m0s of range vectors and subqueries")
@@ -79,21 +79,21 @@ func TestAssessPromQueryRange(t *testing.T) {
 	})
 
 	t.Run("range query window alone", func(t *testing.T) {
-		assert.Equal(t, promGuardAllow, assessPromQuery(`up`, "range", promGuardEnd.Add(-192*time.Hour), promGuardEnd, 3600, policy).Verdict)
-		d := assessPromQuery(`up`, "range", promGuardEnd.Add(-192*time.Hour-time.Second), promGuardEnd, 3600, policy)
+		assert.Equal(t, promGuardAllow, assessPromQuery(`up`, "range", promGuardEnd.Add(-192*time.Hour), promGuardEnd, 3600*time.Second, policy).Verdict)
+		d := assessPromQuery(`up`, "range", promGuardEnd.Add(-192*time.Hour-time.Second), promGuardEnd, 3600*time.Second, policy)
 		require.Equal(t, promGuardBlock, d.Verdict)
 		assert.Contains(t, d.Violations[0].Message, "the time range (192h0m1s) exceeds")
 	})
 
 	t.Run("instant query has no window of its own", func(t *testing.T) {
 		for _, start := range []time.Time{{}, promGuardEnd.Add(-30 * 24 * time.Hour)} {
-			d := assessPromQuery(`rate(x[7d])`, "instant", start, promGuardEnd, 1, promGuardPolicy{MaxRange: 192 * time.Hour, MaxPoints: 1})
+			d := assessPromQuery(`rate(x[7d])`, "instant", start, promGuardEnd, time.Second, promGuardPolicy{MaxRange: 192 * time.Hour, MaxPoints: 1})
 			assert.Equal(t, promGuardAllow, d.Verdict, "start %v", start)
 		}
 	})
 
 	t.Run("end before start is an empty window", func(t *testing.T) {
-		d := assessPromQuery(`up`, "range", promGuardEnd, promGuardEnd.Add(-30*24*time.Hour), 1, promGuardPolicy{MaxRange: time.Second, MaxPoints: 1})
+		d := assessPromQuery(`up`, "range", promGuardEnd, promGuardEnd.Add(-30*24*time.Hour), time.Second, promGuardPolicy{MaxRange: time.Second, MaxPoints: 1})
 		assert.Equal(t, promGuardAllow, d.Verdict)
 	})
 
@@ -111,7 +111,7 @@ func TestAssessPromQueryRange(t *testing.T) {
 	})
 
 	t.Run("zero disables the range check", func(t *testing.T) {
-		d := assessPromQuery(`rate(x[200y])`, "range", promGuardEnd.Add(-1000*24*time.Hour), promGuardEnd, 1, promGuardPolicy{})
+		d := assessPromQuery(`rate(x[200y])`, "range", promGuardEnd.Add(-1000*24*time.Hour), promGuardEnd, time.Second, promGuardPolicy{})
 		assert.Equal(t, promGuardAllow, d.Verdict)
 	})
 }
@@ -119,9 +119,9 @@ func TestAssessPromQueryRange(t *testing.T) {
 func TestAssessPromQueryPoints(t *testing.T) {
 	t.Run("exactly the maximum passes, one more blocks", func(t *testing.T) {
 		start := promGuardEnd.Add(-time.Hour) // 61 points at a 60s step
-		assert.Equal(t, promGuardAllow, assessPromQuery(`up`, "range", start, promGuardEnd, 60, promGuardPolicy{MaxPoints: 61}).Verdict)
+		assert.Equal(t, promGuardAllow, assessPromQuery(`up`, "range", start, promGuardEnd, 60*time.Second, promGuardPolicy{MaxPoints: 61}).Verdict)
 
-		d := assessPromQuery(`up`, "range", start, promGuardEnd, 60, promGuardPolicy{MaxPoints: 60})
+		d := assessPromQuery(`up`, "range", start, promGuardEnd, 60*time.Second, promGuardPolicy{MaxPoints: 60})
 		require.Equal(t, promGuardBlock, d.Verdict)
 		assert.Equal(t, []promGuardReason{promGuardReasonPoints}, promGuardReasons(d))
 		assert.Contains(t, d.Violations[0].Message, "61 points")
@@ -131,19 +131,19 @@ func TestAssessPromQueryPoints(t *testing.T) {
 		start := promGuardEnd.Add(-100 * time.Second)
 		policy := promGuardPolicy{MaxPoints: 10}
 
-		d := assessPromQuery(`up`, "range", start, promGuardEnd, 10, policy)
+		d := assessPromQuery(`up`, "range", start, promGuardEnd, 10*time.Second, policy)
 		require.Equal(t, promGuardBlock, d.Verdict)
 		assert.Contains(t, d.Violations[0].Hint, "raise stepSeconds to at least 11s")
 		assert.Contains(t, d.Violations[0].Hint, "shorten the time range")
 
-		assert.Equal(t, promGuardAllow, assessPromQuery(`up`, "range", start, promGuardEnd, 11, policy).Verdict)
+		assert.Equal(t, promGuardAllow, assessPromQuery(`up`, "range", start, promGuardEnd, 11*time.Second, policy).Verdict)
 	})
 
 	t.Run("huge steps do not overflow", func(t *testing.T) {
 		start := promGuardEnd.Add(-time.Hour)
 		policy := promGuardPolicy{MaxPoints: 1}
 		for _, step := range []int{1 << 61, 1<<61 + 1, math.MaxInt} {
-			assert.Equal(t, promGuardAllow, assessPromQuery(`up`, "range", start, promGuardEnd, step, policy).Verdict, "step %d", step)
+			assert.Equal(t, promGuardAllow, assessPromQuery(`up`, "range", start, promGuardEnd, promStepDuration(step), policy).Verdict, "step %d", step)
 		}
 	})
 
@@ -151,22 +151,22 @@ func TestAssessPromQueryPoints(t *testing.T) {
 		start := promGuardEnd.Add(-time.Hour)
 		policy := promGuardPolicy{MaxPoints: 1}
 
-		d := assessPromQuery(`up`, "range", start, promGuardEnd, 60, policy)
+		d := assessPromQuery(`up`, "range", start, promGuardEnd, 60*time.Second, policy)
 		require.Equal(t, promGuardBlock, d.Verdict)
 		assert.Contains(t, d.Violations[0].Hint, "at least 3601s")
 
-		assert.Equal(t, promGuardAllow, assessPromQuery(`up`, "range", start, promGuardEnd, 3601, policy).Verdict)
+		assert.Equal(t, promGuardAllow, assessPromQuery(`up`, "range", start, promGuardEnd, 3601*time.Second, policy).Verdict)
 	})
 
 	t.Run("no step means no points check", func(t *testing.T) {
 		start := promGuardEnd.Add(-time.Hour)
 		for _, step := range []int{0, -60} {
-			assert.Equal(t, promGuardAllow, assessPromQuery(`up`, "range", start, promGuardEnd, step, promGuardPolicy{MaxPoints: 1}).Verdict)
+			assert.Equal(t, promGuardAllow, assessPromQuery(`up`, "range", start, promGuardEnd, promStepDuration(step), promGuardPolicy{MaxPoints: 1}).Verdict)
 		}
 	})
 
 	t.Run("zero disables the points check", func(t *testing.T) {
-		d := assessPromQuery(`up`, "range", promGuardEnd.Add(-1000*24*time.Hour), promGuardEnd, 1, promGuardPolicy{})
+		d := assessPromQuery(`up`, "range", promGuardEnd.Add(-1000*24*time.Hour), promGuardEnd, time.Second, promGuardPolicy{})
 		assert.Equal(t, promGuardAllow, d.Verdict)
 	})
 }
@@ -176,7 +176,7 @@ func TestAssessPromQueryUnparseable(t *testing.T) {
 	hour := promGuardEnd.Add(-time.Hour)
 
 	t.Run("dashboard variable fails open", func(t *testing.T) {
-		d := assessPromQuery(`rate(x[$window])`, "range", hour, promGuardEnd, 60, policy)
+		d := assessPromQuery(`rate(x[$window])`, "range", hour, promGuardEnd, 60*time.Second, policy)
 		assert.Equal(t, promGuardUnknown, d.Verdict)
 		assert.Error(t, d.ParseErr)
 		assert.Empty(t, d.Violations)
@@ -190,14 +190,14 @@ func TestAssessPromQueryUnparseable(t *testing.T) {
 	})
 
 	t.Run("outer window over the range cap still blocks", func(t *testing.T) {
-		d := assessPromQuery(`rate(x[$window])`, "range", promGuardEnd.Add(-9*24*time.Hour), promGuardEnd, 3600, policy)
+		d := assessPromQuery(`rate(x[$window])`, "range", promGuardEnd.Add(-9*24*time.Hour), promGuardEnd, 3600*time.Second, policy)
 		assert.Equal(t, promGuardBlock, d.Verdict)
 		assert.Equal(t, []promGuardReason{promGuardReasonRange}, promGuardReasons(d))
 		assert.NoError(t, d.ParseErr)
 	})
 
 	t.Run("points violation still blocks", func(t *testing.T) {
-		d := assessPromQuery(`rate(x[$window])`, "range", promGuardEnd.Add(-4*time.Hour), promGuardEnd, 1, policy)
+		d := assessPromQuery(`rate(x[$window])`, "range", promGuardEnd.Add(-4*time.Hour), promGuardEnd, time.Second, policy)
 		assert.Equal(t, promGuardBlock, d.Verdict)
 		assert.Equal(t, []promGuardReason{promGuardReasonPoints}, promGuardReasons(d))
 	})
@@ -205,7 +205,7 @@ func TestAssessPromQueryUnparseable(t *testing.T) {
 	// With the range check off the expression's windows are never used, so
 	// failing to parse it is not worth a fail_open.
 	t.Run("not parsed when the range check is off", func(t *testing.T) {
-		d := assessPromQuery(`rate(x[$window])`, "range", hour, promGuardEnd, 60, promGuardPolicy{MaxPoints: 11000})
+		d := assessPromQuery(`rate(x[$window])`, "range", hour, promGuardEnd, 60*time.Second, promGuardPolicy{MaxPoints: 11000})
 		assert.Equal(t, promGuardAllow, d.Verdict)
 	})
 }
@@ -215,30 +215,30 @@ func TestAssessPromQueryGrafanaMacros(t *testing.T) {
 	hour := promGuardEnd.Add(-time.Hour)
 
 	t.Run("a macro does not hide the other windows", func(t *testing.T) {
-		d := assessPromQuery(`rate(x[$__rate_interval]) + avg_over_time(y[90d])`, "range", hour, promGuardEnd, 60, policy)
+		d := assessPromQuery(`rate(x[$__rate_interval]) + avg_over_time(y[90d])`, "range", hour, promGuardEnd, 60*time.Second, policy)
 		assert.Equal(t, promGuardBlock, d.Verdict)
 		assert.Equal(t, []promGuardReason{promGuardReasonRange}, promGuardReasons(d))
 	})
 
 	t.Run("a macro expression within budget is admitted", func(t *testing.T) {
-		d := assessPromQuery(`rate(x[${__rate_interval}]) / rate(y[$__interval])`, "range", hour, promGuardEnd, 60, policy)
+		d := assessPromQuery(`rate(x[${__rate_interval}]) / rate(y[$__interval])`, "range", hour, promGuardEnd, 60*time.Second, policy)
 		assert.Equal(t, promGuardAllow, d.Verdict)
 	})
 
 	t.Run("$__range counts as the query's own range", func(t *testing.T) {
 		start := promGuardEnd.Add(-100 * time.Hour)
-		d := assessPromQuery(`max_over_time(up[$__range])`, "range", start, promGuardEnd, 60, policy)
+		d := assessPromQuery(`max_over_time(up[$__range])`, "range", start, promGuardEnd, 60*time.Second, policy)
 		assert.Equal(t, promGuardBlock, d.Verdict)
 		assert.Contains(t, d.Violations[0].Message, "including 100h0m0s of range vectors")
 	})
 
 	t.Run("$__interval is the step, not a fraction of the range", func(t *testing.T) {
-		d := assessPromQuery(`rate(x[$__interval])`, "range", promGuardEnd.Add(-191*time.Hour), promGuardEnd, 63, policy)
+		d := assessPromQuery(`rate(x[$__interval])`, "range", promGuardEnd.Add(-191*time.Hour), promGuardEnd, 63*time.Second, policy)
 		assert.Equal(t, promGuardAllow, d.Verdict)
 	})
 
 	t.Run("$__rate_interval is four steps", func(t *testing.T) {
-		d := assessPromQuery(`rate(x[$__rate_interval])`, "range", hour, promGuardEnd, 259200, policy)
+		d := assessPromQuery(`rate(x[$__rate_interval])`, "range", hour, promGuardEnd, 259200*time.Second, policy)
 		require.Equal(t, promGuardBlock, d.Verdict)
 		assert.Contains(t, d.Violations[0].Message, "including 288h0m0s of range vectors")
 	})
@@ -250,13 +250,13 @@ func TestAssessPromQueryGrafanaMacros(t *testing.T) {
 	})
 
 	t.Run("a sub-second $__range rounds up like Grafana's", func(t *testing.T) {
-		d := assessPromQuery(`rate(x[$__range]) + avg_over_time(y[90d])`, "range", promGuardEnd.Add(-750*time.Millisecond), promGuardEnd, 1, policy)
+		d := assessPromQuery(`rate(x[$__range]) + avg_over_time(y[90d])`, "range", promGuardEnd.Add(-750*time.Millisecond), promGuardEnd, time.Second, policy)
 		assert.Equal(t, promGuardBlock, d.Verdict)
 	})
 }
 
 func TestAssessPromQueryViolationOrder(t *testing.T) {
-	d := assessPromQuery(`up`, "range", promGuardEnd.Add(-30*24*time.Hour), promGuardEnd, 1, promGuardPolicy{MaxRange: 192 * time.Hour, MaxPoints: 11000})
+	d := assessPromQuery(`up`, "range", promGuardEnd.Add(-30*24*time.Hour), promGuardEnd, time.Second, promGuardPolicy{MaxRange: 192 * time.Hour, MaxPoints: 11000})
 	require.Equal(t, promGuardBlock, d.Verdict)
 	assert.Equal(t, []promGuardReason{promGuardReasonRange, promGuardReasonPoints}, promGuardReasons(d))
 }
@@ -282,14 +282,14 @@ func TestGuardPrometheusQueryModes(t *testing.T) {
 	t.Run("unset mode allows everything", func(t *testing.T) {
 		config, buf := promGuardConfig("", 192*time.Hour, 10)
 		ctx := mcpgrafana.WithGrafanaConfig(context.Background(), config)
-		assert.NoError(t, guardPrometheusQuery(ctx, expr, "range", start, promGuardEnd, 10))
+		assert.NoError(t, guardPrometheusQuery(ctx, expr, "range", start, promGuardEnd, 10*time.Second))
 		assert.Empty(t, buf.String())
 	})
 
 	t.Run("shadow logs but passes", func(t *testing.T) {
 		config, buf := promGuardConfig(mcpgrafana.PrometheusGuardrailShadow, 192*time.Hour, 10)
 		ctx := mcpgrafana.WithGrafanaConfig(context.Background(), config)
-		assert.NoError(t, guardPrometheusQuery(ctx, expr, "range", start, promGuardEnd, 10))
+		assert.NoError(t, guardPrometheusQuery(ctx, expr, "range", start, promGuardEnd, 10*time.Second))
 		assert.Contains(t, buf.String(), "level=WARN")
 		assert.Contains(t, buf.String(), "would block")
 		assert.NotContains(t, buf.String(), "acme-secret")
@@ -298,7 +298,7 @@ func TestGuardPrometheusQueryModes(t *testing.T) {
 	t.Run("enforce returns guidance", func(t *testing.T) {
 		config, buf := promGuardConfig(mcpgrafana.PrometheusGuardrailEnforce, 192*time.Hour, 10)
 		ctx := mcpgrafana.WithGrafanaConfig(context.Background(), config)
-		err := guardPrometheusQuery(ctx, expr, "range", start, promGuardEnd, 10)
+		err := guardPrometheusQuery(ctx, expr, "range", start, promGuardEnd, 10*time.Second)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "Prometheus query guardrail")
 		assert.Contains(t, err.Error(), "11 points per series")
@@ -310,13 +310,13 @@ func TestGuardPrometheusQueryModes(t *testing.T) {
 	t.Run("enforce passes a query within budget", func(t *testing.T) {
 		config, _ := promGuardConfig(mcpgrafana.PrometheusGuardrailEnforce, 192*time.Hour, 11000)
 		ctx := mcpgrafana.WithGrafanaConfig(context.Background(), config)
-		assert.NoError(t, guardPrometheusQuery(ctx, expr, "range", start, promGuardEnd, 10))
+		assert.NoError(t, guardPrometheusQuery(ctx, expr, "range", start, promGuardEnd, 10*time.Second))
 	})
 
 	t.Run("enforce fails open on an unparseable expression", func(t *testing.T) {
 		config, _ := promGuardConfig(mcpgrafana.PrometheusGuardrailEnforce, 192*time.Hour, 11000)
 		ctx := mcpgrafana.WithGrafanaConfig(context.Background(), config)
-		assert.NoError(t, guardPrometheusQuery(ctx, `rate(x[$window])`, "range", start, promGuardEnd, 10))
+		assert.NoError(t, guardPrometheusQuery(ctx, `rate(x[$window])`, "range", start, promGuardEnd, 10*time.Second))
 	})
 }
 
@@ -329,11 +329,11 @@ func TestGuardPrometheusQueryUnknownModeWarnsOnce(t *testing.T) {
 	config, buf := promGuardConfig("enfore", 192*time.Hour, 0)
 	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), config)
 
-	require.Error(t, guardPrometheusQuery(ctx, `up`, "range", start, promGuardEnd, 60))
+	require.Error(t, guardPrometheusQuery(ctx, `up`, "range", start, promGuardEnd, 60*time.Second))
 	assert.Contains(t, buf.String(), "unrecognized Prometheus guardrail mode")
 
 	buf.Reset()
-	require.Error(t, guardPrometheusQuery(ctx, `up`, "range", start, promGuardEnd, 60))
+	require.Error(t, guardPrometheusQuery(ctx, `up`, "range", start, promGuardEnd, 60*time.Second))
 	assert.NotContains(t, buf.String(), "unrecognized Prometheus guardrail mode")
 }
 

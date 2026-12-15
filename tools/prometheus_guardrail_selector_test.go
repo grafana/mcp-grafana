@@ -52,7 +52,7 @@ func TestAssessPromQuerySelectors(t *testing.T) {
 			t.Run(queryType+"/"+tc.expr, func(t *testing.T) {
 				// Both numeric budgets disabled: the selector check is independent.
 				p := promGuardPolicy{RequireSelectiveLabels: true}
-				d := assessPromQuery(tc.expr, queryType, promGuardEnd.Add(-time.Hour), promGuardEnd, 60, p)
+				d := assessPromQuery(tc.expr, queryType, promGuardEnd.Add(-time.Hour), promGuardEnd, 60*time.Second, p)
 				require.NoError(t, d.ParseErr)
 				if tc.block {
 					require.Equal(t, promGuardBlock, d.Verdict)
@@ -61,7 +61,7 @@ func TestAssessPromQuerySelectors(t *testing.T) {
 					assert.Equal(t, promGuardAllow, d.Verdict)
 				}
 				p.RequireSelectiveLabels = false
-				assert.Equal(t, promGuardAllow, assessPromQuery(tc.expr, queryType, promGuardEnd, promGuardEnd, 60, p).Verdict)
+				assert.Equal(t, promGuardAllow, assessPromQuery(tc.expr, queryType, promGuardEnd, promGuardEnd, 60*time.Second, p).Verdict)
 			})
 		}
 	}
@@ -69,17 +69,17 @@ func TestAssessPromQuerySelectors(t *testing.T) {
 
 func TestPromSelectorGuidanceAndFailure(t *testing.T) {
 	p := promGuardPolicy{RequireSelectiveLabels: true, MaxRange: time.Hour, MaxPoints: 10}
-	d := assessPromQuery(`up`, "range", promGuardEnd.Add(-2*time.Hour), promGuardEnd, 1, p)
+	d := assessPromQuery(`up`, "range", promGuardEnd.Add(-2*time.Hour), promGuardEnd, time.Second, p)
 	assert.Equal(t, []promGuardReason{promGuardReasonSelector, promGuardReasonRange, promGuardReasonPoints}, promGuardReasons(d))
 	for _, expr := range []string{`up{job="api"}`, `up{job=~"api|worker"}`} {
 		require.Contains(t, d.Violations[0].Hint, expr)
 		_, err := promGuardParser.ParseExpr(expr)
 		require.NoError(t, err)
 	}
-	d = assessPromQuery(`rate(up[$window])`, "range", promGuardEnd.Add(-2*time.Hour), promGuardEnd, 1, p)
+	d = assessPromQuery(`rate(up[$window])`, "range", promGuardEnd.Add(-2*time.Hour), promGuardEnd, time.Second, p)
 	assert.Equal(t, []promGuardReason{promGuardReasonRange, promGuardReasonPoints}, promGuardReasons(d))
 	p.MaxRange, p.MaxPoints = 0, 0
-	d = assessPromQuery(`rate(up[$window])`, "instant", promGuardEnd, promGuardEnd, 60, p)
+	d = assessPromQuery(`rate(up[$window])`, "instant", promGuardEnd, promGuardEnd, 60*time.Second, p)
 	assert.Equal(t, promGuardUnknown, d.Verdict)
 	require.Error(t, d.ParseErr)
 }
@@ -101,7 +101,7 @@ func TestPromSelectorMetrics(t *testing.T) {
 			config := mcpgrafana.GrafanaConfigFromContext(ctx)
 			config.PrometheusGuardrailRequireSelectiveLabels = true
 			ctx = mcpgrafana.WithGrafanaConfig(ctx, config)
-			err := guardPrometheusQuery(ctx, tc.expr, "instant", promGuardEnd, promGuardEnd, 60)
+			err := guardPrometheusQuery(ctx, tc.expr, "instant", promGuardEnd, promGuardEnd, 60*time.Second)
 			if tc.wantError {
 				require.Error(t, err)
 			} else {
@@ -120,7 +120,7 @@ func TestPromSelectorMetrics(t *testing.T) {
 		config := mcpgrafana.GrafanaConfigFromContext(ctx)
 		config.PrometheusGuardrailRequireSelectiveLabels = true
 		ctx = mcpgrafana.WithGrafanaConfig(ctx, config)
-		require.Error(t, guardPrometheusQuery(ctx, `up`, "range", promGuardEnd.Add(-2*time.Hour), promGuardEnd, 1))
+		require.Error(t, guardPrometheusQuery(ctx, `up`, "range", promGuardEnd.Add(-2*time.Hour), promGuardEnd, time.Second))
 		assert.Equal(t, map[string]map[string]int64{"mcp.prometheus_guardrail.blocked": {"reason=selector": 1}}, promGuardCounts(t, reader))
 	})
 }
@@ -189,7 +189,7 @@ func BenchmarkPromSelectorAssessment(b *testing.B) {
 			p := promGuardPolicy{RequireSelectiveLabels: true}
 			b.ReportAllocs()
 			for b.Loop() {
-				assessPromQuery(expr, "instant", promGuardEnd, promGuardEnd, 60, p)
+				assessPromQuery(expr, "instant", promGuardEnd, promGuardEnd, 60*time.Second, p)
 			}
 		})
 	}
