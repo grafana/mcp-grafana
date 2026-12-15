@@ -343,9 +343,10 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		return nil, err
 	}
 	results := batch.results
-	chart, alternatives, code, mismatch := chooseDSChart(results, args.Type, args.Unit, args.Title.text())
+	summary := vizSummary(results)
+	chart, alternatives, code, mismatch := chooseDSChart(summary, args.Type, args.Unit, args.Title.text())
 	if mismatch == "" {
-		log.add("info", "chart", "chart", chart.Name, "cause", dsChartCause(args.Type, results, chart), "alternatives", strconv.Itoa(len(alternatives)))
+		log.add("info", "chart", "chart", chart.Name, "cause", dsChartCause(args.Type, summary, chart), "alternatives", strconv.Itoa(len(alternatives)))
 	}
 	if mismatch != "" {
 		return dsToolError(code, mismatch), nil
@@ -370,9 +371,7 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 				refIDs = append(refIDs, id)
 			}
 		}
-		if result.dataLines, err = vizDataLines(refIDs, results, batch.raw); err != nil {
-			return nil, err
-		}
+		result.dataLines = vizDataLines(refIDs, results, summary)
 	}
 	// The App links to Grafana when the Source knows a URL a browser can open (tool.27).
 	if url, err := grafanaBaseURLFromContext(ctx); err == nil {
@@ -549,8 +548,7 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 // (tool.18 to tool.23). If the frames have rows, they must fit the chart: a type that does not fit gives
 // type-mismatch (tool.20), and a pick falls back to the first chart that fits, or gives pick-mismatch (tool.68).
 // On a tool error, the third and fourth values are its code and message.
-func chooseDSChart(results map[string]vizResult, chartType dsChartType, unit, title string) (*vizChart, []dsAlternative, string, string) {
-	summary := vizSummary(results)
+func chooseDSChart(summary map[string]any, chartType dsChartType, unit, title string) (*vizChart, []dsAlternative, string, string) {
 	var fitting []string
 	for _, c := range vizCharts {
 		if vizFits(summary, c) {
@@ -584,11 +582,11 @@ func chooseDSChart(results map[string]vizResult, chartType dsChartType, unit, ti
 }
 
 // dsChartCause says who chose the chart: the type of the model, the pick rule, or the fallback of tool.68.
-func dsChartCause(chartType dsChartType, results map[string]vizResult, chart *vizChart) string {
+func dsChartCause(chartType dsChartType, summary map[string]any, chart *vizChart) string {
 	if chartType != "" {
 		return "type"
 	}
-	if picked := vizPick(vizSummary(results)); picked != nil && picked.Name == chart.Name {
+	if picked := vizPick(summary); picked != nil && picked.Name == chart.Name {
 		return "pick"
 	}
 	return "fits"

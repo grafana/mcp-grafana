@@ -168,20 +168,26 @@ func vizSummary(results map[string]vizResult) map[string]any {
 	return s
 }
 
-// vizResult is the part of an entry of the results object that the summary and the notes read. The columns stay raw,
+// vizResult is the part of an entry of the results object that the summary, the notes and the data lines read. The columns stay raw,
 // so a large response is not decoded value by value.
 type vizResult struct {
 	Error  string `json:"error"`
 	Frames []struct {
 		Schema struct {
-			Meta struct {
+			RefID *string `json:"refId"`
+			Meta  struct {
 				Type                       string `json:"type"`
 				PreferredVisualisationType string `json:"preferredVisualisationType"`
 				DataTopic                  string `json:"dataTopic"`
 			} `json:"meta"`
 			Fields []struct {
-				Name string `json:"name"`
-				Type string `json:"type"`
+				Name   string          `json:"name"`
+				Type   string          `json:"type"`
+				Labels json.RawMessage `json:"labels"`
+				Config struct {
+					DisplayName       string `json:"displayName"`
+					DisplayNameFromDS string `json:"displayNameFromDS"`
+				} `json:"config"`
 			} `json:"fields"`
 		} `json:"schema"`
 		Data struct {
