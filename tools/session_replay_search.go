@@ -13,7 +13,6 @@ import (
 	"time"
 
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
-	"github.com/grafana/mcp-grafana/v2/internal/datasource"
 )
 
 const (
@@ -33,7 +32,7 @@ var sessionIDInLogLine = regexp.MustCompile(`(?:^|\s)session_id="?([A-Za-z0-9_-]
 type FindSessionReplaysParams struct {
 	AppID              int                   `json:"app_id,omitempty" jsonschema:"description=The Faro app ID. Give this or app_name. Omit both when the stack has only one app."`
 	AppName            string                `json:"app_name,omitempty" jsonschema:"description=The name of the Faro app\\, for example 'Oak and Hearth'. Case does not matter."`
-	DatasourceUID      string                `json:"datasourceUid,omitempty" jsonschema:"description=The UID of the Loki datasource that stores the Faro events. Omit it when the stack has exactly one Loki datasource."`
+	DatasourceUID      string                `json:"datasourceUid,omitempty" jsonschema:"description=The UID of the datasource that stores the Faro events. Omit it to search every Pinot and Loki datasource of the stack."`
 	StartRFC3339       string                `json:"startRfc3339,omitempty" jsonschema:"description=Optionally\\, the start of the search in RFC3339 format (default: 24 hours before the end)"`
 	EndRFC3339         string                `json:"endRfc3339,omitempty" jsonschema:"description=Optionally\\, the end of the search in RFC3339 format (default: now)"`
 	Limit              int                   `json:"limit,omitempty" jsonschema:"default=10,description=The most sessions to return (default 10\\, at most 25)"`
@@ -55,8 +54,6 @@ type SessionReplayMatch struct {
 	StartTS         string  `json:"start_ts"`
 	EndTS           string  `json:"end_ts"`
 	DurationSeconds float64 `json:"duration_seconds"`
-	// GrafanaURL opens the session in the Frontend Observability app, where the replay also plays.
-	GrafanaURL string `json:"grafana_url,omitempty"`
 }
 
 type FindSessionReplaysResult struct {
@@ -81,7 +78,7 @@ var sessionsWithRecordingStarted = func(ctx context.Context, appID int, datasour
 	}
 	res, err := queryLokiLogs(ctx, QueryLokiLogsParams{
 		DatasourceUID: datasourceUID, LogQL: logql, StartRFC3339: start, EndRFC3339: end,
-		Limit: 100, Direction: "backward",
+		Limit: sessionSearchMaxRows, Direction: "backward",
 	})
 	if err != nil {
 		return nil, err
@@ -166,28 +163,6 @@ func sessionFilterClause(filters []SessionReplayFilter) (string, error) {
 	return clause.String(), nil
 }
 
-// defaultLokiDatasourceUID picks the one Loki datasource of the stack, or says which UIDs to choose from.
-func defaultLokiDatasourceUID(ctx context.Context) (string, error) {
-	list, err := datasource.List(ctx)
-	if err != nil {
-		return "", err
-	}
-	var uids []string
-	for _, ds := range list {
-		if ds.Type == "loki" {
-			uids = append(uids, ds.UID)
-		}
-	}
-	switch len(uids) {
-	case 0:
-		return "", fmt.Errorf("no Loki datasource found: give datasourceUid")
-	case 1:
-		return uids[0], nil
-	default:
-		return "", fmt.Errorf("the stack has several Loki datasources (%s): give datasourceUid", strings.Join(uids, ", "))
-	}
-}
-
 func findSessionReplays(ctx context.Context, args FindSessionReplaysParams) (*FindSessionReplaysResult, error) {
 	appID, err := resolveFaroApp(ctx, args.AppID, args.AppName)
 	if err != nil {
@@ -225,20 +200,13 @@ func findSessionReplays(ctx context.Context, args FindSessionReplaysParams) (*Fi
 		return nil, fmt.Errorf("startRfc3339 must be before endRfc3339")
 	}
 
-	filterClause, err := sessionFilterClause(args.Filters)
+	sources, err := resolveSessionSearchSources(ctx, args.DatasourceUID)
 	if err != nil {
 		return nil, err
 	}
-	uid := args.DatasourceUID
-	if uid == "" {
-		var err error
-		if uid, err = defaultLokiDatasourceUID(ctx); err != nil {
-			return nil, err
-		}
-	}
-	candidates, err := sessionsWithRecordingStarted(ctx, args.AppID, uid, start.Format(time.RFC3339), end.Format(time.RFC3339), filterClause)
+	candidates, err := searchSessionCandidates(ctx, sources, args, start, end)
 	if err != nil {
-		return nil, fmt.Errorf("search for sessions: %w", err)
+		return nil, err
 	}
 	if len(candidates) > sessionReplayMaxCandidates {
 		candidates = candidates[:sessionReplayMaxCandidates]
@@ -267,12 +235,6 @@ func findSessionReplays(ctx context.Context, args FindSessionReplaysParams) (*Fi
 	}
 	if len(result.Sessions) > 0 {
 		result.Tip = sessionReplayResultTip
-		if base, err := grafanaBaseURLFromContext(ctx); err == nil {
-			for i := range result.Sessions {
-				m := &result.Sessions[i]
-				m.GrafanaURL = fmt.Sprintf("%s/a/grafana-kowalski-app/apps/%d/sessions/%s", base, m.AppID, m.FaroSessionID)
-			}
-		}
 	}
 	switch {
 	case len(candidates) == 0 && len(args.Filters) > 0:
@@ -317,7 +279,7 @@ func latestRecording(ctx context.Context, appID int, sessionID string, minSecond
 
 var FindSessionReplays = mcpgrafana.MustTool(
 	"find_session_replays",
-	"Find Frontend Observability (Faro) sessions that have a finished recording, newest first, with the length of each recording. Searches the Faro events in Loki for one app and time range (default: the last 24 hours), then checks each session's recording. Skips recordings shorter than 5 seconds unless minDurationSeconds says otherwise. The optional filters narrow the sessions by session-wide fields such as browser_name, os_name, page_url or user_id, as on the sessions page. Each result carries the app_id and faro_session_id that a replay needs.",
+	"Find Frontend Observability (Faro) sessions that have a finished recording, newest first, with the length of each recording. Searches the stored Faro events for one app and time range (default: the last 24 hours), then checks each session's recording. Skips recordings shorter than 5 seconds unless minDurationSeconds says otherwise. The optional filters narrow the sessions by session-wide fields such as browser_name, os_name, page_url or user_id, as on the sessions page. Each result carries the app_id and faro_session_id that a replay needs.",
 	findSessionReplays,
 	mcpgrafana.WithTitleAnnotation("Find session replays"),
 	mcpgrafana.WithIdempotentHintAnnotation(true),
@@ -326,3 +288,34 @@ var FindSessionReplays = mcpgrafana.MustTool(
 	mcpgrafana.WithOpenWorldHintAnnotation(false),
 	mcpgrafana.RequiresPermissions(datasourceQuery...),
 )
+
+// searchSessionCandidates tries each source in order and returns the first non-empty list of session IDs. A source
+// that fails, or finds nothing, passes the search to the next one. When every source fails, it returns the first error.
+func searchSessionCandidates(ctx context.Context, sources []sessionSearchSource, args FindSessionReplaysParams, start, end time.Time) ([]string, error) {
+	var firstErr error
+	for _, source := range sources {
+		var candidates []string
+		var err error
+		if source.Type == pinotDatasourceType {
+			var clause string
+			if clause, err = pinotSessionFilterClause(args.Filters); err == nil {
+				candidates, err = sessionsWithRecordingStartedPinot(ctx, args.AppID, source.UID, start, end, clause)
+			}
+		} else {
+			var clause string
+			if clause, err = sessionFilterClause(args.Filters); err == nil {
+				candidates, err = sessionsWithRecordingStarted(ctx, args.AppID, source.UID, start.Format(time.RFC3339), end.Format(time.RFC3339), clause)
+			}
+		}
+		if err != nil {
+			if firstErr == nil {
+				firstErr = fmt.Errorf("search for sessions in %s datasource %s: %w", source.Type, source.UID, err)
+			}
+			continue
+		}
+		if len(candidates) > 0 {
+			return candidates, nil
+		}
+	}
+	return nil, firstErr
+}

@@ -53,7 +53,16 @@ func stubSessions(t *testing.T, ids ...string) *string {
 		return ids, nil
 	}
 	t.Cleanup(func() { sessionsWithRecordingStarted = previous })
+	stubSearchSource(t, sessionSearchSource{Type: "loki", UID: "loki"})
 	return clause
+}
+
+// stubSearchSource makes every search read from the given datasource, without a Grafana API.
+func stubSearchSource(t *testing.T, sources ...sessionSearchSource) {
+	t.Helper()
+	previous := resolveSessionSearchSources
+	resolveSessionSearchSources = func(context.Context, string) ([]sessionSearchSource, error) { return sources, nil }
+	t.Cleanup(func() { resolveSessionSearchSources = previous })
 }
 
 func TestFindSessionReplays(t *testing.T) {
@@ -77,16 +86,13 @@ func TestFindSessionReplays(t *testing.T) {
 		assert.Equal(t, 4, res.SessionsChecked)
 	})
 
-	t.Run("tells the model to show a table, ask which session to render, and links each session to Grafana", func(t *testing.T) {
+	t.Run("tells the model to show a table and ask which session to render", func(t *testing.T) {
 		res, err := findSessionReplays(ctx, FindSessionReplaysParams{AppID: 3, DatasourceUID: "loki"})
 		require.NoError(t, err)
 		assert.Contains(t, res.Tip, "table")
 		assert.Contains(t, res.Tip, "ask the user which session")
 		assert.Contains(t, res.Tip, "render_grafana_app")
 		assert.NotContains(t, res.Tip, "Link", "the table has no link column")
-		for _, session := range res.Sessions {
-			assert.Contains(t, session.GrafanaURL, "/a/grafana-kowalski-app/apps/3/sessions/"+session.FaroSessionID)
-		}
 	})
 
 	t.Run("honours the limit", func(t *testing.T) {
@@ -281,5 +287,4 @@ func TestFindSessionReplaysByAppName(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, res.Sessions, 1)
 	assert.Equal(t, 3, res.Sessions[0].AppID)
-	assert.Contains(t, res.Sessions[0].GrafanaURL, "/apps/3/sessions/a")
 }
