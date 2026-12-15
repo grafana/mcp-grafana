@@ -1062,7 +1062,7 @@ func TestTempoMetricsEmptyQuantileNote(t *testing.T) {
 	var body map[string]any
 	require.NoError(t, json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &body))
 	assert.Contains(t, body["note"], "floating-point")
-	assert.NotContains(t, body["note"], "last hour", "an explicit range must not get the default-window note")
+	assert.NotContains(t, body["note"], "default time range", "an explicit range must not get the default-window note")
 }
 
 func TestTempoAttributeValuesNotes(t *testing.T) {

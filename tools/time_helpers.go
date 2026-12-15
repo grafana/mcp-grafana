@@ -94,10 +94,10 @@ func resolveTimeRange(start, end string) (time.Time, time.Time, error) {
 }
 
 // defaultWindowNote tells the caller that an empty result covered only the
-// default last hour, so it is not read as "this data does not exist". startArg
+// default hour before end (now unless given), so it is not read as "this data does not exist". startArg
 // names the tool's start-time argument.
 func defaultWindowNote(startArg string) string {
-	return fmt.Sprintf("No results in the last hour, the default time range. Pass %s (e.g. 'now-24h') to search further back.", startArg)
+	return fmt.Sprintf("No results in the default time range, the hour before end. Pass %s (e.g. 'now-24h') to search further back.", startArg)
 }
 
 // withDefaultWindowNote wraps a listing handler so that an empty result from

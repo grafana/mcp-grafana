@@ -188,6 +188,7 @@ func TestResolveArgumentAliases(t *testing.T) {
 
 		// Left alone for the unknown-argument check.
 		{"unrelated", tempoSearch, []string{"foo"}, []string{"foo"}},
+		{"metric is not a Loki stream selector", lokiValues, []string{"metric"}, []string{"metric"}},
 		{"target already set", tempoTrace, []string{"trace_id", "traceId"}, []string{"traceId", "trace_id"}},
 		{"two guesses for one property", tempoTrace, []string{"traceId", "id"}, []string{"id", "traceId"}},
 		{"ambiguous target", props("start", "startTime"), []string{"from"}, []string{"from"}},

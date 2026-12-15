@@ -107,9 +107,11 @@ var argumentAliases = map[string][]string{
 	"attributename": {"labelname", "name"},
 	"name":          {"labelname"},
 
-	"metric":      {"matches", "matcher"},
-	"metricname":  {"matches", "matcher"},
-	"metricmatch": {"matches", "matcher"},
+	// A metric name is a valid Prometheus selector but not a Loki one, so
+	// these map only to Prometheus matches.
+	"metric":      {"matches"},
+	"metricname":  {"matches"},
+	"metricmatch": {"matches"},
 	"match":       {"matches", "matcher"},
 	"selector":    {"matches", "matcher"},
 
