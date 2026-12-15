@@ -49,6 +49,11 @@ func TestRunSinglePanelQuery_AutoIntervalVariable(t *testing.T) {
 			variable: map[string]interface{}{},
 		},
 		{
+			name: "auto saved by the scenes UI as $__auto", expr: "rate(q[$interval])",
+			start: "2024-01-15T10:00:00Z", end: "2024-01-15T11:00:00Z", want: "rate(q[2m])",
+			variable: map[string]interface{}{"current": map[string]interface{}{"text": "$__auto", "value": "$__auto"}},
+		},
+		{
 			name: "a fixed selection is left alone", expr: "rate(q[$interval])",
 			start: "2024-01-15T10:00:00Z", end: "2024-01-15T11:00:00Z", want: "rate(q[5m])",
 			variable: map[string]interface{}{"current": map[string]interface{}{"text": "5m", "value": "5m"}},
@@ -100,45 +105,50 @@ func TestRunSinglePanelQuery_AutoIntervalVariable(t *testing.T) {
 
 // grafanaCalculateInterval matches Grafana's rangeutil.calculateInterval output.
 func TestRunSinglePanelQuery_AutoIntervalVariableV2(t *testing.T) {
-	var sentExpr string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/api/datasources/uid/prometheus-uid":
-			_, _ = io.WriteString(w, `{"uid":"prometheus-uid","type":"prometheus"}`)
-		case "/api/ds/query":
-			var payload struct {
-				Queries []map[string]interface{} `json:"queries"`
-			}
-			require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
-			sentExpr = safeString(payload.Queries[0], "expr")
-			_ = json.NewEncoder(w).Encode(backend.QueryDataResponse{Responses: backend.Responses{"B": {}}})
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
+	// The scenes UI, which v2 dashboards come from, saves auto as "$__auto".
+	for _, current := range []string{"$__auto_interval_interval", "$__auto"} {
+		t.Run(current, func(t *testing.T) {
+			var sentExpr string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/api/datasources/uid/prometheus-uid":
+					_, _ = io.WriteString(w, `{"uid":"prometheus-uid","type":"prometheus"}`)
+				case "/api/ds/query":
+					var payload struct {
+						Queries []map[string]interface{} `json:"queries"`
+					}
+					require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+					sentExpr = safeString(payload.Queries[0], "expr")
+					_ = json.NewEncoder(w).Encode(backend.QueryDataResponse{Responses: backend.Responses{"B": {}}})
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
 
-	spec := map[string]interface{}{
-		"elements": map[string]interface{}{
-			"panel-7": map[string]interface{}{
-				"kind": "Panel",
-				"spec": v2PanelWithQuery("prometheus", map[string]interface{}{"expr": "rate(q[$interval])"}),
-			},
-		},
-		"variables": []interface{}{map[string]interface{}{
-			"kind": "IntervalVariable",
-			"spec": map[string]interface{}{
-				"name": "interval", "query": "1m,5m,1h", "auto": true, "auto_count": float64(200), "auto_min": "1s",
-				"current": map[string]interface{}{"text": "auto", "value": "$__auto_interval_interval"},
-			},
-		}},
+			spec := map[string]interface{}{
+				"elements": map[string]interface{}{
+					"panel-7": map[string]interface{}{
+						"kind": "Panel",
+						"spec": v2PanelWithQuery("prometheus", map[string]interface{}{"expr": "rate(q[$interval])"}),
+					},
+				},
+				"variables": []interface{}{map[string]interface{}{
+					"kind": "IntervalVariable",
+					"spec": map[string]interface{}{
+						"name": "interval", "query": "1m,5m,1h", "auto": true, "auto_count": float64(200), "auto_min": "1s",
+						"current": map[string]interface{}{"text": "auto", "value": current},
+					},
+				}},
+			}
+			_, err := runSinglePanelQuery(enforceTestCtx(server, false), singlePanelQueryParams{
+				DB: spec, IsV2: true, PanelID: 7, Start: "2024-01-15T10:00:00Z", End: "2024-01-15T11:00:00Z",
+			})
+			require.NoError(t, err)
+			assert.Equal(t, "rate(q[20s])", sentExpr)
+		})
 	}
-	_, err := runSinglePanelQuery(enforceTestCtx(server, false), singlePanelQueryParams{
-		DB: spec, IsV2: true, PanelID: 7, Start: "2024-01-15T10:00:00Z", End: "2024-01-15T11:00:00Z",
-	})
-	require.NoError(t, err)
-	assert.Equal(t, "rate(q[20s])", sentExpr)
 }
 
 func TestGrafanaCalculateInterval(t *testing.T) {
@@ -204,4 +214,28 @@ func runDatasourceTimeIntervalPanel(t *testing.T, panelInterval, minStep, expr s
 	_, err := runSinglePanelQuery(enforceTestCtx(server, false), singlePanelQueryParams{DB: db, PanelID: 1, Start: "2024-01-15T10:00:00Z", End: "2024-01-15T10:30:00Z"})
 	require.NoError(t, err)
 	return sentExpr
+}
+
+// get_dashboard_panel_queries reports the query run_panel_query would send, so an
+// auto interval variable resolves there too.
+func TestPreparePanelQueries_AutoIntervalVariable(t *testing.T) {
+	for _, current := range []string{"$__auto_interval_interval", "$__auto"} {
+		t.Run(current, func(t *testing.T) {
+			db := map[string]interface{}{
+				"templating": map[string]interface{}{"list": []interface{}{map[string]interface{}{
+					"name": "interval", "type": "interval", "auto": true, "query": "1m,5m,1h",
+					"current": map[string]interface{}{"text": "auto", "value": current},
+				}}},
+			}
+			queries := extractPanelQueries(map[string]interface{}{
+				"id": float64(1), "title": "rate",
+				"datasource": map[string]interface{}{"type": "prometheus", "uid": "prom-uid"},
+				"targets":    []interface{}{map[string]interface{}{"refId": "A", "expr": "rate(q[$interval])"}},
+			})
+			got, err := preparePanelQueries(db, DashboardPanelQueriesParams{Start: "2024-01-15T10:00:00Z", End: "2024-01-15T11:00:00Z"}, queries, extractDashboardVariables(db))
+			require.NoError(t, err)
+			require.Len(t, got, 1)
+			assert.Equal(t, "rate(q[2m])", got[0].ProcessedQuery)
+		})
+	}
 }
