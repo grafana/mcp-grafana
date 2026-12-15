@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -126,7 +127,9 @@ func fieldNumbers(values json.RawMessage) string {
 	lo, hi, last := math.Inf(1), math.Inf(-1), 0.0
 	jsonArrayEach(values, func(elem []byte) bool {
 		n, err := strconv.ParseFloat(string(elem), 64)
-		if err != nil {
+		// A number below the float64 range parses as 0 with ErrRange, as JSON.parse reads it; one above it is an
+		// infinity, so it counts as a null.
+		if err != nil && (!errors.Is(err, strconv.ErrRange) || math.IsInf(n, 0)) {
 			nulls++ // null: a NaN or an infinity comes as null too
 			return true
 		}

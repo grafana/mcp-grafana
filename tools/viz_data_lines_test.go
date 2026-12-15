@@ -24,3 +24,8 @@ func TestAppTextHasTheDataLinesBeforeTheDebugLines(t *testing.T) {
 		"Chart: timeseries. get_chart_options lists its options.\nData: 1 frames, 1 number fields, 0 rows.\ndebug\nnote",
 		appText("query_datasource", result, []string{"debug"}))
 }
+
+// A number below the float64 range is a point of 0, as JSON.parse reads it; one above it is an infinity, a null.
+func TestFieldNumbersOutOfRange(t *testing.T) {
+	assert.Equal(t, "2 points, 1 nulls, min 0, max 3, last 3", fieldNumbers([]byte(`[1e-400,1e400,3]`)))
+}
