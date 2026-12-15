@@ -18,21 +18,21 @@ let renderer: Promise<Renderer> | undefined;
  * script fills the icon cache of its own @grafana/ui (renderer.15). The other views never load it.
  * A failed read is not kept, so the next result reads again. Any other failure is kept.
  */
-export function loadRenderer(app: App): Promise<Renderer> {
-  renderer ??= readRenderer(app).catch((cause: unknown) => {
+export function loadRenderer(app: App, read: Read = (params) => app.readServerResource(params)): Promise<Renderer> {
+  renderer ??= readRenderer(app, read).catch((cause: unknown) => {
     if (cause instanceof ReadError) renderer = undefined;
     throw cause;
   });
   return renderer;
 }
 
-async function readRenderer(app: App): Promise<Renderer> {
+async function readRenderer(app: App, read: Read): Promise<Renderer> {
   if (!app.getHostCapabilities()?.serverResources) {
     throw new Error('This host cannot load the chart, because it does not pass resource reads to the server.');
   }
   let text: string;
   try {
-    text = scriptText(await app.readServerResource({ uri: VIZ_RENDERER_URI }));
+    text = scriptText(await read({ uri: VIZ_RENDERER_URI }));
   } catch (cause) {
     if (isNotFound(cause)) {
       // The App and the server come from different builds: a host kept an old App, or a deploy is in progress.
@@ -49,6 +49,7 @@ async function readRenderer(app: App): Promise<Renderer> {
 const rendererGlobal = () => (window as unknown as Record<string, unknown>)[VIZ_RENDERER_GLOBAL] as Renderer | undefined;
 
 type ReadResult = Awaited<ReturnType<App['readServerResource']>>;
+type Read = (params: Parameters<App['readServerResource']>[0]) => Promise<ReadResult>;
 
 /** The text of the Renderer resource in the read, as text or as a base64 blob. Only that URI is run. */
 function scriptText(result: ReadResult): string {

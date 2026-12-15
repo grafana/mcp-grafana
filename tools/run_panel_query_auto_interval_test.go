@@ -147,3 +147,61 @@ func TestGrafanaCalculateInterval(t *testing.T) {
 	assert.Equal(t, "1d", grafanaCalculateInterval(7*24*3600e9, 7, "10s"))
 	assert.Equal(t, "1y", grafanaCalculateInterval(10*365*24*3600e9, 2, "10s"))
 }
+
+// A panel that names its datasource's type skips the type lookup, but Grafana
+// still takes the datasource's timeInterval as the scrape interval: with 1m it
+// expands $__interval to 1m and $__rate_interval to 4m over 30 minutes. A panel
+// min interval of 30s lowers $__interval but not the scrape; a query Min step of
+// 2m replaces the scrape.
+func TestRunSinglePanelQuery_DatasourceTimeInterval(t *testing.T) {
+	both := "rate(q[$__rate_interval]) + rate(q[$__interval])"
+	for _, tt := range []struct {
+		name          string
+		panelInterval string
+		minStep       string
+		expr          string
+		want          string
+	}{
+		{"datasource scrape", "", "", both, "rate(q[4m]) + rate(q[1m])"},
+		{"panel interval 30s", "30s", "", both, "rate(q[4m]) + rate(q[30s])"},
+		{"min step 2m", "", "2m", "rate(q[$__rate_interval])", "rate(q[8m])"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.Equal(t, tt.want, runDatasourceTimeIntervalPanel(t, tt.panelInterval, tt.minStep, tt.expr))
+		})
+	}
+}
+
+func runDatasourceTimeIntervalPanel(t *testing.T, panelInterval, minStep, expr string) string {
+	var sentExpr string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/datasources/uid/prom-uid":
+			_, _ = io.WriteString(w, `{"uid":"prom-uid","type":"prometheus","jsonData":{"timeInterval":"1m"}}`)
+		case "/api/ds/query":
+			var payload struct {
+				Queries []map[string]interface{} `json:"queries"`
+			}
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+			sentExpr = safeString(payload.Queries[0], "expr")
+			_ = json.NewEncoder(w).Encode(backend.QueryDataResponse{Responses: backend.Responses{"A": {}}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	db := map[string]interface{}{
+		"panels": []interface{}{map[string]interface{}{
+			"id": float64(1), "title": "rate", "interval": panelInterval,
+			"datasource": map[string]interface{}{"type": "prometheus", "uid": "prom-uid"},
+			"targets": []interface{}{map[string]interface{}{
+				"refId": "A", "expr": expr, "interval": minStep,
+			}},
+		}},
+	}
+	_, err := runSinglePanelQuery(enforceTestCtx(server, false), singlePanelQueryParams{DB: db, PanelID: 1, Start: "2024-01-15T10:00:00Z", End: "2024-01-15T10:30:00Z"})
+	require.NoError(t, err)
+	return sentExpr
+}
