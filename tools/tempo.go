@@ -197,7 +197,7 @@ type QueryTempoMetricsParams struct {
 	Type          string `json:"type,omitempty" jsonschema:"enum=instant,enum=range,default=range,description=Query type: 'instant' returns a single value at the end of the time range; 'range' returns a time series. Default is 'range'."`
 	Start         string `json:"start,omitempty" jsonschema:"description=Start time (RFC3339 format). If not provided will search the past 1 hour."`
 	End           string `json:"end,omitempty" jsonschema:"description=End time (RFC3339 format). If not provided will search the past 1 hour."`
-	Step          string `json:"step,omitempty" jsonschema:"description=Range query resolution as a duration (e.g. '5m'). Defaults to one Tempo picks for the time range."`
+	Step          string `json:"step,omitempty" jsonschema:"description=Range query resolution as a duration (e.g. '5m'). Defaults to 1/60 of the time range."`
 }
 
 type GetTempoTraceParams struct {
@@ -415,6 +415,12 @@ func queryTempoMetrics(ctx context.Context, args QueryTempoMetricsParams) (*mcp.
 		if _, err := time.ParseDuration(args.Step); err != nil {
 			return mcpgrafana.NewToolResultError(fmt.Sprintf("invalid step %q: must be a duration such as '30s' or '5m'", args.Step)), nil
 		}
+	} else if queryType == "range" {
+		from, to, err := tempoTimeRange(args.Start, args.End)
+		if err != nil {
+			return mcpgrafana.NewToolResultError(err.Error()), nil
+		}
+		args.Step = tempoDefaultStep(from, to)
 	}
 
 	since := tempoDSQueryMetricsSince
@@ -479,6 +485,17 @@ func queryTempoMetrics(ctx context.Context, args QueryTempoMetricsParams) (*mcp.
 	}
 
 	return tempoToolResult(tempoMetricsNotes(body, args), resultType, "json"), nil
+}
+
+// tempoDefaultStepPoints is how many points a range query returns per series
+// when the caller gives no step. Tempo's own default is much finer (a 5s step
+// for half an hour), which makes results hundreds of kilobytes.
+const tempoDefaultStepPoints = 60
+
+// tempoDefaultStep returns a step that splits the range into about
+// tempoDefaultStepPoints points, in whole seconds and at least one second.
+func tempoDefaultStep(from, to time.Time) string {
+	return fmt.Sprintf("%ds", max(int64(to.Sub(from)/time.Second)/tempoDefaultStepPoints, 1))
 }
 
 // tempoHistogramFuncPattern matches the TraceQL metrics functions that bucket

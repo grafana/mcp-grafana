@@ -1026,6 +1026,27 @@ func TestTempoMetricsStep(t *testing.T) {
 	assert.True(t, result.IsError)
 }
 
+func TestTempoMetricsDefaultStep(t *testing.T) {
+	ts, cleanup, payload := tempoDSQueryServer(t, nil)
+	defer cleanup()
+	call := tempoTestContext(t, ts.URL)
+	args := map[string]any{
+		"datasourceUid": "test-tempo", "query": `{ } | rate()`,
+		"start": "2026-01-01T00:00:00Z", "end": "2026-01-01T00:30:00Z",
+	}
+
+	_, err := call(makeTempoRequest("query_tempo_metrics", args))
+	require.NoError(t, err)
+	assert.Equal(t, "30s", dsQueryOf(t, *payload)["step"], "a half-hour range gets 60 points")
+
+	args["type"] = "instant"
+	_, err = call(makeTempoRequest("query_tempo_metrics", args))
+	require.NoError(t, err)
+	assert.NotContains(t, dsQueryOf(t, *payload), "step", "instant queries take no step")
+
+	assert.Equal(t, "1s", tempoDefaultStep(time.Unix(0, 0), time.Unix(10, 0)))
+}
+
 func TestTempoMetricsEmptyQuantileNote(t *testing.T) {
 	ts, cleanup, _ := tempoDSQueryServer(t, nil)
 	defer cleanup()
