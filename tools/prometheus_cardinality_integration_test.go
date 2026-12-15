@@ -422,10 +422,14 @@ func TestPrometheusCardinalityHTTPIdentityIsolation(t *testing.T) {
 func TestPrometheusCardinalityBackendLookupFailureIsNotRetried(t *testing.T) {
 	var lookups atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/datasources/uid/missing" {
+		switch r.URL.Path {
+		case "/api/datasources/uid/missing":
+			lookups.Add(1)
+		case "/api/datasources", "/api/frontend/settings":
+			// Listing datasources to suggest UIDs in the not-found error.
+		default:
 			t.Errorf("unexpected request %s", r.URL.Path)
 		}
-		lookups.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte(`{"message":"not found"}`))

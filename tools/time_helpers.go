@@ -1,10 +1,15 @@
 package tools
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
 	"github.com/grafana/grafana-plugin-sdk-go/backend/gtime"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 )
 
 // timeParamHint returns the canonical phrase appended to time-parameter parse
@@ -86,4 +91,32 @@ func resolveTimeRange(start, end string) (time.Time, time.Time, error) {
 		}
 	}
 	return from, to, nil
+}
+
+// defaultWindowNote tells the caller that an empty result covered only the
+// default last hour, so it is not read as "this data does not exist". startArg
+// names the tool's start-time argument.
+func defaultWindowNote(startArg string) string {
+	return fmt.Sprintf("No results in the last hour, the default time range. Pass %s (e.g. 'now-24h') to search further back.", startArg)
+}
+
+// withDefaultWindowNote wraps a listing handler so that an empty result from
+// the default time range carries defaultWindowNote. defaulted reports whether
+// the call left the start time unset.
+func withDefaultWindowNote[T any](list func(context.Context, T) ([]string, error), startArg string, defaulted func(T) bool) func(context.Context, T) (*mcp.CallToolResult, error) {
+	return func(ctx context.Context, args T) (*mcp.CallToolResult, error) {
+		values, err := list(ctx, args)
+		if err != nil {
+			return nil, err
+		}
+		out, err := json.Marshal(values)
+		if err != nil {
+			return nil, err
+		}
+		result := mcpgrafana.NewToolResultText(string(out))
+		if len(values) == 0 && defaulted(args) {
+			result.Content = append(result.Content, &mcp.TextContent{Text: defaultWindowNote(startArg)})
+		}
+		return result, nil
+	}
 }
