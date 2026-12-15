@@ -229,13 +229,13 @@ var catalog = []category{
 	{name: "azuremonitor", description: "Azure Monitor: Query resource metrics and run KQL against Log Analytics and Resource Graph.", tools: []toolSpec{
 		query(QueryAzureLogAnalytics), query(QueryAzureResourceGraph), query(QueryAzureMonitorMetrics),
 	}},
-	{name: "examples", description: "Examples: Query example tools.", tools: []toolSpec{
-		read(GetQueryExamples),
+	{name: "examples", description: "Query schema: Describe the query object of any data source, with queries from dashboards.", tools: []toolSpec{
+		read(GetQuerySchema),
 	}},
 	{
 		name:               "sql",
-		description:        "SQL: Query supported SQL datasources (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery) via Grafana with macro substitution, schema discovery, and variable support.",
-		reducedDescription: "SQL: List tables and describe table schemas in SQL datasources (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery). Query execution is disabled.",
+		description:        "SQL: Query supported SQL datasources (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery, Trino) via Grafana with macro substitution, schema discovery, and variable support.",
+		reducedDescription: "SQL: List tables and describe table schemas in SQL datasources (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery, Trino). Query execution is disabled.",
 		tools: []toolSpec{
 			read(ListSQLDatabases), read(ListSQLTables), read(DescribeSQLTable),
 			writeQuery(QuerySQL),

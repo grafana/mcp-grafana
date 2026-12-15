@@ -45,7 +45,7 @@ The server does not expose dedicated measurement- or tag-listing tools. Instead,
 - **Flux (v2):** `from(bucket: "my-bucket") |> range(start: -1h) |> limit(n: 5)` to see available fields and tags on recent points.
 - **InfluxQL (v1):** `SHOW MEASUREMENTS`, `SHOW TAG KEYS FROM "cpu"`, `SHOW FIELD KEYS FROM "cpu"`.
 
-Use `get_query_examples` with `datasourceType: "influxdb"` to see more starter queries for both dialects.
+Use `get_query_schema` with the datasource UID to see the fields of an InfluxDB query object and queries for it from your dashboards.
 
 ## Next steps
 
