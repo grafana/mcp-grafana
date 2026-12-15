@@ -463,9 +463,10 @@ func extractPanelInfo(panel map[string]interface{}, queryIndex int) (*panelInfo,
 
 // resolveAutoIntervalVariables gives interval variables set to "auto" the value
 // Grafana computes for the query's time range. Grafana stores the selection as
-// "$__auto_interval_<name>" and fills it in from the range, the variable's step
-// count and its minimum interval; left as is, the placeholder reaches the
-// datasource as an invalid duration. The legacy $__auto_interval_<name> and
+// "$__auto_interval_<name>", or "$__auto" when saved from the scenes UI, and
+// fills it in from the range, the variable's step count and its minimum
+// interval; left as is, the placeholder reaches the datasource as an invalid
+// duration. The legacy $__auto_interval_<name> and
 // $__auto_interval references resolve to the same value.
 func resolveAutoIntervalVariables(db map[string]interface{}, values templateVariableValues, start, end string) {
 	from, err := parseTime(start)
@@ -494,8 +495,7 @@ func resolveAutoIntervalVariables(db map[string]interface{}, values templateVari
 			minimum = m
 		}
 		interval := grafanaCalculateInterval(to.Sub(from), steps, minimum)
-		placeholder := "$__auto_interval_" + name
-		if current := values[name]; len(current) == 1 && current[0] == placeholder {
+		if current := values[name]; len(current) == 1 && (current[0] == "$__auto_interval_"+name || current[0] == "$__auto") {
 			values[name] = []string{interval}
 		}
 		values["__auto_interval_"+name] = []string{interval}

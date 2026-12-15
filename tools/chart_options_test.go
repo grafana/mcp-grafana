@@ -102,11 +102,11 @@ func TestResolveListsNoDsqueryWithoutChartOptions(t *testing.T) {
 func TestAppTextHasTheChartLine(t *testing.T) {
 	text := "Sent the query_datasource result to the Grafana App. The view draws after this result.\n"
 	result := &QueryDatasourceResult{Chart: "barchart", notes: []string{"Query B failed: bad"}}
-	assert.Equal(t, text+"Chart: barchart. get_chart_options lists its options.\nQuery B failed: bad", appText("query_datasource", result))
+	assert.Equal(t, text+"Chart: barchart. get_chart_options lists its options.\nQuery B failed: bad", appText("query_datasource", result, nil))
 	result.listed = saveListing{dashboard: true}
-	assert.Equal(t, text+"Chart: barchart. get_chart_options lists its options. save_chart saves it to a dashboard.\nQuery B failed: bad", appText("query_datasource", result))
+	assert.Equal(t, text+"Chart: barchart. get_chart_options lists its options. save_chart saves it to a dashboard.\nQuery B failed: bad", appText("query_datasource", result, nil))
 	result.listed = saveListing{dashboard: true, noChartOptions: true}
-	assert.Equal(t, text+"Chart: barchart. save_chart saves it to a dashboard.\nQuery B failed: bad", appText("query_datasource", result))
+	assert.Equal(t, text+"Chart: barchart. save_chart saves it to a dashboard.\nQuery B failed: bad", appText("query_datasource", result, nil))
 }
 
 // A policy can deny get_chart_options and keep query_datasource. No text for the model then names the tool: the

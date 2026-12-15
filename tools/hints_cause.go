@@ -39,6 +39,10 @@ type promSelector struct {
 	matchers []*labels.Matcher
 }
 
+const findMetricNameAction = "Find the metric name with list_prometheus_metric_names."
+
+const checkLabelValuesAction = "Check label values with list_prometheus_label_values, or run each part of the query alone."
+
 // promEmptyCause explains an empty Prometheus result with at most two
 // index-only lookups: metric names, then the label names of one metric.
 // It returns nil when it cannot tell, and the caller falls back to generic hints.
@@ -112,7 +116,7 @@ func promEmptyCause(ctx context.Context, b promBackend, expr string, start, end 
 		return &EmptyCause{
 			Reason:  ReasonMetricNotFound,
 			Summary: fmt.Sprintf("Metric %s has no series in this range.", s.name),
-			Action:  "Find the metric name with list_prometheus_metric_names.",
+			Action:  findMetricNameAction,
 		}
 	}
 
@@ -126,7 +130,7 @@ func promEmptyCause(ctx context.Context, b promBackend, expr string, start, end 
 	return &EmptyCause{
 		Reason:  ReasonNoMatchingSeries,
 		Summary: "Every metric in the query has series in this range; label matchers, comparisons or vector matching removed them all.",
-		Action:  "Check label values with list_prometheus_label_values, or run each part of the query alone.",
+		Action:  checkLabelValuesAction,
 	}
 }
 

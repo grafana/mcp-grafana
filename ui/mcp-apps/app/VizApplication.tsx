@@ -1,5 +1,5 @@
 import { css } from '@emotion/css';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { type MutableRefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 
 import type { MessageRequest, RefreshRequest, RenderHandle, RenderState } from '../renderer/renderer.js';
@@ -9,6 +9,7 @@ import { QueryBlock, type QueryBlockQuery } from '../src/QueryBlock';
 import '../styles.css';
 import type { AppHostState } from './appHostState';
 import { ChartPicker } from './ChartPicker';
+import { DebugReport } from './DebugReport';
 import { SaveChart } from './SaveChart';
 import { VizMessageError } from './VizMessageError';
 import { vizQueryMessageText } from './vizMessage';
@@ -16,6 +17,7 @@ import { queryMeta } from './queryMeta';
 import { type SaveResult, saveKinds, savedTarget } from './vizSave';
 import type { Renderer } from './loadRenderer';
 import { buildVizSpec, shownChart, type VizArgs, type VizSpec, vizCharts, vizDatasourceLabel } from './vizSpec';
+import type { LogEntry, LogLevel } from './vizLog';
 
 /** The controls of the App in the Renderer toolbar: one row that gives up width first (renderer.81, renderer.89). */
 const toolbarStartClass = css({ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 });
@@ -79,6 +81,13 @@ export function VizApplication({ host }: { host: AppHostState }) {
   );
   // The last state of the Renderer. GrafanaApplication remounts this view for each call, which clears it.
   const [renderState, setRenderState] = useState<RenderState['state']>();
+  // The handle of the Renderer, for the image of the chart. RendererView sets it.
+  const renderHandle = useRef<RenderHandle | null>(null);
+  const imageFeedback: McpAppFeedback | undefined = !state.vizImage
+    ? undefined
+    : 'saving' in state.vizImage
+      ? { tone: 'info', message: 'Making the image of the chart…' }
+      : { tone: 'error', message: state.vizImage.error, onDismiss: { onClick: host.closeVizImage } };
   // state.38 to state.40: Ask in chat for the queries, while the chart is ready or has no data, when the Host takes
   // text and the text fits.
   const askQuery = useMemo(
@@ -176,7 +185,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
             ? { tone: 'error', message: loadFailure }
             : vizArgs && !viz
               ? { tone: 'info', message: state.status }
-              : (messageFeedback ?? saveFeedback)
+              : (imageFeedback ?? messageFeedback ?? saveFeedback)
       }
     >
       {vizArgs && (
@@ -204,7 +213,10 @@ export function VizApplication({ host }: { host: AppHostState }) {
             setRenderState(next.state);
             host.reportVizState(next, state.generation);
           }}
+          onLog={host.logViz}
+          logLevel={host.vizLogLevel()}
           onFailure={(message) => host.reportVizFailure(message, state.generation)}
+          handle={renderHandle}
         />
       ) : null}
       {controls &&
@@ -224,7 +236,17 @@ export function VizApplication({ host }: { host: AppHostState }) {
               onSave={host.saveViz}
               onSendToChat={sendSaveToChat}
               search={host.searchVizSave}
+              onDownloadImage={
+                renderState === 'ready' && state.downloads
+                  ? () => {
+                      const handle = renderHandle.current;
+                      if (handle && spec) void host.downloadVizImage(spec, () => handle.toImage());
+                    }
+                  : undefined
+              }
             />
+            {/* In each final state, also with no debug (state.46). */}
+            {renderState && <DebugReport onDownload={(dataValues) => host.downloadVizReport(spec, dataValues)} />}
           </>,
           toolbarStart,
         )}
@@ -246,7 +268,10 @@ function RendererView({
   message,
   toolbarStart,
   onState,
+  onLog,
+  logLevel,
   onFailure,
+  handle,
 }: {
   spec: VizSpec;
   load: () => Promise<Renderer>;
@@ -257,11 +282,15 @@ function RendererView({
   /** The element that the Renderer shows at the start of its toolbar (renderer.81). */
   toolbarStart: HTMLElement;
   onState: (state: RenderState) => void;
+  /** The log of the Renderer, and its lowest level (state.42). */
+  onLog: (entry: LogEntry) => void;
+  logLevel: LogLevel;
   /** A failed load, render or update, for the model; the banner and AppErrorBoundary show it to the user. */
   onFailure: (message: string) => void;
+  /** Holds the handle from render to destroy. */
+  handle: MutableRefObject<RenderHandle | null>;
 }) {
   const el = useRef<HTMLDivElement>(null);
-  const handle = useRef<RenderHandle | null>(null);
   // The spec to draw when the module loads, if it changed while the module was loading.
   const latest = useRef(spec);
   const [failure, setFailure] = useState<Error>();
@@ -281,7 +310,10 @@ function RendererView({
           const onRefresh = refresh();
           const onMessage = message();
           try {
+            // The pinned Renderer has no onLog yet; a Renderer of contract 1.31 or later reads it (state.42).
+            const log = { onLog, logLevel } as Record<string, unknown>;
             handle.current = render(el.current, latest.current, {
+              ...log,
               onState,
               ...(onRefresh && {
                 onRefresh: (request: RefreshRequest) => {

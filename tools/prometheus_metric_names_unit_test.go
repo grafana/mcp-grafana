@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/grafana/grafana-openapi-client-go/models"
+	"github.com/prometheus/prometheus/model/labels"
 	"github.com/prometheus/prometheus/promql/parser"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -38,6 +39,7 @@ func TestListPrometheusMetricNamesDiscovery(t *testing.T) {
 				{name: "anchored", regex: "^b_", fetch: 10, expected: names[1:2]},
 				{name: "alternation", regex: "cpu|errors", fetch: 10, expected: []string{names[0], names[2]}},
 				{name: "matches empty string", regex: ".*", fetch: 10, expected: names[:10]},
+				{name: "anchored match all", regex: "^.*$", fetch: 10, expected: names[:10]},
 				{name: "no matches", regex: "missing", fetch: 10, expected: []string{}},
 				{name: "beyond results", limit: 2, page: 7, fetch: 14, expected: []string{}},
 				{name: "maximum fetch", limit: 10000, fetch: 10000, expected: names},
@@ -69,6 +71,17 @@ func TestListPrometheusMetricNamesDiscovery(t *testing.T) {
 								require.Len(t, r.Form["match[]"], 1)
 								matchers, err := parser.NewParser(parser.Options{}).ParseMetricSelector(r.Form.Get("match[]"))
 								require.NoError(t, err)
+								// Grafana Cloud Metrics (Mimir) rejects a selector without a regex matcher that
+								// excludes the empty string, such as {__name__!="",__name__=~".*"}.
+								nonEmptyRegex := false
+								for _, matcher := range matchers {
+									nonEmptyRegex = nonEmptyRegex || (matcher.Type == labels.MatchRegexp && !matcher.Matches(""))
+								}
+								if !nonEmptyRegex {
+									w.WriteHeader(http.StatusBadRequest)
+									_ = json.NewEncoder(w).Encode(map[string]interface{}{"status": "error", "errorType": "bad_data", "error": "match[] must contain at least one non-empty matcher"})
+									return
+								}
 								matches = []string{}
 								for _, name := range names {
 									matched := true
