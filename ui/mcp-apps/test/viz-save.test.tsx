@@ -661,7 +661,7 @@ describe('refused save', () => {
 describe('options on a switch (fixtures.46)', () => {
   const args = readVizFixture('options', 'args.json');
   const result = { ...readVizFixture('options', 'result.json'), save: { available: true } };
-  const { options: _options, fieldConfig: _fieldConfig, ...bare } = args;
+  const { preset: _preset, options: _options, fieldConfig: _fieldConfig, ...bare } = args;
 
   it('saves no options for an alternative, and the options again after a switch back', async () => {
     const save = vi.fn(async (_args: Record<string, unknown>) => ({
