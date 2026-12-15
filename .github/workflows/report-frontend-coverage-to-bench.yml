@@ -14,11 +14,11 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - uses: actions/checkout@v6.1.0
         with:
           ref: main
           persist-credentials: false
-      - uses: ./.github/actions/setup-mise
+      - uses: $/.github/actions/setup-mise
         with:
           tools: node pnpm
       - name: Install frontend dependencies
@@ -32,7 +32,7 @@ jobs:
           node scripts/bench/coverage-report.mjs ui/mcp-apps/coverage/coverage-summary.json ui/mcp-apps/coverage/bench-summary.json
           echo "BENCH_SERVICE_VERSION=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
       - name: Set up Grafana Bench
-        uses: ./.github/actions/setup-bench
+        uses: $/.github/actions/setup-bench
       - name: Set up shared Bench reporting credentials
         uses: grafana/grafana-bench/.github/actions/setup-grafana-bench@a7a70812cd7247a3494bb6466de1566dd34e385f
         with:
@@ -49,7 +49,7 @@ jobs:
             ui/mcp-apps/coverage/bench-summary.json
       - name: Retain coverage reports
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@v7.0.2
         with:
           name: frontend-coverage-dataviz
           path: ui/mcp-apps/coverage/

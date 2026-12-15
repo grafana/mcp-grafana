@@ -32,7 +32,7 @@ jobs:
         dockerfile: [Dockerfile, Dockerfile.alpine]
     steps:
       - name: Checkout
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        uses: actions/checkout@v5.1.0
         with:
           persist-credentials: false
 
@@ -47,7 +47,7 @@ jobs:
           cp -- "$TARGET" docksec-target/
 
       - name: Run DockSec
-        uses: OWASP/DockSec@d52c8e928552dc39003abda21ac6bc4662b06c39 # v2026.9.21
+        uses: OWASP/DockSec@v2026.9.21
         with:
           dockerfile: docksec-target/${{ matrix.dockerfile }}
           scan_only: 'true'
@@ -59,7 +59,7 @@ jobs:
         # upload would fail every time, turning a routine fork contribution into a red
         # required check. Skip it there instead of forcing a failure.
         if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
+        uses: github/codeql-action/upload-sarif@v4.39.5
         with:
           sarif_file: docksec-results
           category: docksec-${{ matrix.dockerfile }}
