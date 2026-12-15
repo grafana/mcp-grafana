@@ -34,7 +34,7 @@ func runQueryDatasource(t *testing.T, arguments, response string) (*mcp.CallTool
 		case "/api/ds/query":
 		case "/api/datasources/uid/prom":
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"uid":"prom","name":"Prometheus"}`))
+			_, _ = w.Write([]byte(`{"uid":"prom","name":"Prometheus","type":"prometheus"}`))
 			return
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -48,7 +48,7 @@ func runQueryDatasource(t *testing.T, arguments, response string) (*mcp.CallTool
 	t.Cleanup(grafana.Close)
 	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: grafana.URL})
 	ctx = mcpgrafana.WithGrafanaClient(ctx, mcpgrafana.NewGrafanaClient(ctx, grafana.URL, "", nil))
-	result, err := QueryDatasource.Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
+	result, err := newQueryDatasource(saveListing{}).Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
 		Name: "query_datasource", Arguments: json.RawMessage(arguments),
 	}})
 	return result, posted, err
@@ -317,6 +317,12 @@ func TestQueryDatasourceNoUnitHasNoFieldConfig(t *testing.T) {
 	body, err := json.Marshal(result.StructuredContent)
 	require.NoError(t, err)
 	assert.NotContains(t, string(body), "fieldConfig")
+}
+
+func TestQueryDatasourceOffsetGuidanceWithoutPrometheusTools(t *testing.T) {
+	result, _, err := runQueryDatasource(t, `{"datasourceUid":"prom","queries":[{"refId":"A","expr":"up offset 1h"}]}`, `{"results":{"A":{"frames":[]}}}`)
+	require.NoError(t, err)
+	require.Contains(t, appText("query_datasource", result.StructuredContent, nil), "Query A: The query uses an offset or @ modifier")
 }
 
 func TestQueryDatasourceNoRowsDoesNotCheckType(t *testing.T) {
