@@ -189,15 +189,20 @@ func TestGetQuerySchemaFromSourceMap(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(examples), "\n")
 	require.Equal(t, []string{
 		`{"format":1,"rawSQL":"SELECT a FROM t WHERE x < 1","refId":"A"}`,
-		`{"format":1,"rawSQL":"SELECT 2","refId":"A","table":"t"}`,
+		`{"format":1,"rawSQL":"SELECT 2","refId":"B","table":"t"}`,
 	}, lines, "own data source first, one per shape, HTML not escaped, too long and upload queries left out")
 
-	var other map[string]any
-	require.NoError(t, json.Unmarshal([]byte(lines[1]), &other))
+	// The examples can be sent together as they are, to this data source.
+	var shown []map[string]any
+	for _, line := range lines {
+		var q map[string]any
+		require.NoError(t, json.Unmarshal([]byte(line), &q))
+		shown = append(shown, q)
+	}
 	now := time.Now()
-	prepared, err := prepareDSQueries("acme1", []map[string]any{other}, now.Add(-time.Hour), now)
+	prepared, err := prepareDSQueries("acme1", shown, now.Add(-time.Hour), now)
 	require.NoError(t, err)
-	assert.Equal(t, map[string]any{"uid": "acme1"}, prepared[0]["datasource"])
+	assert.Equal(t, map[string]any{"uid": "acme1"}, prepared[1]["datasource"])
 
 	// The source map is read once per plugin version.
 	_, err = f.call(srv, GetQuerySchemaParams{DatasourceUID: "acme1"})
@@ -408,17 +413,19 @@ func TestQueryDatasourceEmptyQueryNote(t *testing.T) {
 	assert.NotContains(t, text("rendering", "dsquery"), "get_query_schema")
 }
 
-func TestPrometheusNotesQueries(t *testing.T) {
-	var queries []map[string]any
-	for _, line := range strings.Split(prometheusNotes, "\n") {
-		if example, ok := strings.CutPrefix(line, "Example: "); ok {
-			var query map[string]any
-			require.NoError(t, json.Unmarshal([]byte(example), &query))
-			queries = append(queries, query)
+func TestQueryNotesExamplesRun(t *testing.T) {
+	for dsType, notes := range queryNotes {
+		var queries []map[string]any
+		for _, line := range strings.Split(notes, "\n") {
+			if example, ok := strings.CutPrefix(line, "Example: "); ok {
+				var query map[string]any
+				require.NoError(t, json.Unmarshal([]byte(example), &query), dsType)
+				queries = append(queries, query)
+			}
 		}
+		require.NotEmpty(t, queries, dsType)
+		now := time.Now()
+		_, err := prepareDSQueries("uid", queries, now.Add(-time.Hour), now)
+		require.NoError(t, err, "%s: the examples can be sent as they are", dsType)
 	}
-	require.Len(t, queries, 2)
-	now := time.Now()
-	_, err := prepareDSQueries("prom", queries, now.Add(-time.Hour), now)
-	require.NoError(t, err)
 }

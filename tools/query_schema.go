@@ -521,11 +521,7 @@ func dashboardExamples(ctx context.Context, g grafanaGetter, uid, dsType, queryT
 			if target["queryType"] == "upload" || (queryType != "" && target["queryType"] != queryType) {
 				continue
 			}
-			if len(target) == 0 || q.RefID == "" {
-				continue
-			}
-			target["refId"] = q.RefID
-			if len(exampleJSON(target)) > maxExampleBytes {
+			if len(target) == 0 || len(exampleJSON(target)) > maxExampleBytes {
 				continue
 			}
 			found = append(found, candidate{target, own})
@@ -539,6 +535,9 @@ func dashboardExamples(ctx context.Context, g grafanaGetter, uid, dsType, queryT
 	for _, c := range found {
 		if shape := targetShape(c.target); !shapes[shape] && len(out) < maxSchemaExamples {
 			shapes[shape] = true
+			// Panels mostly all use A: number the examples afresh, so that
+			// they can be sent together as they are.
+			c.target["refId"] = string(rune('A' + len(out)))
 			out = append(out, c.target)
 		}
 	}
@@ -551,7 +550,7 @@ func exampleTarget(target map[string]any) map[string]any {
 	out := make(map[string]any, len(target))
 	for k, v := range target {
 		switch k {
-		case "hide", "key", "datasourceId":
+		case "hide", "key", "datasourceId", "refId":
 			continue
 		}
 		out[k] = v
