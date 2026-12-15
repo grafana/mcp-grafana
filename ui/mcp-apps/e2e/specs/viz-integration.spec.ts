@@ -715,7 +715,7 @@ test('Save > Download as PNG saves the image of the Renderer, and tells the mode
   await expect.poll(async () => (await events(page, 'download-file')).length).toBe(1);
   const [{ contents }] = await events(page, 'download-file');
   expect(contents).toHaveLength(1);
-  expect(contents[0].resource).toMatchObject({ uri: 'file:///chart.png', mimeType: 'image/png' });
+  expect(contents[0].resource).toMatchObject({ uri: 'file:///grafana-echartscartesian-panel.png', mimeType: 'image/png' });
   const png = Buffer.from(contents[0].resource.blob, 'base64');
   expect(png.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
   expect(png.readUInt32BE(16)).toBeGreaterThan(0);
