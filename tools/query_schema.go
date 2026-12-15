@@ -24,7 +24,9 @@ type GetQuerySchemaParams struct {
 }
 
 const (
-	// querySchemaMaxBytes caps the query model in a result.
+	// querySchemaMaxBytes caps the query model in a result. It is a soft
+	// limit: the first declaration is always shown in full, so a large one
+	// asked for by name can go a little past it.
 	querySchemaMaxBytes = 4096
 	// sourceMapMaxBytes caps a plugin's source map. The largest seen is about 9 MB.
 	sourceMapMaxBytes = 16 << 20
