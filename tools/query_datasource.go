@@ -337,7 +337,10 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		return nil, err
 	}
 	results := batch.results
-	chart, alternatives, mismatch := chooseDSChart(results, args.Type, args.Unit, args.Title.text())
+	chart, alternatives, code, mismatch := chooseDSChart(results, args.Type, args.Unit, args.Title.text())
+	if mismatch == "" {
+		log.add("info", "chart", "chart", chart.Name, "cause", dsChartCause(args.Type, results, chart), "alternatives", strconv.Itoa(len(alternatives)))
+	}
 	if mismatch != "" {
 		return dsToolError(code, mismatch), nil
 	}
@@ -451,6 +454,7 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 			}
 		}
 	}
+	queryStart := time.Now()
 	status, body, err := doDSQueryRaw(ctx, client, baseURL, map[string]any{
 		"queries": queries,
 		"from":    string(cmp.Or(fromExpr, defaultDSFrom)),
@@ -461,6 +465,12 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 	}
 	batch := &grafanaBatchResult{capturedAt: dsNow().UnixMilli()}
 	batch.results, batch.raw, err = decodeDSResults(body)
+	frames := 0
+	for _, r := range batch.results {
+		frames += len(r.Frames)
+	}
+	vizDebugLogFrom(ctx).add("info", "queried", "queries", strconv.Itoa(len(queries)), "status", strconv.Itoa(status),
+		"took", fmt.Sprintf("%dms", time.Since(queryStart).Milliseconds()), "results", strconv.Itoa(len(batch.results)), "frames", strconv.Itoa(frames))
 	if status != http.StatusOK && (err != nil || len(batch.results) == 0) {
 		return nil, fmt.Errorf("querying data source %s: %w", uid, dsQueryStatusError(status, body))
 	}
