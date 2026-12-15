@@ -127,7 +127,7 @@ On the streamable-http transport, callers can select a Grafana instance for each
 
 For a large fleet selected by a proxy, `GRAFANA_ALLOW_URL_OVERRIDE=true` enables selection without listing every instance in `GRAFANA_ALLOWED_URLS`. The deployment controls in the warning above still apply. The proxy must send both `X-Grafana-URL: <target base URL>` and `X-Grafana-Service-Account-Token: <token for that target>` on each MCP request. The deprecated `X-Grafana-API-Key` header also works. The server uses the token from that request and does not send its environment Grafana credentials to a selected target. If caller authentication is configured, the `Authorization` header carries the separate MCP caller token.
 
-Without `--allowed-grafana-urls`, the server logs a security error at startup. Outbound Grafana requests are pinned to the selected base URL, including across redirects. Selection does not work over SSE, which does not pass per-request headers to tool calls; a selected URL there is used without the caller's token, so the calls fail.
+Without `--allowed-grafana-urls`, the server logs a security error at startup. Outbound Grafana requests are pinned to the selected base URL, including across redirects. One request goes elsewhere: `get_query_schema` downloads a plugin's source map from the https address that Grafana's plugin settings give, usually the plugin CDN, without credentials and without following redirects. The allowlist does not apply to it; disable the `examples` category to prevent it. Selection does not work over SSE, which does not pass per-request headers to tool calls; a selected URL there is used without the caller's token, so the calls fail.
 
 ## Configure debug and logging
 
@@ -155,9 +155,9 @@ Refer to [Anonymous usage statistics](../../anonymous-usage-statistics/) for the
 - `--config`: Path to a YAML file that selects tools. Tool flags that you set explicitly override the file, except `--enable-write-tools` and `--enable-query`, which add to the file's `allow` list. Overrides the `GRAFANA_MCP_CONFIG` environment variable. Refer to [Select tools with a configuration file](../enable-and-disable-tools/#select-tools-with-a-configuration-file).
 - `--enabled-tools`: Comma-separated list of enabled tool **categories**. The default is exactly:
 
-  `search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,dsquery,snapshot,plugin,api,config,provisioning,docs,user`
+  `search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,dsquery,examples,snapshot,plugin,api,config,provisioning,docs,user`
 
-  Categories **not** in that default string are off until you add them, including: `admin`, `agento11y`, `assistant`, `dbo11y`, `elasticsearch`, `errortracking`, `cloudwatch`, `xray`, `cloudlogging`, `azuremonitor`, `examples`, `sql`, `influxdb`, `quickwit`, and `runpanelquery`. Pass a full comma-separated list to replace the default entirely, or use `--disable-*` flags to turn off pieces of the default set. Back-compat aliases `clickhouse`, `snowflake`, and `athena` map to `sql`; `proxied` maps to `tempo`.
+  Categories **not** in that default string are off until you add them, including: `admin`, `agento11y`, `assistant`, `dbo11y`, `elasticsearch`, `errortracking`, `cloudwatch`, `xray`, `cloudlogging`, `azuremonitor`, `sql`, `influxdb`, `quickwit`, and `runpanelquery`. Pass a full comma-separated list to replace the default entirely, or use `--disable-*` flags to turn off pieces of the default set. Back-compat aliases `clickhouse`, `snowflake`, and `athena` map to `sql`; `proxied` maps to `tempo`.
 
 - `--disable-search`: Disable search tools.
 - `--disable-datasource`: Disable datasource tools.
@@ -185,7 +185,7 @@ Refer to [Anonymous usage statistics](../../anonymous-usage-statistics/) for the
 - `--disable-xray`: Disable AWS X-Ray tools.
 - `--disable-cloudlogging`: Disable Google Cloud Logging tools.
 - `--disable-azuremonitor`: Disable Azure Monitor tools.
-- `--disable-examples`: Disable query examples tools.
+- `--disable-examples`: Disable the query schema tool.
 - `--disable-sql`: Disable SQL datasource tools (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery, Trino). Aliases `--disable-clickhouse`, `--disable-snowflake`, `--disable-athena` also work.
 - `--disable-runpanelquery`: Disable run panel query tools.
 - `--disable-graphite`: Disable Graphite tools.
