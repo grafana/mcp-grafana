@@ -29,3 +29,15 @@ func TestAppTextHasTheDataLinesBeforeTheDebugLines(t *testing.T) {
 func TestFieldNumbersOutOfRange(t *testing.T) {
 	assert.Equal(t, "2 points, 1 nulls, min 0, max 3, last 3", fieldNumbers([]byte(`[1e-400,1e400,3]`)))
 }
+
+// A number field with enums is a string, as the summary counts it, so it gets no field line (tool.55).
+func TestDataLinesSkipANumberFieldWithEnums(t *testing.T) {
+	results, _, err := decodeDSResults([]byte(`{"results":{"A":{"frames":[{"schema":{"refId":"A","fields":[` +
+		`{"name":"state","type":"number"},{"name":"value","type":"number"}]},` +
+		`"data":{"values":[[0,1],[2,3]],"enums":[["ok","down"],null]}}]}}}`))
+	assert.NoError(t, err)
+	assert.Equal(t, []string{
+		"Data: 1 frames, 1 number fields, 2 rows.",
+		`2 points, 0 nulls, min 2, max 3, last 3: "A" "value" {}`,
+	}, vizDataLines([]string{"A"}, results, vizSummary(results)))
+}
