@@ -179,7 +179,7 @@ func TestQueryDatasourceInvalidOptions(t *testing.T) {
 
 func TestQueryDatasourceOptionsNeedType(t *testing.T) {
 	_, err := queryDatasourceWith(context.Background(), QueryDatasourceParams{
-		DatasourceUID: "prom", Queries: []map[string]any{{"refId": "A"}}, Options: map[string]any{"stacking": "normal"},
+		datasourceValuesParams: datasourceValuesParams{DatasourceUID: "prom", Queries: []map[string]any{{"refId": "A"}}}, Options: map[string]any{"stacking": "normal"},
 	}, saveListing{})
 	require.ErrorContains(t, err, "need type")
 }

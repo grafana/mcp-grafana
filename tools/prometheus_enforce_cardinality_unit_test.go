@@ -108,7 +108,7 @@ func TestDatasourceCardinalityRefusesBeforeQuery(t *testing.T) {
 	}))
 	defer server.Close()
 	ctx := mcpgrafana.WithGrafanaConfig(mockDatasourcesCtx(server), mcpgrafana.GrafanaConfig{URL: server.URL, PrometheusGuardrailMode: "enforce", PrometheusGuardrailMaxMetricCardinality: 100000})
-	_, err := queryDatasourceWith(ctx, QueryDatasourceParams{DatasourceUID: "prometheus", Queries: []map[string]any{{"refId": "A", "expr": "http_requests_total"}}}, saveListing{})
+	_, err := queryDatasourceWith(ctx, QueryDatasourceParams{datasourceValuesParams: datasourceValuesParams{DatasourceUID: "prometheus", Queries: []map[string]any{{"refId": "A", "expr": "http_requests_total"}}}}, saveListing{})
 	require.ErrorContains(t, err, "100001 series")
 	require.EqualValues(t, 1, probes.Load())
 	require.Zero(t, posts.Load())

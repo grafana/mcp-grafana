@@ -90,10 +90,9 @@ type Selection struct {
 
 type resolvedCategory struct {
 	*category
-	reduced       bool
-	listed        bool
-	hostsViewer   bool
-	appSourceOnly bool
+	reduced     bool
+	listed      bool
+	hostsViewer bool
 }
 
 // Resolve picks, for every tool in an enabled category, the most capable
@@ -133,12 +132,8 @@ func Resolve(p Policy) Selection {
 				continue
 			}
 			tool := spec.variants[picked].tool
-			if spec.kind == appSource || spec.kind == appSourceOnly {
+			if spec.kind == appSource {
 				sources = append(sources, tool)
-			}
-			if spec.kind == appSourceOnly {
-				r.appSourceOnly = true
-				continue
 			}
 			if spec.kind == appCompanion {
 				if tool.Tool.Name == SaveChart.Tool.Name {
@@ -171,11 +166,14 @@ func Resolve(p Policy) Selection {
 		}
 	}
 	for _, r := range resolved {
-		exposed := r.listed || viewerBuilt && (r.hostsViewer || r.appSourceOnly)
+		exposed := r.listed || viewerBuilt && r.hostsViewer
 		if !exposed {
 			continue
 		}
 		description := r.description
+		if r.name == "dsquery" && !viewerBuilt {
+			description = "Data source queries: Get values directly with query_datasource."
+		}
 		if r.reduced && r.reducedDescription != "" {
 			description = r.reducedDescription
 		}
@@ -208,6 +206,10 @@ func (s Selection) Register(srv *mcp.Server) {
 // the model can call. It lists save_chart only next to a render_grafana_app that draws query_datasource (save.26).
 // Then query_datasource tells the App that the user can save (tool.51).
 func withListing(tools, sources []mcpgrafana.Tool, listed saveListing) ([]mcpgrafana.Tool, []mcpgrafana.Tool) {
+	if direct := slices.IndexFunc(tools, func(t mcpgrafana.Tool) bool { return t.Tool.Name == queryDatasourceValues.Tool.Name }); direct >= 0 {
+		tools = slices.Clone(tools)
+		tools[direct] = newDatasourceValues(listed)
+	}
 	i := slices.IndexFunc(sources, func(t mcpgrafana.Tool) bool { return t.Tool.Name == QueryDatasource.Tool.Name })
 	if i < 0 {
 		return tools, sources

@@ -398,6 +398,7 @@ var rbacFixtures = map[string]rbacFixture{
 		},
 	},
 
+	"query_datasource":                {args: map[string]any{"datasourceUid": rbacPrometheusUID, "queries": []map[string]any{{"refId": "A", "expr": "vector(1)", "instant": true}}}},
 	"query_prometheus":                {args: map[string]any{"datasourceUid": rbacPrometheusUID, "expr": "vector(1)", "endTime": "now", "queryType": "instant"}},
 	"render_grafana_app":              {args: map[string]any{"toolName": "query_prometheus", "arguments": map[string]any{"datasourceUid": rbacPrometheusUID, "expr": "vector(1)", "endTime": "now", "queryType": "instant"}}},
 	"query_prometheus_histogram":      {args: map[string]any{"datasourceUid": rbacPrometheusUID, "metric": "mcp_rbac_test", "percentile": 95, "endTime": "now"}},

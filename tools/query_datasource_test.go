@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -498,6 +499,18 @@ func TestDatasourceExecutionParity(t *testing.T) {
 	}
 }
 
+func TestQueryDatasourceDirectReturnsValues(t *testing.T) {
+	args, err := os.ReadFile("testdata/direct-query/values-args.json")
+	require.NoError(t, err)
+	expected, err := os.ReadFile("testdata/direct-query/values-result.json")
+	require.NoError(t, err)
+	result, _, err := runDatasourceTool(t, queryDatasourceValues, string(args), string(expected))
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	require.Len(t, result.Content, 1)
+	require.JSONEq(t, string(expected), result.Content[0].(*mcp.TextContent).Text)
+	require.Nil(t, result.StructuredContent)
+}
 func TestInstantDatasourceQueryPreservesRangeMacro(t *testing.T) {
 	matchers, err := ParseEnforcedMatchers(`tenant="example"`)
 	require.NoError(t, err)
@@ -508,6 +521,23 @@ func TestInstantDatasourceQueryPreservesRangeMacro(t *testing.T) {
 	require.False(t, result.IsError)
 	expr := posted["queries"].([]any)[0].(map[string]any)["expr"]
 	require.Equal(t, `increase(requests_total{tenant="example"}[1h])`, expr)
+}
+
+func TestDirectDatasourcePreservesHTMLCharacters(t *testing.T) {
+	value := strings.Repeat("<>&", 2000)
+	response := `{"results":{"A":{"frames":[{"data":{"values":[["` + value + `"]]}}]}}}`
+	result, posted, err := runDatasourceTool(t, queryDatasourceValues, `{"datasourceUid":"prom","queries":[{"refId":"A","expr":"up"}]}`, response)
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	require.Contains(t, result.Content[0].(*mcp.TextContent).Text, value)
+	require.EqualValues(t, 20, posted["queries"].([]any)[0].(map[string]any)["maxDataPoints"])
+}
+
+func TestDirectDatasourceResultLimit(t *testing.T) {
+	result, _, err := runDatasourceTool(t, queryDatasourceValues, `{"datasourceUid":"prom","queries":[{"refId":"A","expr":"up"}]}`, strings.Repeat(" ", directResultBytes)+dsQueryResponse)
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Contains(t, result.Content[0].(*mcp.TextContent).Text, "32768")
 }
 
 func TestDatasourceMatcherPolicyRefusesUnverifiedQueries(t *testing.T) {

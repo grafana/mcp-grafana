@@ -23,13 +23,13 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// query_datasource is a source of render_grafana_app: it charts the queries of any data source. It is not
-// registered, so the model reaches it only through render_grafana_app.
-
+// query_datasource has a direct values handler and an App source that adds chart presentation.
 const (
 	defaultDSFrom          = "now-1h"
 	defaultDSTo            = "now"
 	defaultDSMaxDataPoints = 1000
+	directResultBytes      = 32 << 10
+	directDefaultPoints    = 20
 	maxDSResultBytes       = 1 << 20
 	maxDSTitleChars        = 100
 )
@@ -55,18 +55,22 @@ func (dsTime) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{AnyOf: []*jsonschema.Schema{{Type: "string"}, {Type: "integer"}}}
 }
 
-type QueryDatasourceParams struct {
+type datasourceValuesParams struct {
 	DatasourceUID string           `json:"datasourceUid" jsonschema:"required,description=UID of the data source. All queries use this data source."`
 	Queries       []map[string]any `json:"queries" jsonschema:"required,description=The queries of /api/ds/query: a unique refId and the fields of the data source\\, for example expr and legendFormat for Prometheus."`
 	From          dsTime           `json:"from,omitempty" jsonschema:"description=Start of the time range\\, in a format that /api/ds/query accepts\\, for example now-6h or epoch milliseconds. Defaults to now-1h."`
 	To            dsTime           `json:"to,omitempty" jsonschema:"description=End of the time range\\, in a format that /api/ds/query accepts\\, for example now or epoch milliseconds. Defaults to now."`
-	Type          dsChartType      `json:"type,omitempty" jsonschema:"description=Optional chart to draw. With no type\\, the chart comes from the data. get_chart_options gives the data that a chart needs."`
-	Unit          string           `json:"unit,omitempty" jsonschema:"minLength=1,description=Optional Grafana unit ID for all values\\, for example bytes\\, percent or reqps."`
-	Title         *dsTitle         `json:"title,omitempty" jsonschema:"description=Optional title of the chart\\, for example HTTP requests by handler. The chart shows it as a panel title."`
-	Options       map[string]any   `json:"options,omitempty" jsonschema:"description=Optional panel options of the chart\\, as in a Grafana panel JSON. Needs type. Do not guess: get_chart_options lists them."`
-	FieldConfig   map[string]any   `json:"fieldConfig,omitempty" jsonschema:"description=Optional field options of the chart: defaults and overrides\\, as in a Grafana panel JSON. Needs type. get_chart_options lists them."`
-	DataLines     bool             `json:"dataLines,omitempty" jsonschema:"description=With true\\, the result also has one line for each number field with its points\\, min\\, max and last value."`
-	Debug         bool             `json:"debug,omitempty" jsonschema:"description=With true\\, the result also has log lines that say what the tool did with the arguments\\, to find the cause of a problem."`
+}
+
+type QueryDatasourceParams struct {
+	datasourceValuesParams
+	Type        dsChartType    `json:"type,omitempty" jsonschema:"description=Optional chart to draw. With no type\\, the chart comes from the data. get_chart_options gives the data that a chart needs."`
+	Unit        string         `json:"unit,omitempty" jsonschema:"minLength=1,description=Optional Grafana unit ID for all values\\, for example bytes\\, percent or reqps."`
+	Title       *dsTitle       `json:"title,omitempty" jsonschema:"description=Optional title of the chart\\, for example HTTP requests by handler. The chart shows it as a panel title."`
+	Options     map[string]any `json:"options,omitempty" jsonschema:"description=Optional panel options of the chart\\, as in a Grafana panel JSON. Needs type. Do not guess: get_chart_options lists them."`
+	FieldConfig map[string]any `json:"fieldConfig,omitempty" jsonschema:"description=Optional field options of the chart: defaults and overrides\\, as in a Grafana panel JSON. Needs type. get_chart_options lists them."`
+	DataLines   bool           `json:"dataLines,omitempty" jsonschema:"description=With true\\, the result also has one line for each number field with its points\\, min\\, max and last value."`
+	Debug       bool           `json:"debug,omitempty" jsonschema:"description=With true\\, the result also has log lines that say what the tool did with the arguments\\, to find the cause of a problem."`
 }
 
 // dsTitle is the title of the chart (tool.31). The schema is that of the contract: some text that is not white space,
@@ -331,9 +335,9 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		}
 		canSave <- save
 	}()
-	batch, err := queryGrafanaBatch(ctx, args.DatasourceUID, queries, args.From, args.To, from, to, listed)
+	batch, err := queryGrafanaBatch(ctx, args.DatasourceUID, queries, args.From, args.To, from, to, maxDSResultBytes, listed)
 	if errors.Is(err, errResponseBodyTooLarge) {
-		return dsTooLarge(), nil
+		return dsTooLarge(maxDSResultBytes), nil
 	}
 	if err != nil {
 		return nil, err
@@ -387,7 +391,7 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		return nil, err
 	}
 	if size > maxDSResultBytes {
-		return dsTooLarge(), nil
+		return dsTooLarge(maxDSResultBytes), nil
 	}
 	out := mcpgrafana.NewToolResultText(fmt.Sprintf("Queried data source %s.", args.DatasourceUID))
 	out.StructuredContent = result
@@ -461,7 +465,7 @@ func datasourcePrometheusTiming(ds *models.DataSource, q map[string]any, expr st
 	return promGuardMacros(expr, window, step.Milliseconds(), rate.Milliseconds()), step, nil
 }
 
-func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any, fromExpr, toExpr dsTime, from, to time.Time, listed saveListing) (*grafanaBatchResult, error) {
+func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any, fromExpr, toExpr dsTime, from, to time.Time, limit int, listed saveListing) (*grafanaBatchResult, error) {
 	client, baseURL, err := newDSQueryHTTPClient(ctx)
 	if err != nil {
 		return nil, err
@@ -510,7 +514,7 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 		"queries": queries,
 		"from":    string(cmp.Or(fromExpr, defaultDSFrom)),
 		"to":      string(cmp.Or(toExpr, defaultDSTo)),
-	}, maxDSResultBytes)
+	}, int64(limit))
 	if err != nil {
 		return nil, fmt.Errorf("querying data source %s: %w", uid, err)
 	}
@@ -620,8 +624,12 @@ func dsResultSize(result QueryDatasourceResult) (int, error) {
 	return len(body) - len("null") + len(results), nil
 }
 
-func dsTooLarge() *mcp.CallToolResult {
-	return dsToolError("too-large", fmt.Sprintf("The result is larger than %d bytes. Use a shorter range, a larger intervalMs or fewer series.", maxDSResultBytes))
+func directResultTooLarge() *mcp.CallToolResult {
+	return dsToolError("too-large", fmt.Sprintf("The result is larger than %d bytes. Lower maxDataPoints in each query or request fewer series.", directResultBytes))
+}
+
+func dsTooLarge(limit int) *mcp.CallToolResult {
+	return dsToolError("too-large", fmt.Sprintf("The result is larger than %d bytes. Use a shorter range, a larger intervalMs or fewer series.", limit))
 }
 
 // dsToolError is a tool error of states.json: one text item, the code, a colon, a space and the message (tool.25).
@@ -661,6 +669,10 @@ func dsIntervalMs(rangeMs int64, maxDataPoints float64) int64 {
 
 // prepareDSQueries checks the queries and gives each one the defaults of tool.9 to tool.12. The input is not changed.
 func prepareDSQueries(uid string, queries []map[string]any, from, to time.Time) ([]map[string]any, error) {
+	return prepareDSQueriesWithDefault(uid, queries, from, to, defaultDSMaxDataPoints)
+}
+
+func prepareDSQueriesWithDefault(uid string, queries []map[string]any, from, to time.Time, points int) ([]map[string]any, error) {
 	if len(queries) == 0 {
 		return nil, fmt.Errorf("queries needs at least one query")
 	}
@@ -688,7 +700,7 @@ func prepareDSQueries(uid string, queries []map[string]any, from, to time.Time) 
 		} else {
 			query["datasource"] = map[string]any{"uid": uid}
 		}
-		maxDataPoints := float64(defaultDSMaxDataPoints)
+		maxDataPoints := float64(points)
 		if v, ok := in["maxDataPoints"]; ok {
 			n, isNumber := v.(float64)
 			if !isNumber || n < 1 {
@@ -696,7 +708,7 @@ func prepareDSQueries(uid string, queries []map[string]any, from, to time.Time) 
 			}
 			maxDataPoints = n
 		} else {
-			query["maxDataPoints"] = defaultDSMaxDataPoints
+			query["maxDataPoints"] = points
 		}
 		if _, ok := in["intervalMs"]; !ok {
 			query["intervalMs"] = dsIntervalMs(rangeMs, maxDataPoints)
@@ -706,7 +718,61 @@ func prepareDSQueries(uid string, queries []map[string]any, from, to time.Time) 
 	return out, nil
 }
 
-// QueryDatasource is not a registered tool: render_grafana_app runs it.
+type datasourceValuesResult struct {
+	Results     json.RawMessage     `json:"results"`
+	Suggestions map[string][]string `json:"suggestions,omitempty"`
+}
+
+// queryDatasourceValues is the direct entry point. The App uses its own presentation
+// schema under the same source name.
+var queryDatasourceValues = newDatasourceValues(saveListing{})
+
+func newDatasourceValues(listed saveListing) mcpgrafana.Tool {
+	return mcpgrafana.MustTool(
+		"query_datasource",
+		"Return Grafana datasource query values as frames, with field names, labels and samples, without opening a chart. Set maxDataPoints (default 20) or intervalMs in each query to control sampling.",
+		func(ctx context.Context, args datasourceValuesParams) (*mcp.CallToolResult, error) {
+			if args.DatasourceUID == "" {
+				return nil, fmt.Errorf("datasourceUid is required")
+			}
+			from, to, err := resolveDSRange(args.From, args.To, dsNow())
+			if err != nil {
+				return nil, err
+			}
+			queries, err := prepareDSQueriesWithDefault(args.DatasourceUID, args.Queries, from, to, directDefaultPoints)
+			if err != nil {
+				return nil, err
+			}
+			batch, err := queryGrafanaBatch(ctx, args.DatasourceUID, queries, args.From, args.To, from, to, directResultBytes, listed)
+			if errors.Is(err, errResponseBodyTooLarge) {
+				return directResultTooLarge(), nil
+			}
+			if err != nil {
+				return nil, err
+			}
+			var output strings.Builder
+			encoder := json.NewEncoder(&output)
+			encoder.SetEscapeHTML(false)
+			if err := encoder.Encode(datasourceValuesResult{Results: batch.raw, Suggestions: batch.suggestions}); err != nil {
+				return nil, err
+			}
+			body := strings.TrimSuffix(output.String(), "\n")
+			if len(body) > directResultBytes {
+				return directResultTooLarge(), nil
+			}
+			return mcpgrafana.NewToolResultText(body), nil
+		},
+		mcpgrafana.WithTitleAnnotation("Query datasource values"),
+		mcpgrafana.WithIdempotentHintAnnotation(true),
+		mcpgrafana.WithReadOnlyHintAnnotation(false),
+		mcpgrafana.WithDestructiveHintAnnotation(true),
+		mcpgrafana.WithOpenWorldHintAnnotation(false),
+		mcpgrafana.RequiresPermissions(datasourceQuery...),
+	)
+
+}
+
+// QueryDatasource is the chart-producing source used by render_grafana_app.
 var QueryDatasource = newQueryDatasource(saveListing{})
 
 // newQueryDatasource makes query_datasource. Its results say if the user can save to the listed targets (tool.51).
