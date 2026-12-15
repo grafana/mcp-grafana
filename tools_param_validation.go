@@ -2,6 +2,7 @@ package mcpgrafana
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -31,7 +32,7 @@ func unknownArguments(args any, properties map[string]any) []string {
 
 // hasKeyFold reports whether m contains a key equal to k under Unicode case
 // folding.
-func hasKeyFold(m map[string]any, k string) bool {
+func hasKeyFold[V any](m map[string]V, k string) bool {
 	for name := range m {
 		if strings.EqualFold(name, k) {
 			return true
@@ -66,4 +67,130 @@ func unknownArgumentsError(unknown []string, properties map[string]any) string {
 		sb.WriteString("; this tool takes no arguments")
 	}
 	return sb.String()
+}
+
+// argumentAliases maps a normalised argument name that callers commonly guess
+// to the normalised property names it may stand for. Clients that load tool
+// schemas lazily (Claude Code, for one) often call a tool before seeing its
+// schema, and guess names like traceId, path or expr. The aliases are
+// deliberately not advertised in schemas, to keep tool definitions small.
+var argumentAliases = map[string][]string{
+	"from":  {"start"},
+	"since": {"start"},
+	"to":    {"end"},
+	"until": {"end"},
+
+	"uid":          {"datasourceuid"},
+	"datasource":   {"datasourceuid"},
+	"datasourceid": {"datasourceuid"},
+	"dsuid":        {"datasourceuid"},
+
+	"query":       {"expr", "logql", "filterquery"},
+	"expr":        {"query", "logql"},
+	"expression":  {"query", "expr", "logql"},
+	"logql":       {"query", "expr"},
+	"promql":      {"query", "expr"},
+	"traceql":     {"query", "filterquery"},
+	"filterquery": {"query"},
+	"filter":      {"filterquery", "matcher"},
+
+	"path": {"endpoint"},
+	"url":  {"endpoint"},
+
+	"id": {"traceid"},
+
+	"label":         {"labelname", "name"},
+	"key":           {"labelname", "name"},
+	"tag":           {"labelname", "name"},
+	"tagname":       {"labelname", "name"},
+	"attribute":     {"labelname", "name"},
+	"attributename": {"labelname", "name"},
+	"name":          {"labelname"},
+
+	"metric":      {"matches", "matcher"},
+	"metricname":  {"matches", "matcher"},
+	"metricmatch": {"matches", "matcher"},
+	"match":       {"matches", "matcher"},
+	"selector":    {"matches", "matcher"},
+
+	"nameregex":   {"regex"},
+	"metricregex": {"regex"},
+	"pattern":     {"regex"},
+
+	"interval": {"step", "stepseconds"},
+	"step":     {"stepseconds"},
+}
+
+// normaliseArgumentName lowercases name and drops everything but letters and
+// digits, so trace_id, traceId and traceID compare equal.
+func normaliseArgumentName(name string) string {
+	var sb strings.Builder
+	for _, r := range strings.ToLower(name) {
+		if ('a' <= r && r <= 'z') || ('0' <= r && r <= '9') {
+			sb.WriteRune(r)
+		}
+	}
+	return sb.String()
+}
+
+// argumentBase strips the format suffixes time parameters carry, so start,
+// startTime and startRfc3339 share a base.
+func argumentBase(name string) string {
+	n := normaliseArgumentName(name)
+	for _, suffix := range []string{"rfc3339", "time"} {
+		if base, ok := strings.CutSuffix(n, suffix); ok && base != "" {
+			return base
+		}
+	}
+	return n
+}
+
+// resolveArgumentAliases renames argument keys that name no schema property to
+// the one property they unambiguously stand for: the same name in another
+// case or spelling (traceId for trace_id), another time format (startTime for
+// startRfc3339) or a common synonym (path for endpoint). A key that could mean
+// more than one property, or whose property is already set, is left alone for
+// the unknown-argument check to report. It reports whether args changed.
+func resolveArgumentAliases[V any](args map[string]V, properties map[string]any) bool {
+	bases := make(map[string][]string, len(properties))
+	for name := range properties {
+		b := argumentBase(name)
+		bases[b] = append(bases[b], name)
+	}
+	renames := map[string]string{}
+	targets := map[string]int{}
+	for key := range args {
+		if _, ok := properties[key]; ok || hasKeyFold(properties, key) {
+			continue
+		}
+		base := argumentBase(key)
+		candidates := append([]string{base}, argumentAliases[base]...)
+		if n := normaliseArgumentName(key); n != base {
+			candidates = append(candidates, argumentAliases[n]...)
+		}
+		var matched []string
+		for _, c := range candidates {
+			for _, name := range bases[c] {
+				if !slices.Contains(matched, name) {
+					matched = append(matched, name)
+				}
+			}
+		}
+		if len(matched) != 1 || hasKeyFold(args, matched[0]) {
+			continue
+		}
+		renames[key] = matched[0]
+		targets[matched[0]]++
+	}
+	changed := false
+	for key, name := range renames {
+		if targets[name] > 1 {
+			// Two guesses for one property, such as traceId and id: ambiguous.
+			continue
+		}
+		args[name] = args[key]
+		delete(args, key)
+		changed = true
+	}
+	return changed
 }
