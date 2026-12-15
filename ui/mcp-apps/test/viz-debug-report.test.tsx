@@ -97,6 +97,7 @@ describe('Download debug report (fixtures.44)', () => {
     const { downloadFile, sendMessage, updateModelContext } = await view();
     fireEvent.click(trigger());
     expect(within(dialog()).getByRole('checkbox', { name: 'Include data values' })).toHaveProperty('checked', false);
+    expect(within(dialog()).getByText(/The file has the Grafana address, the query and label values/)).toBeTruthy();
     download();
     await waitFor(() => expect(downloadFile).toHaveBeenCalledTimes(1));
 
