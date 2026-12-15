@@ -73,11 +73,21 @@ type promGuardDecision struct {
 	CardinalityFailOpenCause promCardinalityFailOpenCause // Cardinality unknown only
 }
 
+func promStepDuration(seconds int) time.Duration {
+	if seconds <= 0 {
+		return 0
+	}
+	if int64(seconds) > math.MaxInt64/int64(time.Second) {
+		return time.Duration(math.MaxInt64)
+	}
+	return time.Duration(seconds) * time.Second
+}
+
 // assessPromQuery checks a PromQL query against p. queryType is "range" or
 // "instant". The range and points checks on the query's own window do not
 // need the expression, so a parse failure blocks when either of them trips
 // and is reported as Unknown only when nothing else would block.
-func assessPromQuery(expr, queryType string, start, end time.Time, stepSeconds int, p promGuardPolicy) promGuardDecision {
+func assessPromQuery(expr, queryType string, start, end time.Time, step time.Duration, p promGuardPolicy) promGuardDecision {
 	var window time.Duration
 	if queryType == "range" && end.After(start) {
 		window = end.Sub(start)
@@ -92,7 +102,7 @@ func assessPromQuery(expr, queryType string, start, end time.Time, stepSeconds i
 		if !start.IsZero() && end.After(start) {
 			macroWindow = end.Sub(start)
 		}
-		ast, err := promGuardParser.ParseExpr(promGuardSubstituteMacros(expr, macroWindow, stepSeconds))
+		ast, err := promGuardParser.ParseExpr(promGuardSubstituteMacros(expr, macroWindow, int(step/time.Second)))
 		if err == nil {
 			err = promGuardDurationExpr(ast)
 		}
@@ -114,8 +124,8 @@ func assessPromQuery(expr, queryType string, start, end time.Time, stepSeconds i
 			d.Violations = append(d.Violations, v)
 		}
 	}
-	if p.MaxPoints > 0 && queryType == "range" && stepSeconds > 0 {
-		if v, ok := checkPromPoints(window, int64(stepSeconds), p.MaxPoints); ok {
+	if p.MaxPoints > 0 && queryType == "range" && step > 0 {
+		if v, ok := checkPromPoints(window, step, p.MaxPoints); ok {
 			d.Violations = append(d.Violations, v)
 		}
 	}
@@ -263,17 +273,15 @@ func checkPromRange(window, extension, maxRange time.Duration) (promGuardViolati
 
 // checkPromPoints bounds the resolution the query asks for, not the points
 // Grafana returns: Grafana may align the range or widen the step.
-func checkPromPoints(window time.Duration, step, maxPoints int64) (promGuardViolation, bool) {
-	windowMs := window.Milliseconds()
-	// Divide in two steps: step*1000 overflows for very large steps.
-	points := windowMs/1000/step + 1
+func checkPromPoints(window, step time.Duration, maxPoints int64) (promGuardViolation, bool) {
+	points := int64(window/step) + 1
 	if points <= maxPoints {
 		return promGuardViolation{}, false
 	}
 	minStep := promMinStepSeconds(window, maxPoints)
 	return promGuardViolation{
 		Reason:  promGuardReasonPoints,
-		Message: fmt.Sprintf("the query requests %d points per series (%s at a %ds step), more than the maximum allowed (%d)", points, window, step, maxPoints),
+		Message: fmt.Sprintf("the query requests %d points per series (%s at a %s step), more than the maximum allowed (%d)", points, window, step, maxPoints),
 		Hint:    fmt.Sprintf("raise stepSeconds to at least %ds (query_prometheus), or shorten the time range", minStep),
 	}, true
 }
@@ -310,7 +318,7 @@ func promGuardGuidance(d promGuardDecision) string {
 // query reaches the datasource. In shadow mode a blocked query is logged and
 // runs anyway; in enforce mode the guidance is returned as an error, which
 // ConvertTool surfaces as a tool result with isError=true.
-func guardPrometheusQuery(ctx context.Context, expr, queryType string, start, end time.Time, stepSeconds int, cardinality ...func() promGuardDecision) error {
+func guardPrometheusQuery(ctx context.Context, expr, queryType string, start, end time.Time, step time.Duration, cardinality ...func() promGuardDecision) error {
 	config := mcpgrafana.GrafanaConfigFromContext(ctx)
 	mode := config.PrometheusGuardrailMode
 	if mode == "" || mode == mcpgrafana.PrometheusGuardrailOff {
@@ -336,7 +344,7 @@ func guardPrometheusQuery(ctx context.Context, expr, queryType string, start, en
 		MaxRange:               config.PrometheusGuardrailMaxRange,
 		MaxPoints:              config.PrometheusGuardrailMaxPoints,
 	}
-	d := assessPromQuery(expr, queryType, start, end, stepSeconds, policy)
+	d := assessPromQuery(expr, queryType, start, end, step, policy)
 	// Static violations take precedence and avoid an unnecessary metadata call,
 	// including in shadow mode. Emit exactly one final decision per query.
 	if d.Verdict == promGuardAllow && config.PrometheusGuardrailMaxMetricCardinality > 0 && len(cardinality) > 0 {

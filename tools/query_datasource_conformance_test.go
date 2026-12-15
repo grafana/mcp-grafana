@@ -102,12 +102,20 @@ func adjustExpectedAlternatives(t *testing.T, args json.RawMessage, want map[str
 	want["alternatives"] = alternatives
 }
 
-// hasDataLines reports a set that asks for dataLines, an argument the Source does not have yet.
-func hasDataLines(t *testing.T, args json.RawMessage) bool {
+// checkDataLines checks the data lines of a set against data-lines.json. A set with no file gets none (fixtures.42).
+func checkDataLines(t *testing.T, dir string, got *mcp.CallToolResult) {
 	t.Helper()
-	var a struct{ DataLines json.RawMessage }
-	require.NoError(t, json.Unmarshal(args, &a))
-	return a.DataLines != nil
+	var want []string
+	readFixtureJSON(t, dir, "data-lines.json", &want)
+	var lines []string
+	if result, ok := got.StructuredContent.(*QueryDatasourceResult); ok {
+		lines = result.AppDataLines()
+	}
+	if len(want) == 0 {
+		assert.Empty(t, lines, "a set with no data lines gets none")
+		return
+	}
+	assert.Equal(t, want, lines)
 }
 
 // Fixture sets of contract rules that query_datasource does not follow yet, with the issue that adds them.
@@ -203,9 +211,6 @@ func TestQueryDatasourceConformance(t *testing.T) {
 			if chart, _ := wantResult["chart"].(string); vizHeldCharts[chart] {
 				t.Skipf("the pinned Renderer does not draw %s", chart)
 			}
-			if hasDataLines(t, args) {
-				t.Skip("query_datasource has no dataLines argument yet")
-			}
 			var wantRequest map[string]any
 			hasRequest := readFixtureJSON(t, dir, "request.json", &wantRequest)
 
@@ -240,6 +245,7 @@ func TestQueryDatasourceConformance(t *testing.T) {
 				assert.Equal(t, wantRequest, posted, "the request body")
 			}
 			checkDebugLines(t, dir, args, response.Body, log.lines())
+			checkDataLines(t, dir, got)
 			if want.IsError {
 				require.True(t, got.IsError)
 				require.Len(t, got.Content, 1)

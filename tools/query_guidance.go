@@ -37,6 +37,9 @@ func emptyResultSuggestions(ctx context.Context, ds *models.DataSource, queries 
 		if q["instant"] == true && q["range"] != true {
 			start = time.Time{}
 		}
+		if expanded, _, err := datasourcePrometheusTiming(ds, q, expr, to.Sub(from)); err == nil {
+			expr = expanded
+		}
 		if cause := promEmptyCause(ctx, backend, expr, start, to, 0); cause != nil {
 			action := cause.Action
 			switch action {
