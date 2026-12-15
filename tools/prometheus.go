@@ -242,14 +242,10 @@ func queryPrometheusWithHints(ctx context.Context, args QueryPrometheusParams) (
 		if args.QueryType == "instant" {
 			probeStart = time.Time{}
 		}
-		response.Hints = prometheusEmptyHints(ctx, backend, args.Expr, startTime, endTime, probeStart, args.StepSeconds)
+		response.Hints = GenerateEmptyResultHints(HintContext{DatasourceType: "prometheus", Query: args.Expr, StartTime: startTime, EndTime: endTime, Cause: promEmptyCause(ctx, backend, args.Expr, probeStart, endTime, args.StepSeconds)})
 	}
 
 	return response, nil
-}
-
-func prometheusEmptyHints(ctx context.Context, backend promBackend, expr string, start, end, probeStart time.Time, step int) *EmptyResultHints {
-	return GenerateEmptyResultHints(HintContext{DatasourceType: "prometheus", Query: expr, StartTime: start, EndTime: end, Cause: promEmptyCause(ctx, backend, expr, probeStart, end, step)})
 }
 
 // exploreURLForQuery builds an Explore deeplink for a PromQL query, reusing the

@@ -385,6 +385,58 @@ type grafanaBatchResult struct {
 	suggestions map[string][]string
 }
 
+// Mirrors Grafana promlib CalculatePrometheusInterval and calculateRateInterval.
+func datasourcePrometheusTiming(ds *models.DataSource, q map[string]any, expr string, window time.Duration) (string, time.Duration, error) {
+	stepMs, _ := json.Marshal(q["intervalMs"])
+	ms, err := strconv.ParseFloat(string(stepMs), 64)
+	if err != nil || ms < 1 || ms > float64((1<<63-1)/int64(time.Millisecond)) {
+		return "", 0, fmt.Errorf("invalid intervalMs for query %v", q["refId"])
+	}
+	settings, _ := ds.JSONData.(map[string]any)
+	dsInterval, _ := settings["timeInterval"].(string)
+	interval, _ := q["interval"].(string)
+	requested := interval
+	rateVariable := false
+	switch interval {
+	case "$__rate_interval", "${__rate_interval}", "$__rate_interval_ms", "${__rate_interval_ms}":
+		rateVariable = true
+		interval = ""
+	case "$__interval", "${__interval}", "$__interval_ms", "${__interval_ms}", "0s":
+		interval = ""
+	}
+	step, err := gtime.GetIntervalFrom(dsInterval, interval, int64(ms), 15*time.Second)
+	if err != nil || step <= 0 {
+		return "", 0, fmt.Errorf("invalid interval for query %v", q["refId"])
+	}
+	scrape, err := gtime.GetIntervalFrom(dsInterval, interval, 0, 15*time.Second)
+	if err != nil || scrape <= 0 {
+		return "", 0, fmt.Errorf("invalid datasource scrape interval")
+	}
+	points, err := strconv.ParseFloat(fmt.Sprint(q["maxDataPoints"]), 64)
+	if err != nil || points < 1 {
+		return "", 0, fmt.Errorf("invalid maxDataPoints for query %v", q["refId"])
+	}
+	if calculated := time.Duration(float64(window) / points); calculated >= step {
+		step = gtime.RoundInterval(calculated)
+	}
+	step = max(step, gtime.RoundInterval(window/11000))
+	if requested == "$__interval" || requested == "${__interval}" {
+		scrape = step
+	}
+	rate := max(step+scrape, 4*scrape)
+	if rateVariable {
+		step = rate
+	} else if f := q["intervalFactor"]; f != nil {
+		factor, err := strconv.ParseInt(fmt.Sprint(f), 10, 64)
+		if err != nil || factor < 0 || factor > int64((1<<63-1)/step) {
+			return "", 0, fmt.Errorf("invalid intervalFactor for query %v", q["refId"])
+		}
+		step *= time.Duration(max(int64(1), factor))
+		rate = max(step+scrape, 4*scrape)
+	}
+	return promGuardMacros(expr, window, step.Milliseconds(), rate.Milliseconds()), step, nil
+}
+
 func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any, fromExpr, toExpr dsTime, from, to time.Time, listed saveListing) (*grafanaBatchResult, error) {
 	client, baseURL, err := newDSQueryHTTPClient(ctx)
 	if err != nil {
@@ -412,34 +464,16 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 			if !ok {
 				return nil, fmt.Errorf("query %v needs a Prometheus expression", q["refId"])
 			}
-			stepMs, _ := json.Marshal(q["intervalMs"])
-			ms, err := strconv.ParseFloat(string(stepMs), 64)
-			if err != nil || ms < 1 || ms > float64((1<<63-1)/int64(time.Millisecond)) {
-				return nil, fmt.Errorf("invalid intervalMs for query %v", q["refId"])
+			expanded, step, err := datasourcePrometheusTiming(ds, q, expr, to.Sub(from))
+			if err != nil {
+				return nil, err
 			}
-			step := time.Duration(ms) * time.Millisecond
-			settings, _ := ds.JSONData.(map[string]any)
-			scrapeText, _ := settings["timeInterval"].(string)
-			if interval, _ := q["interval"].(string); interval != "" {
-				step, err = gtime.ParseIntervalStringToTimeDuration(interval)
-				if err != nil || step <= 0 {
-					return nil, fmt.Errorf("invalid interval for query %v", q["refId"])
-				}
-				scrapeText = interval
-			}
-			scrape, err := gtime.ParseIntervalStringToTimeDuration(cmp.Or(scrapeText, "15s"))
-			if err != nil || scrape <= 0 {
-				return nil, fmt.Errorf("invalid datasource scrape interval")
-			}
-			points, err := strconv.ParseFloat(fmt.Sprint(q["maxDataPoints"]), 64)
-			if err != nil || points < 1 {
-				return nil, fmt.Errorf("invalid maxDataPoints for query %v", q["refId"])
-			}
-			step = max(step, time.Duration(float64(to.Sub(from))/points))
-			expanded := promGuardMacros(expr, to.Sub(from), step.Milliseconds(), max(step+scrape, 4*scrape).Milliseconds())
 			kind := "range"
 			if q["instant"] == true && q["range"] != true {
 				kind = "instant"
+			}
+			if kind == "range" && mode == mcpgrafana.PrometheusGuardrailEnforce && step < time.Second {
+				return nil, fmt.Errorf("Prometheus range step must be at least one second when guardrails are enforced")
 			}
 			prepared, err := preparePrometheusExpression(ctx, expanded, kind, from, to, max(1, int(step/time.Second)), func() (*prometheusBackend, error) { return newPrometheusBackend(ctx, uid, ds) })
 			if err != nil {

@@ -526,7 +526,7 @@ func TestDatasourceMatcherPolicyRefusesUnverifiedQueries(t *testing.T) {
 func TestDatasourcePrometheusTiming(t *testing.T) {
 	matchers, err := ParseEnforcedMatchers(`tenant="example"`)
 	require.NoError(t, err)
-	for _, tc := range []struct{ interval, want string }{{"", "[1m]"}, {`,"interval":"1m"`, "[4m]"}, {`,"interval":"1d"`, "[4d]"}, {`,"interval":"<10m>"`, "[40m]"}, {`,"interval":"30"`, "[2m]"}} {
+	for _, tc := range []struct{ interval, want string }{{"", "[1m]"}, {`,"interval":"1s"`, "[6s]"}, {`,"interval":"0s"`, "[1m]"}, {`,"interval":"$__rate_interval"`, "[1m]"}, {`,"interval":"$__interval"`, "[20s]"}, {`,"interval":"1m"`, "[4m]"}, {`,"interval":"1d"`, "[4d]"}, {`,"interval":"<10m>"`, "[40m]"}, {`,"interval":"30"`, "[2m]"}} {
 		args := `{"datasourceUid":"prom","from":"now-1h","queries":[{"refId":"A","expr":"rate(x[$__rate_interval])","intervalMs":5000.5` + tc.interval + `}]}`
 		result, posted, err := runDatasourceTool(t, QueryDatasource, args, dsQueryResponse, mcpgrafana.GrafanaConfig{PrometheusEnforcedMatchers: matchers})
 		require.NoError(t, err)
@@ -538,6 +538,7 @@ func TestDatasourcePrometheusTiming(t *testing.T) {
 		window, target string
 		blocked        bool
 	}{
+		{"10m", `"expr":"up","interval":"500ms","maxDataPoints":11000`, true},
 		{"3h", `"expr":"up","intervalMs":3600000,"interval":"1s","maxDataPoints":11000`, true},
 		{"3h", `"expr":"up","intervalMs":1000,"interval":"1h","maxDataPoints":11000`, false},
 		{"30d", `"expr":"increase(x[$__range])","instant":true`, true},
