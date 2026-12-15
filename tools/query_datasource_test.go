@@ -48,7 +48,7 @@ func runQueryDatasource(t *testing.T, arguments, response string) (*mcp.CallTool
 	t.Cleanup(grafana.Close)
 	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: grafana.URL})
 	ctx = mcpgrafana.WithGrafanaClient(ctx, mcpgrafana.NewGrafanaClient(ctx, grafana.URL, "", nil))
-	result, err := newQueryDatasource(saveListing{prometheusTools: true}).Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
+	result, err := newQueryDatasource(saveListing{}).Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
 		Name: "query_datasource", Arguments: json.RawMessage(arguments),
 	}})
 	return result, posted, err
@@ -319,7 +319,7 @@ func TestQueryDatasourceNoUnitHasNoFieldConfig(t *testing.T) {
 	assert.NotContains(t, string(body), "fieldConfig")
 }
 
-func TestQueryDatasourceEmptyGuidanceText(t *testing.T) {
+func TestQueryDatasourceOffsetGuidanceWithoutPrometheusTools(t *testing.T) {
 	result, _, err := runQueryDatasource(t, `{"datasourceUid":"prom","queries":[{"refId":"A","expr":"up offset 1h"}]}`, `{"results":{"A":{"frames":[]}}}`)
 	require.NoError(t, err)
 	require.Contains(t, appText("query_datasource", result.StructuredContent, nil), "Query A: The query uses an offset or @ modifier")

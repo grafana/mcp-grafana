@@ -8,7 +8,7 @@ import (
 	"github.com/grafana/grafana-openapi-client-go/models"
 )
 
-func emptyResultSuggestions(ctx context.Context, ds *models.DataSource, queries []map[string]any, results map[string]vizResult, from, to time.Time) map[string][]string {
+func emptyResultSuggestions(ctx context.Context, ds *models.DataSource, queries []map[string]any, results map[string]vizResult, from, to time.Time, listed saveListing) map[string][]string {
 	if !isPromFlavor(strings.ToLower(ds.Type)) {
 		return nil
 	}
@@ -38,7 +38,18 @@ func emptyResultSuggestions(ctx context.Context, ds *models.DataSource, queries 
 			start = time.Time{}
 		}
 		if cause := promEmptyCause(ctx, backend, expr, start, to, 0); cause != nil {
-			suggestions[ref] = []string{cause.Summary, cause.Action}
+			action := cause.Action
+			switch action {
+			case findMetricNameAction:
+				if !listed.metricNames {
+					action = "Check the metric name."
+				}
+			case checkLabelValuesAction:
+				if !listed.labelValues {
+					action = "Check the label values, or run each part of the query alone."
+				}
+			}
+			suggestions[ref] = []string{cause.Summary, action}
 		}
 		diagnosed++
 		if diagnosed >= maxEmptyQueries || ctx.Err() != nil {

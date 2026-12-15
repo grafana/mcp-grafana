@@ -21,7 +21,7 @@ func TestPrometheusResultGuidance(t *testing.T) {
 	require.NoError(t, err)
 	queries := []map[string]any{{"refId": "A", "expr": "up"}, {"refId": "B", "expr": "up offset 1h"}, {"refId": "C", "expr": "up"}}
 	now := time.Now()
-	suggestions := emptyResultSuggestions(context.Background(), &models.DataSource{UID: "prom", Type: "grafana-amazonprometheus-datasource"}, queries, results, now.Add(-time.Hour), now)
+	suggestions := emptyResultSuggestions(context.Background(), &models.DataSource{UID: "prom", Type: "grafana-amazonprometheus-datasource"}, queries, results, now.Add(-time.Hour), now, saveListing{})
 	require.Len(t, suggestions, 1)
 	require.Contains(t, suggestions["B"][0], "shifted")
 }
@@ -67,7 +67,7 @@ func TestEmptyResultSuggestionsCapsBatch(t *testing.T) {
 		queries = append(queries, map[string]any{"refId": ref, "expr": "up offset 1h"})
 	}
 	now := time.Now()
-	suggestions := emptyResultSuggestions(context.Background(), &models.DataSource{UID: "prom", Type: "prometheus"}, queries, results, now.Add(-time.Hour), now)
+	suggestions := emptyResultSuggestions(context.Background(), &models.DataSource{UID: "prom", Type: "prometheus"}, queries, results, now.Add(-time.Hour), now, saveListing{})
 	require.Len(t, suggestions, 3)
 	require.Len(t, suggestions["C"], 2)
 }
@@ -92,7 +92,7 @@ func TestEmptyGuidanceSlowMetadataStillReturnsFrames(t *testing.T) {
 	}))
 	defer server.Close()
 	start := time.Now()
-	result, err := queryDatasourceWith(mockDatasourcesCtx(server), QueryDatasourceParams{DatasourceUID: "prom", Queries: []map[string]any{{"refId": "A", "expr": "up offset 1h"}, {"refId": "B", "expr": "up"}}}, saveListing{prometheusTools: true})
+	result, err := queryDatasourceWith(mockDatasourcesCtx(server), QueryDatasourceParams{DatasourceUID: "prom", Queries: []map[string]any{{"refId": "A", "expr": "up offset 1h"}, {"refId": "B", "expr": "up"}}}, saveListing{})
 	require.NoError(t, err)
 	require.False(t, result.IsError)
 	require.Less(t, time.Since(start), 2*time.Second)
@@ -103,5 +103,20 @@ func TestEmptyGuidanceSlowMetadataStillReturnsFrames(t *testing.T) {
 	case <-cancelled:
 	case <-time.After(time.Second):
 		t.Fatal("metadata request was not cancelled")
+	}
+}
+
+func TestEmptyGuidanceNamesOnlyListedTools(t *testing.T) {
+	server, _ := promCauseServer(t, map[string][]string{"up": {"job"}})
+	for _, listed := range []saveListing{{}, {metricNames: true}, {labelValues: true}, {metricNames: true, labelValues: true}} {
+		queries := []map[string]any{
+			{"refId": "A", "expr": "unknown_metric"},
+			{"refId": "B", "expr": "up"},
+		}
+		got := emptyResultSuggestions(mockDatasourcesCtx(server), &models.DataSource{UID: "prom", Type: "prometheus"}, queries, map[string]vizResult{"A": {}, "B": {}}, causeEnd.Add(-time.Hour), causeEnd, listed)
+		require.Len(t, got["A"], 2)
+		require.Len(t, got["B"], 2)
+		require.Equal(t, listed.metricNames, strings.Contains(got["A"][1], "list_prometheus_metric_names"))
+		require.Equal(t, listed.labelValues, strings.Contains(got["B"][1], "list_prometheus_label_values"))
 	}
 }
