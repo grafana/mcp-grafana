@@ -127,6 +127,7 @@ if (scenario === 'go') {
   if (scenario === 'empty') payload.data.results.A.frames = [];
   await bridge.sendToolResult(scenario === 'error' || scenario === 'schema'
     ? { content: [{ type: 'text', text: scenario === 'schema' ? 'Schema of arguments: {}' : 'Data source unavailable' }], isError: true }
-    : withSave(params, { content: [], structuredContent: payload }));
+    // With `view`, the result has the view id of the server, so a page reload is a remount of a saved view (#1845).
+    : withSave(params, { content: [], structuredContent: payload, ...(params.has('view') && { _meta: { viewUUID: params.get('view') } }) }));
 }
 }

@@ -34,7 +34,7 @@ func runQueryDatasource(t *testing.T, arguments, response string) (*mcp.CallTool
 		case "/api/ds/query":
 		case "/api/datasources/uid/prom":
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"uid":"prom","name":"Prometheus"}`))
+			_, _ = w.Write([]byte(`{"uid":"prom","name":"Prometheus","type":"prometheus"}`))
 			return
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -48,7 +48,7 @@ func runQueryDatasource(t *testing.T, arguments, response string) (*mcp.CallTool
 	t.Cleanup(grafana.Close)
 	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: grafana.URL})
 	ctx = mcpgrafana.WithGrafanaClient(ctx, mcpgrafana.NewGrafanaClient(ctx, grafana.URL, "", nil))
-	result, err := QueryDatasource.Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
+	result, err := newQueryDatasource(saveListing{}).Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
 		Name: "query_datasource", Arguments: json.RawMessage(arguments),
 	}})
 	return result, posted, err
@@ -203,10 +203,10 @@ func TestQueryDatasourceNullDatasourceGetsTheDefault(t *testing.T) {
 	assert.Equal(t, map[string]any{"uid": "prom"}, query["datasource"])
 }
 
-// dsStringBody is a response whose size is n bytes: one frame with one string.
+// dsStringBody is a response whose size is n bytes: one frame with a string and a number, so a chart fits.
 func dsStringBody(n int) string {
-	head := `{"results":{"A":{"status":200,"frames":[{"schema":{"fields":[{"name":"v","type":"string"}]},"data":{"values":[["`
-	tail := `"]]}}]}}}`
+	head := `{"results":{"A":{"status":200,"frames":[{"schema":{"fields":[{"name":"v","type":"string"},{"name":"n","type":"number"}]},"data":{"values":[["`
+	tail := `"],[1]]}}]}}}`
 	return head + strings.Repeat("x", n-len(head)-len(tail)) + tail
 }
 
@@ -319,6 +319,12 @@ func TestQueryDatasourceNoUnitHasNoFieldConfig(t *testing.T) {
 	assert.NotContains(t, string(body), "fieldConfig")
 }
 
+func TestQueryDatasourceOffsetGuidanceWithoutPrometheusTools(t *testing.T) {
+	result, _, err := runQueryDatasource(t, `{"datasourceUid":"prom","queries":[{"refId":"A","expr":"up offset 1h"}]}`, `{"results":{"A":{"frames":[]}}}`)
+	require.NoError(t, err)
+	require.Contains(t, appText("query_datasource", result.StructuredContent, nil), "Query A: The query uses an offset or @ modifier")
+}
+
 func TestQueryDatasourceNoRowsDoesNotCheckType(t *testing.T) {
 	// tool.19: with no rows the type is not checked, and the chart is the chart of the type.
 	result, _, err := runQueryDatasource(t,
@@ -345,14 +351,14 @@ func TestQueryDatasourceRejectsUnknownType(t *testing.T) {
 }
 
 func TestQueryDatasourceTypeMismatchWhenNoChartFits(t *testing.T) {
-	// tool.20: if no chart fits, <charts> is the chart of the pick.
+	// tool.20: if no chart fits, <charts> is none.
 	result, _, err := runQueryDatasource(t,
 		`{"datasourceUid":"prom","type":"sankey","queries":[{"refId":"A"}]}`,
 		`{"results":{"A":{"status":200,"frames":[{"schema":{"fields":[{"name":"ok","type":"boolean"}]},"data":{"values":[[true,false]]}}]}}}`)
 	require.NoError(t, err)
 	require.True(t, result.IsError)
 	assert.Equal(t,
-		"type-mismatch: sankey needs source, target and value fields. Charts that fit: barchart.",
+		"type-mismatch: sankey needs source, target and value fields. Charts that fit: none.",
 		result.Content[0].(*mcp.TextContent).Text)
 }
 

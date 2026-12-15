@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/grafana/grafana-openapi-client-go/models"
 	"github.com/grafana/grafana-plugin-sdk-go/backend/gtime"
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 	"github.com/grafana/mcp-grafana/v2/internal/datasource"
@@ -23,7 +24,7 @@ import (
 )
 
 // query_datasource is a source of render_grafana_app: it charts the queries of any data source. It is not
-// registered, so the model reaches it only through render_grafana_app (viz-contract tool.3).
+// registered, so the model reaches it only through render_grafana_app.
 
 const (
 	defaultDSFrom          = "now-1h"
@@ -64,6 +65,8 @@ type QueryDatasourceParams struct {
 	Title         *dsTitle         `json:"title,omitempty" jsonschema:"description=Optional title of the chart\\, for example HTTP requests by handler. The chart shows it as a panel title."`
 	Options       map[string]any   `json:"options,omitempty" jsonschema:"description=Optional panel options of the chart\\, as in a Grafana panel JSON. Needs type. Do not guess: get_chart_options lists them."`
 	FieldConfig   map[string]any   `json:"fieldConfig,omitempty" jsonschema:"description=Optional field options of the chart: defaults and overrides\\, as in a Grafana panel JSON. Needs type. get_chart_options lists them."`
+	DataLines     bool             `json:"dataLines,omitempty" jsonschema:"description=With true\\, the result also has one line for each number field with its points\\, min\\, max and last value."`
+	Debug         bool             `json:"debug,omitempty" jsonschema:"description=With true\\, the result also has log lines that say what the tool did with the arguments\\, to find the cause of a problem."`
 }
 
 // dsTitle is the title of the chart (tool.31). The schema is that of the contract: some text that is not white space,
@@ -127,14 +130,20 @@ type QueryDatasourceResult struct {
 	Data         dsData          `json:"data"`
 	GrafanaURL   string          `json:"grafanaUrl,omitempty"`
 	// DatasourceName is the display name of the data source, for the App to show in place of its UID.
-	DatasourceName string `json:"datasourceName,omitempty"`
-	Save           dsSave `json:"save"`
+	DatasourceName string              `json:"datasourceName,omitempty"`
+	Suggestions    map[string][]string `json:"suggestions,omitempty"`
+	Save           dsSave              `json:"save"`
 
 	// notes are for render_grafana_app, not for the App (tool.28, tool.29).
 	notes []string
 	// listed has the tools that the server lists, so the chart line names only those.
 	listed saveListing
+	// dataLines are for render_grafana_app, with dataLines true (tool.53).
+	dataLines []string
 }
+
+// AppDataLines gives the data lines, after the chart line (tool.53).
+func (r *QueryDatasourceResult) AppDataLines() []string { return r.dataLines }
 
 // AppChartLine tells the model the chart of the result, and the tools that take it (tool.46, save.29). It names a
 // tool only when the server lists it.
@@ -169,6 +178,47 @@ func failedQueryNotes(results map[string]vizResult) []string {
 	return notes
 }
 
+// emptyQueryNotes shows the first suggestion per empty target, falling back to the schema tool when listed.
+func emptyQueryNotes(results map[string]vizResult, listed saveListing, suggestions map[string][]string) []string {
+	var refIDs []string
+	for refID, e := range results {
+		if e.Error == "" && !hasRows(e) && (listed.querySchema || len(suggestions[refID]) > 0) {
+			refIDs = append(refIDs, refID)
+		}
+	}
+	slices.Sort(refIDs)
+	notes := make([]string, 0, len(refIDs))
+	for _, refID := range refIDs {
+		if actions := suggestions[refID]; len(actions) > 0 {
+			note := fmt.Sprintf("Query %s: %s", refID, actions[0])
+			if utf8.RuneCountInString(note) > maxAppNoteChars {
+				note = fmt.Sprintf("Query %s returned no rows. See suggestions for the full diagnostic.", refID)
+				if utf8.RuneCountInString(note) > maxAppNoteChars {
+					note = "An empty query has a diagnostic in suggestions, keyed by refId."
+				}
+			}
+			notes = append(notes, note)
+			continue
+		}
+		notes = append(notes, fmt.Sprintf("Query %s returned no rows. If data was expected, get_query_schema describes the query object of the data source.", refID))
+	}
+	return notes
+}
+
+// hasRows reports whether any frame of a result has a row.
+func hasRows(r vizResult) bool {
+	for _, f := range r.Frames {
+		if len(f.Data.Values) == 0 {
+			continue
+		}
+		var col []json.RawMessage
+		if json.Unmarshal(f.Data.Values[0], &col) == nil && len(col) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // dsSave tells the App if the user can save the chart (tool.51), and to which targets. Available is true when any
 // target is, so an App that reads only it still shows Save.
 type dsSave struct {
@@ -179,8 +229,9 @@ type dsSave struct {
 
 // saveListing says which tools the server lists next to query_datasource: the targets of save_chart, and
 // get_chart_options. The zero value has no save_chart and has get_chart_options. noChartOptions is true when the
-// policy of the server denies get_chart_options: the texts for the model then do not name that tool.
-type saveListing struct{ dashboard, notebook, noChartOptions bool }
+// policy of the server denies get_chart_options: the texts for the model then do not name that tool. querySchema is
+// true when the server lists get_query_schema, which the note of a query with no rows names.
+type saveListing struct{ dashboard, notebook, noChartOptions, querySchema, metricNames, labelValues bool }
 
 type dsPanel struct {
 	Type        string         `json:"type"`
@@ -253,10 +304,13 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 	if args.Type == "" && (args.Options != nil || args.FieldConfig != nil) {
 		return nil, fmt.Errorf("options and fieldConfig need type")
 	}
+	log := vizDebugLogFrom(ctx)
 	from, to, err := resolveDSRange(args.From, args.To, dsNow())
 	if err != nil {
 		return nil, err
 	}
+	log.add("debug", "time range", "from", strconv.FormatInt(from.UnixMilli(), 10), "to", strconv.FormatInt(to.UnixMilli(), 10),
+		"defaultFrom", strconv.FormatBool(args.From == ""), "defaultTo", strconv.FormatBool(args.To == ""))
 	queries, err := prepareDSQueries(args.DatasourceUID, args.Queries, from, to)
 	if err != nil {
 		return nil, err
@@ -282,19 +336,20 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		return nil, err
 	}
 	// Best effort, and alongside the query so the chart does not wait for it: without the name the App shows the UID.
-	name := make(chan string, 1)
+	source := make(chan *models.DataSource, 1)
 	go func() {
-		defer close(name)
+		defer close(source)
 		if mcpgrafana.GrafanaClientFromContext(ctx) == nil {
 			return
 		}
 		if ds, err := datasource.ByUID(ctx, args.DatasourceUID); err == nil {
-			name <- ds.Name
+			source <- ds
 		}
 	}()
 	// The raw body, so that data.results is the results object of the response with no change (tool.15). The
 	// results are in the structured content as they came, and Grafana writes compact JSON, so a body past the budget
 	// gives a result past it: stop reading there (tool.24).
+	queryStart := time.Now()
 	status, raw, err := doDSQueryRaw(ctx, client, baseURL, map[string]any{
 		"queries": queries,
 		"from":    string(cmp.Or(args.From, defaultDSFrom)),
@@ -308,6 +363,12 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 	}
 	capturedAt := dsNow().UnixMilli()
 	results, rawResults, decodeErr := decodeDSResults(raw)
+	frames := 0
+	for _, r := range results {
+		frames += len(r.Frames)
+	}
+	log.add("info", "queried", "queries", strconv.Itoa(len(queries)), "status", strconv.Itoa(status),
+		"took", fmt.Sprintf("%dms", time.Since(queryStart).Milliseconds()), "results", strconv.Itoa(len(results)), "frames", strconv.Itoa(frames))
 	// tool.16: a status other than 200 with results is a partial result, and the failed queries become notes
 	// (tool.29). Without results, it is an error.
 	if status != http.StatusOK && (decodeErr != nil || len(results) == 0) {
@@ -320,9 +381,12 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		return nil, fmt.Errorf("the data source %s returned no results", args.DatasourceUID)
 	}
 
-	chart, alternatives, mismatch := chooseDSChart(results, args.Type, args.Unit, args.Title.text())
+	chart, alternatives, code, mismatch := chooseDSChart(results, args.Type, args.Unit, args.Title.text())
+	if mismatch == "" {
+		log.add("info", "chart", "chart", chart.Name, "cause", dsChartCause(args.Type, results, chart), "alternatives", strconv.Itoa(len(alternatives)))
+	}
 	if mismatch != "" {
-		return dsToolError("type-mismatch", mismatch), nil
+		return dsToolError(code, mismatch), nil
 	}
 	result := &QueryDatasourceResult{
 		Chart:        chart.Name,
@@ -337,11 +401,26 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		notes:  failedQueryNotes(results),
 		listed: listed,
 	}
+	if args.DataLines {
+		refIDs := make([]string, 0, len(args.Queries))
+		for _, q := range args.Queries {
+			if id, ok := q["refId"].(string); ok {
+				refIDs = append(refIDs, id)
+			}
+		}
+		if result.dataLines, err = vizDataLines(refIDs, results, rawResults); err != nil {
+			return nil, err
+		}
+	}
 	// The App links to Grafana when the Source knows a URL a browser can open (tool.27).
 	if url, err := grafanaBaseURLFromContext(ctx); err == nil {
 		result.GrafanaURL = url
 	}
-	result.DatasourceName = <-name
+	if ds := <-source; ds != nil {
+		result.DatasourceName = ds.Name
+		result.Suggestions = emptyResultSuggestions(ctx, ds, queries, results, from, to, listed)
+	}
+	result.notes = append(result.notes, emptyQueryNotes(results, listed, result.Suggestions)...)
 	// Past the budget the Source gives the too-large tool error, and no structured content (tool.24). The size is that
 	// of the result with the results as they came, so they are not encoded again here; json.Marshal compacts them
 	// later, so the result is never larger.
@@ -358,26 +437,33 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 }
 
 // chooseDSChart gives the chart of the type, or the chart of the pick, and the other charts that fit the frames
-// (tool.18 to tool.23). If the model gave a type and the frames have rows, the frames must fit it (tool.20). If they
-// do not, the message of type-mismatch is the third value.
-func chooseDSChart(results map[string]vizResult, chartType dsChartType, unit, title string) (*vizChart, []dsAlternative, string) {
+// (tool.18 to tool.23). If the frames have rows, they must fit the chart: a type that does not fit gives
+// type-mismatch (tool.20), and a pick falls back to the first chart that fits, or gives pick-mismatch (tool.68).
+// On a tool error, the third and fourth values are its code and message.
+func chooseDSChart(results map[string]vizResult, chartType dsChartType, unit, title string) (*vizChart, []dsAlternative, string, string) {
 	summary := vizSummary(results)
-	picked := vizPick(summary)
-	chart := picked
+	var fitting []string
+	for _, c := range vizCharts {
+		if vizFits(summary, c) {
+			fitting = append(fitting, c.Name)
+		}
+	}
+	hasRows := summary["rowCountTotal"].(int) > 0
+	chart := vizPick(summary)
 	if chartType != "" {
 		chart = vizChartByName(vizCharts, string(chartType))
-		if summary["rowCountTotal"].(int) > 0 && !vizFits(summary, *chart) {
-			var fitting []string
-			for _, c := range vizCharts {
-				if vizFits(summary, c) {
-					fitting = append(fitting, c.Name)
-				}
+		if hasRows && !vizFits(summary, *chart) {
+			names := "none"
+			if len(fitting) > 0 {
+				names = strings.Join(fitting, ", ")
 			}
-			if len(fitting) == 0 {
-				fitting = []string{picked.Name}
-			}
-			return nil, nil, fmt.Sprintf("%s needs %s. Charts that fit: %s.", chart.Name, chart.DataShape, strings.Join(fitting, ", "))
+			return nil, nil, "type-mismatch", fmt.Sprintf("%s needs %s. Charts that fit: %s.", chart.Name, chart.DataShape, names)
 		}
+	} else if hasRows && !vizFits(summary, *chart) {
+		if len(fitting) == 0 {
+			return nil, nil, "pick-mismatch", fmt.Sprintf("No chart fits the data. With no type, the chart is %s, and it needs %s.", chart.Name, chart.DataShape)
+		}
+		chart = vizChartByName(vizCharts, fitting[0])
 	}
 	alternatives := []dsAlternative{}
 	for _, c := range vizCharts {
@@ -385,7 +471,18 @@ func chooseDSChart(results map[string]vizResult, chartType dsChartType, unit, ti
 			alternatives = append(alternatives, dsAlternative{Chart: c.Name, Panel: dsPanelOf(c, unit, title)})
 		}
 	}
-	return chart, alternatives, ""
+	return chart, alternatives, "", ""
+}
+
+// dsChartCause says who chose the chart: the type of the model, the pick rule, or the fallback of tool.68.
+func dsChartCause(chartType dsChartType, results map[string]vizResult, chart *vizChart) string {
+	if chartType != "" {
+		return "type"
+	}
+	if picked := vizPick(vizSummary(results)); picked != nil && picked.Name == chart.Name {
+		return "pick"
+	}
+	return "fits"
 }
 
 // decodeDSResults gives the entries of the results object of a response, for the summary and the notes, and the
@@ -509,7 +606,7 @@ var QueryDatasource = newQueryDatasource(saveListing{})
 
 // newQueryDatasource makes query_datasource. Its results say if the user can save to the listed targets (tool.51).
 func newQueryDatasource(listed saveListing) mcpgrafana.Tool {
-	return withOptionsNeedType(mcpgrafana.MustTool(
+	tool := withOptionsNeedType(mcpgrafana.MustTool(
 		"query_datasource",
 		"Query any Grafana data source with /api/ds/query queries and return the frames for the Grafana App.",
 		func(ctx context.Context, args QueryDatasourceParams) (*mcp.CallToolResult, error) {
@@ -523,6 +620,8 @@ func newQueryDatasource(listed saveListing) mcpgrafana.Tool {
 		mcpgrafana.WithOpenWorldHintAnnotation(false),
 		mcpgrafana.RequiresPermissions(datasourceQuery...),
 	), listed)
+	tool.Handler = withVizDebug(tool.Handler)
+	return tool
 }
 
 // chartOptionsHint matches a sentence of a description that names get_chart_options.
