@@ -77,7 +77,8 @@ With `--server-auth-header`, that header is reserved and stripped instead, `Auth
 When `mcp-grafana` sits behind an authenticating proxy that forwards each user's credential, `--require-user-credentials` makes sure no call falls back to a shared service account. It falls back to the `GRAFANA_REQUIRE_USER_CREDENTIALS` environment variable and works with the streamable-http transport only.
 
 - The server refuses to start if `GRAFANA_SERVICE_ACCOUNT_TOKEN`, `GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE`, `GRAFANA_API_KEY`, `GRAFANA_USERNAME` or `GRAFANA_PASSWORD` is set, or if `GRAFANA_EXTRA_HEADERS` sets `Authorization`, `Cookie`, `X-Grafana-Service-Account-Token`, `X-Grafana-API-Key` one of `--user-identity-headers` or any header listed in `GRAFANA_FORWARD_HEADERS`. It also refuses a `GRAFANA_URL` with `user:password@`, because the HTTP client sends the userinfo as basic auth, and `--tls-cert-file` or `--tls-key-file`, because a client certificate is one shared identity for every call. The error names the variable or header, never the value.
-- A request is rejected with `401` before any tool runs unless it carries its own credential: `X-Grafana-Service-Account-Token`, basic auth, or a forwarded `Authorization`, `Cookie` or `--user-identity-headers` header. A forwarded header is one listed in `GRAFANA_FORWARD_HEADERS`. Other forwarded headers, such as `traceparent`, `tracestate` or `baggage`, do not count. When caller authentication is also on, the header it reads the token from (`Authorization`, or the `--server-auth-header` header) is removed first and does not count. The `401` carries no `WWW-Authenticate` challenge, so clients do not start OAuth discovery.
+- A request is rejected with `401` before any tool runs unless it carries its own credential: `X-Grafana-Service-Account-Token`, basic auth, or a forwarded `Authorization`, `Cookie` or `--user-identity-headers` header. A forwarded header is one listed in `GRAFANA_FORWARD_HEADERS`. Other forwarded headers, such as `traceparent`, `tracestate` or `baggage`, do not count. When caller authentication is also on, the header it reads the token from (`Authorization`, or the `--server-auth-header` header) is removed first and does not count. The missing-credential `401` carries no `WWW-Authenticate` challenge, so clients do not start OAuth discovery.
+- When a forwarded `Authorization` bearer JWT is the only credential and it has reached its `exp`, the request is rejected with `401` and `WWW-Authenticate: Bearer error="invalid_token"`, so an OAuth client refreshes the token and retries. The server reads only `exp` and does not check the signature: Grafana still verifies every token it receives.
 
 If Grafana identifies users through auth proxy, name that header with `--user-identity-headers` (or `GRAFANA_USER_IDENTITY_HEADERS`), for example `X-WEBAUTH-USER`. Each listed header must also be in `GRAFANA_FORWARD_HEADERS`, or the server refuses to start.
 
@@ -126,7 +127,7 @@ On the streamable-http transport, callers can select a Grafana instance for each
 
 For a large fleet selected by a proxy, `GRAFANA_ALLOW_URL_OVERRIDE=true` enables selection without listing every instance in `GRAFANA_ALLOWED_URLS`. The deployment controls in the warning above still apply. The proxy must send both `X-Grafana-URL: <target base URL>` and `X-Grafana-Service-Account-Token: <token for that target>` on each MCP request. The deprecated `X-Grafana-API-Key` header also works. The server uses the token from that request and does not send its environment Grafana credentials to a selected target. If caller authentication is configured, the `Authorization` header carries the separate MCP caller token.
 
-Without `--allowed-grafana-urls`, the server logs a security error at startup. Outbound Grafana requests are pinned to the selected base URL, including across redirects. Selection does not work over SSE, which does not pass per-request headers to tool calls; a selected URL there is used without the caller's token, so the calls fail.
+Without `--allowed-grafana-urls`, the server logs a security error at startup. Outbound Grafana requests are pinned to the selected base URL, including across redirects. One request goes elsewhere: `get_query_schema` downloads a plugin's source map from the https address that Grafana's plugin settings give, usually the plugin CDN, without credentials and without following redirects. The allowlist does not apply to it; disable the `examples` category to prevent it. Selection does not work over SSE, which does not pass per-request headers to tool calls; a selected URL there is used without the caller's token, so the calls fail.
 
 ## Configure debug and logging
 
@@ -185,7 +186,7 @@ Refer to [Anonymous usage statistics](../../anonymous-usage-statistics/) for the
 - `--disable-cloudlogging`: Disable Google Cloud Logging tools.
 - `--disable-azuremonitor`: Disable Azure Monitor tools.
 - `--disable-examples`: Disable the query schema tool.
-- `--disable-sql`: Disable SQL datasource tools (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery). Aliases `--disable-clickhouse`, `--disable-snowflake`, `--disable-athena` also work.
+- `--disable-sql`: Disable SQL datasource tools (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery, Trino). Aliases `--disable-clickhouse`, `--disable-snowflake`, `--disable-athena` also work.
 - `--disable-runpanelquery`: Disable run panel query tools.
 - `--disable-graphite`: Disable Graphite tools.
 - `--disable-dsquery`: Disable the `query_datasource` source of `render_grafana_app`.

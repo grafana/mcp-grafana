@@ -24,39 +24,39 @@ const lokiNotes = `Query object fields:
   direction: "backward" (newest first, default) or "forward". Optional.
   legendFormat: series name template for metric queries, e.g. "{{job}}". Optional.
   step: the step of a metric query, e.g. "1m". Optional.
-Example: {"expr":"sum(count_over_time({job=~\".+\"}[5m]))","queryType":"range"}`
+Example: {"refId":"A","expr":"sum(count_over_time({job=~\".+\"}[5m]))","queryType":"range"}`
 
 // sqlCoreNotes covers the SQL datasources built into Grafana.
 const sqlCoreNotes = `Query object fields:
   rawSql: the SQL. Macros: $__timeFilter(column) keeps rows in the time range, $__timeGroupAlias(column, '1m') buckets time, $__interval is the step.
   format: "table", or "time_series" for rows of a time column and numeric columns.
-Example: {"rawSql":"SELECT 1 AS value","format":"table"}`
+Example: {"refId":"A","rawSql":"SELECT 1 AS value","format":"table"}`
 
 // sharedSQLNotes covers plugins whose query is SQLQuery from @grafana/plugin-ui.
 const sharedSQLNotes = `The query is SQLQuery from @grafana/plugin-ui. Query object fields:
   rawSql: the SQL, run as written.
   format: "table" or "time_series"; some plugins take 1 for table and 0 for time series.
   dataset, table: optional, for the query builder; rawSql is what runs.
-Example: {"rawSql":"SELECT 1 AS value","format":"table","rawQuery":true}`
+Example: {"refId":"A","rawSql":"SELECT 1 AS value","format":"table","rawQuery":true}`
 
 const elasticsearchNotes = `Query object fields:
   query: a Lucene query string; "" matches every document.
   timeField: the date field; the datasource's when left out.
   metrics: aggregations, each {"id":"1","type":...}: count, avg, sum, min, max, cardinality, percentiles (avg to percentiles take "field"). For documents, one {"id":"1","type":"logs"} or {"id":"1","type":"raw_data"}.
   bucketAggs: [{"id":"2","type":"date_histogram","field":"<time field>","settings":{"interval":"auto"}}] for time series, with terms ({"type":"terms","field":...,"settings":{"size":"10"}}) to split by a field; [] for logs and raw_data.
-Example: {"query":"","metrics":[{"id":"1","type":"count"}],"bucketAggs":[{"id":"2","type":"date_histogram","field":"@timestamp","settings":{"interval":"auto"}}]}`
+Example: {"refId":"A","query":"","metrics":[{"id":"1","type":"count"}],"bucketAggs":[{"id":"2","type":"date_histogram","field":"@timestamp","settings":{"interval":"auto"}}]}`
 
 const jaegerNotes = `Query object fields:
   queryType: "search" to find traces, "dependencyGraph" for the service graph, or left out to fetch the trace whose ID is query.
   query: a trace ID.
   service: required for search; the services are at /api/datasources/uid/<uid>/resources/services.
   operation, tags (logfmt, e.g. "error=true"), minDuration, maxDuration (e.g. "100ms"), limit: optional for search.
-Example: {"queryType":"dependencyGraph"}`
+Example: {"refId":"A","queryType":"dependencyGraph"}`
 
 const zipkinNotes = `Query object fields:
   query: a trace ID; the query fetches that trace. The services are at /api/datasources/uid/<uid>/resources/services.
   queryType: "traceID".
-Example: {"queryType":"traceID","query":"0123456789abcdef"}`
+Example: {"refId":"A","queryType":"traceID","query":"0123456789abcdef"}`
 
 const openTSDBNotes = `Query object fields:
   metric: the metric name.
@@ -64,14 +64,14 @@ const openTSDBNotes = `Query object fields:
   downsampleAggregator, downsampleInterval (e.g. "1m"): optional downsampling.
   tags: {"<tag>":"<value or *>"} to filter and group. Optional.
   shouldComputeRate: true for a rate. Optional.
-Example: {"metric":"sys.cpu.user","aggregator":"sum"}`
+Example: {"refId":"A","metric":"sys.cpu.user","aggregator":"sum"}`
 
 const redisNotes = `Query object fields:
   type: "command" for one Redis command with its fields, or "cli" for a raw command line in query.
   command: for type "command", e.g. "get", "hgetall", "info", "xrange", "ts.range".
   keyName, field, filter, section: the command's arguments.
   query: for type "cli", e.g. "INFO memory".
-Example: {"type":"command","command":"info"}`
+Example: {"refId":"A","type":"command","command":"info"}`
 
 // queryNotes maps a datasource type to its notes.
 var queryNotes = map[string]string{

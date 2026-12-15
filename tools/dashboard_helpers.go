@@ -243,6 +243,7 @@ func extractPanelQueries(panel map[string]interface{}) []panelQuery {
 			RefID:      refID,
 			interval:   panelIntervalOptions(panel),
 		}
+		pq.interval.minStep = safeString(target, "interval")
 
 		// Targets built in a datasource's visual editor carry no string
 		// expression at all. Hand back the target itself instead of dropping

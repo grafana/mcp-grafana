@@ -88,7 +88,7 @@ async function view(
   const options = renderer.render.mock.calls[0][2] as Options;
   document.body.appendChild(options.toolbarStart);
   onTestFinished(() => options.toolbarStart.remove());
-  return { app, options };
+  return { app, host, options };
 }
 
 const saveButton = () => screen.queryByRole('button', { name: 'Save' });
@@ -655,5 +655,35 @@ describe('refused save', () => {
     expect(within(form()).queryByRole('button', { name: 'Send to chat' })).toBeNull();
     fireEvent.change(title, { target: { value: 'Mine' } });
     expect(within(form()).getByRole('button', { name: 'Send to chat' })).toBeTruthy();
+  });
+});
+
+describe('options on a switch (fixtures.46)', () => {
+  const args = readVizFixture('options', 'args.json');
+  const result = { ...readVizFixture('options', 'result.json'), save: { available: true } };
+  const { options: _options, fieldConfig: _fieldConfig, ...bare } = args;
+
+  it('saves no options for an alternative, and the options again after a switch back', async () => {
+    const save = vi.fn(async (_args: Record<string, unknown>) => ({
+      isError: true,
+      content: [{ type: 'text', text: 'save-failed: The dashboard is gone.' }],
+    }));
+    const { host } = await view(tools({ save }), result, args);
+    const saveTo = async (title: string) => {
+      fireEvent.click(saveButton()!);
+      fireEvent.change(within(form()).getByRole('textbox', { name: 'Title' }), { target: { value: title } });
+      fireEvent.click(within(form()).getByRole('button', { name: 'Save' }));
+      await within(form()).findByRole('alert');
+    };
+
+    act(() => host.pickVizChart('barchart'));
+    await saveTo('One');
+    expect(save.mock.calls[0][0].chart).toEqual({ ...bare, type: 'barchart' });
+
+    // The form stays open after the tool error (save.52).
+    fireEvent.click(within(form()).getByRole('button', { name: 'Cancel' }));
+    act(() => host.pickVizChart('timeseries'));
+    await saveTo('Two');
+    expect(save.mock.calls[1][0].chart).toEqual(args);
   });
 });

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/grafana/grafana-openapi-client-go/client"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -162,7 +163,7 @@ func TestGetQuerySchemaFromSourceMap(t *testing.T) {
 		dashboards: map[string][]any{
 			"d1": {
 				// Another data source of the type, then this one: its own come first.
-				panelWith("acme2", "acme-datasource", map[string]any{"refId": "A", "rawSQL": "SELECT 2", "format": 1, "table": "t", "hide": false}),
+				panelWith("acme2", "acme-datasource", map[string]any{"refId": "A", "rawSQL": "SELECT 2", "format": 1, "table": "t", "hide": false, "datasource": map[string]any{"uid": "acme2", "type": "acme-datasource"}}),
 				panelWith("acme1", "acme-datasource",
 					map[string]any{"refId": "A", "rawSQL": "SELECT a FROM t WHERE x < 1", "format": 1},
 					// The same shape as the one before: left out.
@@ -186,10 +187,22 @@ func TestGetQuerySchemaFromSourceMap(t *testing.T) {
 	_, examples, ok := strings.Cut(out, "Queries from dashboards on this Grafana:\n")
 	require.True(t, ok, out)
 	lines := strings.Split(strings.TrimSpace(examples), "\n")
-	assert.Equal(t, []string{
-		`{"format":1,"rawSQL":"SELECT a FROM t WHERE x < 1"}`,
-		`{"format":1,"rawSQL":"SELECT 2","table":"t"}`,
+	require.Equal(t, []string{
+		`{"format":1,"rawSQL":"SELECT a FROM t WHERE x < 1","refId":"A"}`,
+		`{"format":1,"rawSQL":"SELECT 2","refId":"B","table":"t"}`,
 	}, lines, "own data source first, one per shape, HTML not escaped, too long and upload queries left out")
+
+	// The examples can be sent together as they are, to this data source.
+	var shown []map[string]any
+	for _, line := range lines {
+		var q map[string]any
+		require.NoError(t, json.Unmarshal([]byte(line), &q))
+		shown = append(shown, q)
+	}
+	now := time.Now()
+	prepared, err := prepareDSQueries("acme1", shown, now.Add(-time.Hour), now)
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"uid": "acme1"}, prepared[1]["datasource"])
 
 	// The source map is read once per plugin version.
 	_, err = f.call(srv, GetQuerySchemaParams{DatasourceUID: "acme1"})
@@ -398,4 +411,21 @@ func TestQueryDatasourceEmptyQueryNote(t *testing.T) {
 	assert.Contains(t, with, note)
 	assert.NotContains(t, with, "Query B returned no rows")
 	assert.NotContains(t, text("rendering", "dsquery"), "get_query_schema")
+}
+
+func TestQueryNotesExamplesRun(t *testing.T) {
+	for dsType, notes := range queryNotes {
+		var queries []map[string]any
+		for _, line := range strings.Split(notes, "\n") {
+			if example, ok := strings.CutPrefix(line, "Example: "); ok {
+				var query map[string]any
+				require.NoError(t, json.Unmarshal([]byte(example), &query), dsType)
+				queries = append(queries, query)
+			}
+		}
+		require.NotEmpty(t, queries, dsType)
+		now := time.Now()
+		_, err := prepareDSQueries("uid", queries, now.Add(-time.Hour), now)
+		require.NoError(t, err, "%s: the examples can be sent as they are", dsType)
+	}
 }

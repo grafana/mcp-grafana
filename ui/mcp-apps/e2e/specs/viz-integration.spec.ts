@@ -87,6 +87,34 @@ test('time picker sends range through bridge and updates model context (refresh.
   }] });
 });
 
+test('a saved view returns after a remount with no tool call, and the model learns its range (#1845)', async ({ page }) => {
+  await page.goto('/?view=remount');
+  const app = appFrame(page);
+  await rendered(app);
+  await app.getByTestId('data-testid TimePicker Open Button').click();
+  await app.getByText('6 hours', { exact: true }).click();
+  await expect(app.getByText('Refreshed request rate')).toBeVisible();
+  await rendered(app);
+
+  // A reload is a remount: the host gives the tool call and its first result again, with the same view id.
+  await page.reload();
+  await rendered(app);
+  await expect(app.getByText('Refreshed request rate')).toBeVisible();
+  await expect.poll(() => events(page, 'model-context')).toContainEqual({ content: [{ type: 'text', text:
+    expect.stringContaining('Time range of the arguments: now-6h to now.'),
+  }] });
+  expect(await events(page, 'tool-call')).toEqual([]);
+
+  // A picked chart returns too.
+  await app.getByRole('button', { name: 'Chart: Time series' }).click();
+  await app.getByRole('option', { name: 'Bar chart' }).click();
+  await expect(app.getByRole('button', { name: 'Chart: Bar chart' })).toBeVisible();
+  await page.reload();
+  await rendered(app);
+  await expect(app.getByRole('button', { name: 'Chart: Bar chart' })).toBeVisible();
+  expect(await events(page, 'tool-call')).toEqual([]);
+});
+
 test('chart picker is at the start of the Renderer toolbar, on the row of Refresh (renderer.81)', async ({ page }, info) => {
   await page.goto('/');
   const app = appFrame(page);
@@ -624,6 +652,74 @@ test('toolbar popovers dismiss outside and switch with one click', async ({ page
   await expect(form).toBeVisible();
   await expect(app.getByPlaceholder('Type quick ranges e.g. 3h')).toHaveCount(0);
 });
+
+test('Download debug report tells the user what the file has, and downloads it with no data values (state.46 to state.51)', async ({ page }, info) => {
+  await page.goto('/?download=available');
+  const app = appFrame(page);
+  await rendered(app);
+  const trigger = app.getByRole('button', { name: 'Download debug report' });
+  const dialog = app.getByRole('dialog', { name: 'Debug report' });
+
+  // The narrow width of the chat panel: the dialog stays in the frame.
+  await page.getByRole('button', { name: 'Resize', exact: true }).click();
+  await trigger.click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText(/The file has the address of Grafana, the query, and names and labels of the data source/)).toBeVisible();
+  const values = dialog.getByRole('checkbox', { name: 'Include data values' });
+  await expect(values).not.toBeChecked();
+  const [d, frame] = [(await dialog.boundingBox())!, (await page.locator('#app').boundingBox())!];
+  expect(d.x).toBeGreaterThanOrEqual(frame.x);
+  expect(d.x + d.width).toBeLessThanOrEqual(frame.x + frame.width);
+  await info.attach('debug-report-dialog', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+
+  // With data values on, the dialog says so; the next report starts with them off again (state.49, state.50).
+  await trigger.click();
+  await values.check();
+  await expect(dialog.getByText('The file also has the values of the data.')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await trigger.click();
+  await expect(values).not.toBeChecked();
+
+  await dialog.getByRole('button', { name: 'Download', exact: true }).click();
+  await expect.poll(async () => (await events(page, 'download-file')).length).toBe(1);
+  const [{ contents }] = await events(page, 'download-file');
+  expect(contents).toHaveLength(1);
+  expect(contents[0].resource).toMatchObject({ uri: 'file:///grafana-chart-debug-report.json', mimeType: 'application/json' });
+  const report = JSON.parse(contents[0].resource.text);
+  expect(report.dataValues).toBe(false);
+  expect(report.state).toMatchObject({ state: 'ready' });
+  expect(report.args).toEqual(args);
+  for (const result of Object.values(report.spec.data.results) as Array<{ frames: Array<{ fields: object[] }> }>) {
+    for (const f of result.frames) for (const field of f.fields) expect(field).toHaveProperty('valueCount');
+  }
+  await expect(dialog).toHaveCount(0);
+  // state.52: the report goes to no message and no model context.
+  for (const name of ['message', 'model-context']) {
+    for (const event of await events(page, name)) expect(JSON.stringify(event)).not.toContain('"dataValues"');
+  }
+});
+
+for (const download of ['none', 'refused']) {
+  test(`Download debug report shows the report in a text box when the host download is ${download} (state.51)`, async ({ page }, info) => {
+    await page.goto(download === 'none' ? '/' : '/?download=refused');
+    const app = appFrame(page);
+    await rendered(app);
+    await app.getByRole('button', { name: 'Download debug report' }).click();
+    const dialog = app.getByRole('dialog', { name: 'Debug report' });
+    await dialog.getByRole('button', { name: 'Download', exact: true }).click();
+    const box = dialog.getByRole('textbox', { name: 'Debug report text' });
+    await expect(box).toBeVisible();
+    await expect(box).toHaveAttribute('readonly', '');
+    const text = await box.inputValue();
+    expect(JSON.parse(text)).toMatchObject({ dataValues: false, args });
+    expect(await box.evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.selectionEnd])).toEqual([0, text.length]);
+    expect((await events(page, 'download-file')).length).toBe(download === 'none' ? 0 : 1);
+    await info.attach('debug-report-text', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+  });
+}
 
 for (const mode of ['light', 'dark']) {
   test(`App toolbar buttons match Renderer states in ${mode} mode`, async ({ page }) => {

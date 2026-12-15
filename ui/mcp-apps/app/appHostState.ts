@@ -10,6 +10,8 @@ import { applyHostContext } from './hostContext';
 import { loadRenderer, type Renderer } from './loadRenderer';
 import { extractToolPayload, parsePrometheusResult } from './parsePrometheusResult';
 import { parseTraceResult } from './parseTraceResult';
+import { buildVizDebugReport, DEBUG_REPORT_URI } from './vizDebugReport';
+import { createVizLog, debugContextLines, type LogEntry, type LogLevel, vizLogLevel } from './vizLog';
 import { vizMessageText, vizQueryMessageText } from './vizMessage';
 import { vizFailureContext, vizModelContext } from './vizModelContext';
 import { forChart, runVizRefresh, toolError, withType } from './vizRefresh';
@@ -128,6 +130,17 @@ export type AppHostState = {
   openInGrafana: (target: { url: string }) => void;
   /** Load the viz Renderer from its resource on the server, once. */
   loadRenderer: () => Promise<Renderer>;
+  /** Takes an entry of onLog of the Renderer (state.43). */
+  logViz: (entry: LogEntry) => void;
+  /** The logLevel of render: debug with debug true in the last tool arguments, else warn (state.42). */
+  vizLogLevel: () => LogLevel;
+  /** The entries of the log, oldest first (state.43). */
+  vizLogEntries: () => string[];
+  /**
+   * Gives the debug report of `spec`, the viz spec on screen, to the user (state.47 to state.52): as a file with
+   * ui/download-file, or as text for a text box when the Host has no downloadFile or refuses it.
+   */
+  downloadVizReport: (spec: VizSpec | undefined, dataValues: boolean) => Promise<{ text?: string }>;
   close: () => void;
 };
 
@@ -141,6 +154,28 @@ const UNAVAILABLE = 'Interactive view unavailable; data remains available in the
 /** The most dashboards that a search of the form gives. */
 const SEARCH_LIMIT = 20;
 const SEARCH_UNAVAILABLE = 'Search is not available on this server.';
+/** The start of the localStorage key of each saved view (#1845). */
+const VIEW_PREFIX = 'grafana-viz-view:';
+/**
+ * The most saved views in the store. A save removes the views that the user changed or opened least recently. There
+ * is no time limit: a limit that removes the other views runs before those views load their records (#1854).
+ */
+const VIEW_MAX_COUNT = 10;
+/** The most characters of one saved view, less than half of the smallest store (about 5 million characters). */
+const VIEW_MAX_CHARS = 2 << 20;
+
+/** The keys of the saved views in the store. Throws with no store. */
+const viewKeys = (): string[] =>
+  Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '').filter((key) =>
+    key.startsWith(VIEW_PREFIX),
+  );
+
+/** The saved views in the store, the oldest first. A record with no time is the oldest. Throws with no store. */
+function savedViews(): Array<{ key: string; savedAt: number }> {
+  return viewKeys()
+    .map((key) => ({ key, savedAt: Number(/^\{"savedAt":(\d+)/.exec(localStorage.getItem(key) ?? '')?.[1] ?? 0) }))
+    .sort((a, b) => a.savedAt - b.savedAt);
+}
 
 /** The fields that hold a view. A new call or a failure clears all of them, so no old view stays under the new one. */
 const NO_VIEW = {
@@ -167,6 +202,30 @@ export function createAppHostState(app: App): AppHostState {
   };
   const listeners = new Set<() => void>();
 
+  // The log of the viz view (state.43). debug of the last tool arguments gives its level (state.44).
+  const vizDebug = () => snapshot.vizArgs?.debug === true;
+  const log = createVizLog(vizDebug);
+  // Each call to the Host, and its answer if it is an error (state.44). The method and the tool name only: the
+  // arguments and the answer can have values of the data (tool.62).
+  const logged = <T>(method: string, call: Promise<T>): Promise<T> => {
+    log.app('debug', 'host call', { method });
+    return call.then(
+      (result) => {
+        if ((result as { isError?: boolean } | undefined)?.isError) log.app('warn', 'host answer is an error', { method });
+        return result;
+      },
+      (cause: unknown) => {
+        log.app('warn', 'host call failed', { method, error: cause instanceof Error ? cause.name : 'unknown' });
+        throw cause;
+      },
+    );
+  };
+  const callServerTool = (params: Parameters<App['callServerTool']>[0]) =>
+    logged(`tools/call ${params.name}`, app.callServerTool(params));
+  const sendMessage = (params: Parameters<App['sendMessage']>[0]) => logged('ui/message', app.sendMessage(params));
+  const updateModelContext = (params: Parameters<App['updateModelContext']>[0]) =>
+    logged('ui/update-model-context', app.updateModelContext(params));
+
   const set = (patch: Partial<AppHostSnapshot>) => {
     snapshot = { ...snapshot, ...patch };
     for (const listener of listeners) listener();
@@ -174,9 +233,14 @@ export function createAppHostState(app: App): AppHostState {
 
   /**
    * Parse a tool result onto the snapshot. Shared by the first render and refresh.
-   * `patch` rides along in the same update, so listeners see one change.
+   * `patch` rides along in the same update, so listeners see one change. `saved` is the saved view of a
+   * query_datasource result (#1845): it replaces the result and the arguments in that update.
    */
-  const applyResult = (response: unknown, patch: Partial<AppHostSnapshot> = {}): boolean => {
+  const applyResult = (
+    response: unknown,
+    patch: Partial<AppHostSnapshot> = {},
+    saved?: Pick<AppHostSnapshot, 'vizArgs' | 'viz' | 'vizChart'>,
+  ): boolean => {
     const { payload, channel } = extractToolPayload(response);
 
     if (channel === 'oversized') {
@@ -201,7 +265,7 @@ export function createAppHostState(app: App): AppHostState {
     if (snapshot.toolName === 'query_datasource') {
       const viz = parseVizResult(payload);
       if (viz && snapshot.vizArgs) {
-        set({ ...patch, ...NO_VIEW, viz, isError: false });
+        set({ ...patch, ...NO_VIEW, viz, isError: false, ...saved });
         return true;
       }
       set({ ...patch, isError: true, status: UNAVAILABLE });
@@ -232,6 +296,8 @@ export function createAppHostState(app: App): AppHostState {
   // went to the model. Once one did, each new state replaces it, so the model never keeps an old one.
   let vizState: RenderState | undefined;
   let contextSent = false;
+  // The view came from a saved record (#1845), so it is not what the model asked for (state.16).
+  let restored = false;
   // The id of the last message to the chat. Only its answer counts (state.26, state.27).
   let lastMessage = 0;
   // The newest save started, and the save whose panel vizSave shows.
@@ -248,14 +314,66 @@ export function createAppHostState(app: App): AppHostState {
       return;
     }
     contextSent = true;
+    // With debug true, the entries of the log follow the text (state.45).
+    if (vizDebug()) text = [text, ...debugContextLines(log.entries())].join('\n');
     // The context only helps a later turn; a host that refuses it leaves the view as it is.
-    void app.updateModelContext({ content: [{ type: 'text', text }] }).catch(() => {});
+    void updateModelContext({ content: [{ type: 'text', text }] }).catch(() => {});
   };
 
   const sendVizContext = () => {
     const { vizArgs, viz, vizChart } = snapshot;
     const state = vizState;
     if (vizArgs && viz && state) sendModelContext(() => vizModelContext(vizArgs, viz, state, vizChart));
+  };
+
+  // The localStorage key of this view: the viewUUID of the result, which the host replays when it remounts the App
+  // (#1845). A host that strips _meta gives none, and then the view is not saved.
+  let viewKey: string | undefined;
+
+  const saveView = () => {
+    const { vizArgs, vizChart, viz } = snapshot;
+    if (!viewKey || !vizArgs || !viz) return;
+    // savedAt comes first, so savedViews reads it with no parse of the result.
+    const record = JSON.stringify({ savedAt: Date.now(), vizArgs, vizChart, viz });
+    // A view over the limit keeps its older record, and removes no other view.
+    if (record.length > VIEW_MAX_CHARS) return;
+    try {
+      for (;;) {
+        try {
+          localStorage.setItem(viewKey, record);
+          // The store keeps the views of the last saves only, so the results of old views do not stay in it. The
+          // records are read only when there are too many.
+          if (viewKeys().length > VIEW_MAX_COUNT) {
+            const others = savedViews().filter(({ key }) => key !== viewKey);
+            for (const { key } of others.slice(0, others.length + 1 - VIEW_MAX_COUNT)) localStorage.removeItem(key);
+          }
+          return;
+        } catch (cause) {
+          // Only a full store frees space: the oldest other view goes, and the save runs again. With no other view
+          // to remove, the older record of this view stays.
+          const full = (cause as { name?: string } | null)?.name === 'QuotaExceededError';
+          const oldest = full ? savedViews().find(({ key }) => key !== viewKey) : undefined;
+          if (!oldest) return;
+          localStorage.removeItem(oldest.key);
+        }
+      }
+    } catch {
+      // The host gives no store.
+    }
+  };
+
+  /** The saved range, chart and result of a view, to draw in place of the result that the host replayed. */
+  const loadView = (key: string): Pick<AppHostSnapshot, 'vizArgs' | 'viz' | 'vizChart'> | undefined => {
+    let saved: { vizArgs?: unknown; vizChart?: unknown; viz?: unknown } | null;
+    try {
+      saved = JSON.parse(localStorage.getItem(key) ?? 'null');
+    } catch {
+      return undefined;
+    }
+    const vizArgs = parseVizArgs(saved?.vizArgs);
+    const viz = parseVizResult(saved?.viz);
+    if (!vizArgs || !viz) return undefined;
+    return { vizArgs, viz, vizChart: typeof saved?.vizChart === 'string' ? saved.vizChart : undefined };
   };
 
   // The old Renderer stays mounted until React commits the new call, so it can still report.
@@ -268,11 +386,38 @@ export function createAppHostState(app: App): AppHostState {
     if (vizArgs && viz) sendModelContext(() => vizFailureContext(vizArgs, viz, message, vizChart));
   };
 
+  const downloadVizReport = async (spec: VizSpec | undefined, dataValues: boolean) => {
+    const report = buildVizDebugReport({
+      hostInfo: app.getHostVersion(),
+      hostCapabilities: app.getHostCapabilities(),
+      args: snapshot.vizArgs,
+      state: vizState,
+      spec,
+      dataValues,
+      entries: log.entries(),
+    });
+    const text = JSON.stringify(report, null, 2);
+    // The report goes only to the user, never to the model (state.52).
+    if (!app.getHostCapabilities()?.downloadFile) return { text };
+    try {
+      const result = await logged(
+        'ui/download-file',
+        app.downloadFile({
+          contents: [{ type: 'resource', resource: { uri: DEBUG_REPORT_URI, mimeType: 'application/json', text } }],
+        }),
+      );
+      return result.isError ? { text } : {};
+    } catch {
+      return { text };
+    }
+  };
+
   const pickVizChart = (chart: string) => {
     const { viz, vizChart } = snapshot;
     if (!viz || !vizCharts(viz).includes(chart) || chart === shownChart(viz, vizChart)) return;
     // App notices belong to one refresh (spec.8).
     set({ vizChart: chart, vizNotices: undefined });
+    saveView();
     // Uses the last state; the Renderer reports again only on a change (state.12).
     sendVizContext();
   };
@@ -280,18 +425,28 @@ export function createAppHostState(app: App): AppHostState {
   const reportVizState = (state: RenderState, generation: number) => {
     if (isStale(generation)) return;
     vizState = state;
-    // Skip a first ready draw with no notices (state.16), unless the user picked another chart while it loaded.
+    log.app(state.state === 'error' ? 'error' : 'info', 'final state', {
+      state: state.state,
+      notices: state.notices.length,
+    });
+    // Skip a first ready draw with no notices (state.16), unless the user picked another chart while it loaded, the
+    // view is a restored one (the old App cleared its model context when the host closed it), or the arguments have
+    // debug true (state.45).
     const { viz, vizChart } = snapshot;
     const picked = !!viz && shownChart(viz, vizChart) !== viz.chart;
-    if (state.state !== 'ready' || state.notices.length > 0 || contextSent || picked) sendVizContext();
+    if (state.state !== 'ready' || state.notices.length > 0 || contextSent || picked || restored || vizDebug()) {
+      sendVizContext();
+    }
   };
 
   /** A new tool call from the host supersedes any refresh still in flight, and starts a new model context. */
   const nextCall = (): Partial<AppHostSnapshot> => {
     // The host keeps the last context until the next one; the context of the last call describes a chart that is gone.
-    if (contextSent) void app.updateModelContext({ content: [] }).catch(() => {});
+    if (contextSent) void updateModelContext({ content: [] }).catch(() => {});
     vizState = undefined;
     contextSent = false;
+    restored = false;
+    viewKey = undefined;
     // The answer to a message about the last chart changes nothing.
     lastMessage++;
     return { generation: snapshot.generation + 1, notice: undefined, refreshing: false };
@@ -313,6 +468,9 @@ export function createAppHostState(app: App): AppHostState {
       isError: false,
       status: WAITING,
     });
+    // The capabilities of the Host, by name only (state.44).
+    const capabilities = Object.keys(app.getHostCapabilities() ?? {}).sort().join(',');
+    log.app('debug', 'host capabilities', { capabilities });
   };
 
   app.ontoolresult = (response) => {
@@ -335,7 +493,17 @@ export function createAppHostState(app: App): AppHostState {
       return;
     }
     // An unreadable result replaces the previous chart rather than sitting under it.
-    applyResult(response, { ...nextCall(), ...NO_VIEW });
+    const patch = { ...nextCall(), ...NO_VIEW };
+    const viewUUID = response._meta?.viewUUID;
+    const key = typeof viewUUID === 'string' ? VIEW_PREFIX + viewUUID : undefined;
+    const saved = key ? loadView(key) : undefined;
+    // The saved view goes in the same update as the result, so no listener gets the replayed result first.
+    if (applyResult(response, patch, saved) && snapshot.viz) {
+      viewKey = key;
+      restored = !!saved;
+      // A restored view is in use, so it is saved again as the newest view.
+      if (saved) saveView();
+    }
   };
 
   app.ontoolcancelled = () => {
@@ -381,7 +549,7 @@ export function createAppHostState(app: App): AppHostState {
     const superseded = () => snapshot.generation !== generation;
     set({ refreshing: true, notice: undefined });
     try {
-      const response = await app.callServerTool({ name: snapshot.toolName, arguments: { ...args } });
+      const response = await callServerTool({ name: snapshot.toolName, arguments: { ...args } });
       if (superseded()) return;
       if (response.isError) {
         set({ notice: error('The refresh query failed. The chart still shows the previous result.') });
@@ -415,7 +583,7 @@ export function createAppHostState(app: App): AppHostState {
     lastRefresh = request.id;
     const stale = () => lastRefresh !== request.id || snapshot.generation !== generation;
     const call = (args: VizArgs) =>
-      app.callServerTool({
+      callServerTool({
         name: 'render_grafana_app',
         arguments: withOrg({ toolName: 'query_datasource', arguments: args }),
       });
@@ -435,6 +603,7 @@ export function createAppHostState(app: App): AppHostState {
         vizNotices: outcome.notices,
         vizChart: keptLater ? later : keptPick ? vizChart : undefined,
       });
+      saveView();
       // Tell the model of a new range (state.14), or of a new chart once it has a context. Uses the last state.
       const changed = contextSent && shownChart(outcome.viz, snapshot.vizChart) !== before;
       if (request.cause === 'timeRange' || changed) sendVizContext();
@@ -460,7 +629,7 @@ export function createAppHostState(app: App): AppHostState {
     // With no answer, the Host can still have the message, so the App shows no error (state.27).
     const timeout = setTimeout(() => answer(false), constants.messageTimeoutMs.value);
     set({ vizMessage: { sending: true } });
-    app.sendMessage({ role: 'user', content: [{ type: 'text', text }] }).then(
+    sendMessage({ role: 'user', content: [{ type: 'text', text }] }).then(
       (result) => answer(!!result.isError),
       () => answer(true),
     );
@@ -500,7 +669,7 @@ export function createAppHostState(app: App): AppHostState {
     // A new save keeps the saved panel on screen until it has one of its own.
     set({ vizSave: { saving: true, saved: vizSave?.saved, defaults: vizSave?.defaults } });
     const outcome = await runVizSave(
-      (args) => app.callServerTool({ name: 'save_chart', arguments: withOrg(args) }),
+      (args) => callServerTool({ name: 'save_chart', arguments: withOrg(args) }),
       saveChartArgs(vizArgs, shownChart(viz, vizChart), target),
       {
         timeoutMs: constants.saveTimeoutMs.value,
@@ -526,21 +695,19 @@ export function createAppHostState(app: App): AppHostState {
   };
 
   const searchVizSave = async (kind: SaveSearchKind, query: string) => {
-    const result = await app
-      .callServerTool(
-        kind === 'dashboard'
-          ? { name: 'search_dashboards', arguments: withOrg({ ...(query ? { query } : {}), limit: SEARCH_LIMIT }) }
-          : kind === 'folder'
-            ? { name: 'search_folders', arguments: withOrg({ query }) }
-            : // search_notebooks needs a query; with none, the newest notebooks.
-              query
-              ? { name: 'search_notebooks', arguments: withOrg({ query, limit: SEARCH_LIMIT }) }
-              : { name: 'list_notebooks', arguments: withOrg({ limit: SEARCH_LIMIT }) },
-      )
-      .catch(() => {
-        // A JSON-RPC error: the server has no search tools, or the Host refused the call.
-        throw new Error(SEARCH_UNAVAILABLE);
-      });
+    const result = await callServerTool(
+      kind === 'dashboard'
+        ? { name: 'search_dashboards', arguments: withOrg({ ...(query ? { query } : {}), limit: SEARCH_LIMIT }) }
+        : kind === 'folder'
+          ? { name: 'search_folders', arguments: withOrg({ query }) }
+          : // search_notebooks needs a query; with none, the newest notebooks.
+            query
+            ? { name: 'search_notebooks', arguments: withOrg({ query, limit: SEARCH_LIMIT }) }
+            : { name: 'list_notebooks', arguments: withOrg({ limit: SEARCH_LIMIT }) },
+    ).catch(() => {
+      // A JSON-RPC error: the server has no search tools, or the Host refused the call.
+      throw new Error(SEARCH_UNAVAILABLE);
+    });
     if (result.isError) throw new Error(toolError(result).message || 'The search failed.');
     const hits = parseSearchHits(extractToolPayload(result).payload, kind);
     if (!hits) throw new Error('The App cannot read the search result.');
@@ -555,25 +722,22 @@ export function createAppHostState(app: App): AppHostState {
     const expr = snapshot.args?.expr ?? 'this query';
     const from = new Date(fromMs).toISOString();
     const to = new Date(toMs).toISOString();
-    void app
-      .sendMessage({
-        role: 'user',
-        content: [
-          {
-            type: 'text',
-            text:
-              `Look at \`${expr}\` between ${from} and ${to} and explain what happened in that window. ` +
-              `Check related metrics if the cause is not visible in this one.`,
-          },
-        ],
-      })
-      .catch(() => set({ notice: error('Could not send the selection to the agent.') }));
+    void sendMessage({
+      role: 'user',
+      content: [
+        {
+          type: 'text',
+          text:
+            `Look at \`${expr}\` between ${from} and ${to} and explain what happened in that window. ` +
+            `Check related metrics if the cause is not visible in this one.`,
+        },
+      ],
+    }).catch(() => set({ notice: error('Could not send the selection to the agent.') }));
   };
 
   const openInGrafana = ({ url }: { url: string }) => {
     if (!url) return;
-    void app
-      .openLink({ url })
+    void logged('ui/open-link', app.openLink({ url }))
       .then((response) => {
         set({ notice: response.isError ? error('The host could not open Grafana. Try the link again.') : undefined });
       })
@@ -601,7 +765,12 @@ export function createAppHostState(app: App): AppHostState {
     askAboutRange,
     openInGrafana,
     // A host may deliver the result before the handshake ends; a failed handshake already shows its own error.
-    loadRenderer: () => connected.then(() => loadRenderer(app)),
+    loadRenderer: () =>
+      connected.then(() => loadRenderer(app, (params) => logged('resources/read', app.readServerResource(params)))),
+    logViz: (entry) => log.renderer(entry),
+    vizLogLevel: () => vizLogLevel(vizDebug()),
+    vizLogEntries: () => log.entries(),
+    downloadVizReport,
     close: () => void app.close(),
   };
 }

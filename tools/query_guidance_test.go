@@ -40,7 +40,7 @@ func TestLongDiagnosticNote(t *testing.T) {
 	action := "Check label names: " + strings.Repeat("long_label_name, ", 20)
 	result := &QueryDatasourceResult{Suggestions: map[string][]string{"A": {action}}}
 	result.notes = emptyQueryNotes(map[string]vizResult{"A": {}}, saveListing{}, result.Suggestions)
-	require.Contains(t, appText("query_datasource", result), "Query A returned no rows. See suggestions for the full diagnostic.")
+	require.Contains(t, appText("query_datasource", result, nil), "Query A returned no rows. See suggestions for the full diagnostic.")
 	require.Equal(t, action, result.Suggestions["A"][0])
 }
 
