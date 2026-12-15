@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
@@ -207,6 +208,64 @@ func TestPromCardinalityHTTPFailureAndDeadline(t *testing.T) {
 	_, err := newPromCardinalityCache().get(context.Background(), [32]byte{}, time.Minute, true, b.fetchCardinality)
 	require.Error(t, err)
 	assert.Less(t, time.Since(started), 3*time.Second)
+}
+
+func TestPromCardinalityRefreshCallerCancellation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := newPromCardinalityCache()
+		// The replacement fetch must be able to reuse the only available slot.
+		for range cap(c.slots) - 1 {
+			c.slots <- struct{}{}
+		}
+		var key [32]byte
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		first := make(chan error, 1)
+		go func() {
+			_, err := c.get(ctx, key, time.Minute, true, func(ctx context.Context) (map[string]uint64, error) {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			})
+			first <- err
+		}()
+		synctest.Wait()
+
+		deadline := time.Now().Add(promCardinalityTimeout)
+		release := make(chan struct{})
+		var retries atomic.Int32
+		fetch := func(ctx context.Context) (map[string]uint64, error) {
+			retries.Add(1)
+			got, ok := ctx.Deadline()
+			assert.True(t, ok)
+			assert.Equal(t, deadline, got)
+			select {
+			case <-release:
+				return map[string]uint64{"hot": 7}, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		var waiters sync.WaitGroup
+		for range 2 {
+			waiters.Go(func() {
+				stats, err := c.get(t.Context(), key, time.Minute, true, fetch)
+				assert.NoError(t, err)
+				assert.Equal(t, uint64(7), stats["hot"])
+			})
+		}
+		synctest.Wait() // Both waiters have joined the first refresh.
+		time.Sleep(promCardinalityTimeout / 2)
+		cancel()
+		require.ErrorIs(t, <-first, context.Canceled)
+		synctest.Wait()
+		close(release)
+		waiters.Wait()
+
+		stats, err := c.get(t.Context(), key, time.Minute, true, fetch)
+		require.NoError(t, err)
+		assert.Equal(t, uint64(7), stats["hot"])
+		assert.Equal(t, int32(1), retries.Load())
+	})
 }
 
 func TestPromCardinalityActiveWaiterCancellation(t *testing.T) {
