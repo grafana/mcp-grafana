@@ -280,6 +280,18 @@ func doDSQueryRaw(ctx context.Context, client *http.Client, baseURL string, payl
 	}
 	req.Header.Set("Content-Type", "application/json")
 
+	cfg := mcpgrafana.GrafanaConfigFromContext(ctx)
+	if cfg.DatasourceLimiter != nil {
+		weights, err := datasourceWeights(ctx, payload)
+		if err != nil {
+			return 0, nil, err
+		}
+		release, err := cfg.DatasourceLimiter.Acquire(ctx, baseURL, cfg.OrgID, weights)
+		if err != nil {
+			return 0, nil, err
+		}
+		defer release()
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return 0, nil, fmt.Errorf("executing request: %w", err)

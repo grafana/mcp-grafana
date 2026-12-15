@@ -283,6 +283,8 @@ const DashboardSchemaV2 = "v2"
 // GrafanaConfig represents the full configuration for Grafana clients.
 // It includes connection details, authentication credentials, debug settings, and TLS options used throughout the MCP server's lifecycle.
 type GrafanaConfig struct {
+	// DatasourceLimiter bounds in-flight query entries across callers. Nil disables it.
+	DatasourceLimiter *DatasourceLimiter
 	// Debug enables debug mode for the Grafana client.
 	Debug bool
 

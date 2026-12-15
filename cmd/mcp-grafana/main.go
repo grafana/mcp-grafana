@@ -176,6 +176,8 @@ type grafanaConfig struct {
 	prometheusGuardrailRequireSelectiveLabels bool
 	prometheusGuardrailMode                   string
 	prometheusGuardrailMaxRange               time.Duration
+	datasourceLimit                           int
+	datasourceOverload                        string
 	prometheusGuardrailMaxPoints              int64
 	prometheusGuardrailMaxMetricCardinality   int64
 	prometheusGuardrailCardinalityCacheTTL    time.Duration
@@ -266,6 +268,8 @@ func (gc *grafanaConfig) addFlags() {
 	flag.StringVar(&gc.prometheusGuardrailMode, "prometheus-guardrail-mode", mcpgrafana.PrometheusGuardrailOff, "Prometheus query guardrail mode for query_prometheus, query_prometheus_histogram and the Prometheus queries of run_panel_query: 'off' (default), 'shadow' (evaluate and log queries that would be blocked, but let them run), or 'enforce' (reject blocked queries with rewrite guidance). Falls back to the GRAFANA_PROMETHEUS_GUARDRAIL_MODE environment variable when the flag is not set.")
 	flag.BoolVar(&gc.prometheusGuardrailRequireSelectiveLabels, "prometheus-guardrail-require-selective-labels", false, "Require a non-empty positive label constraint beyond the metric name in each PromQL vector selector. Blanket regexes and negative matchers do not provide scope. Independent of range and points limits; only applies when the guardrail is not 'off'. Falls back to GRAFANA_PROMETHEUS_GUARDRAIL_REQUIRE_SELECTIVE_LABELS when the flag is not set.")
 	flag.DurationVar(&gc.prometheusGuardrailMaxRange, "prometheus-guardrail-max-range", 192*time.Hour, "Maximum effective time range for a single PromQL query: its time range plus the longest range vector or subquery window in the expression. Accepts Go duration strings, e.g. 192h. 0 disables the range check. Only applies when the guardrail is not 'off'. Falls back to the GRAFANA_PROMETHEUS_GUARDRAIL_MAX_RANGE environment variable when the flag is not set.")
+	flag.StringVar(&gc.datasourceOverload, "datasource-overload", "queue", "When a datasource reaches its concurrency limit, wait for a slot (queue) or return a datasource_busy tool error immediately (reject).")
+	flag.IntVar(&gc.datasourceLimit, "datasource-max-concurrent-queries", 0, "Maximum in-flight /api/ds/query entries per Grafana target, organization and datasource UID in this process (0 disables).")
 	flag.Int64Var(&gc.prometheusGuardrailMaxPoints, "prometheus-guardrail-max-points", 11000, "Maximum points per series a PromQL range query may request, computed from its time range and step. 0 disables the points check. Only applies when the guardrail is not 'off'. Falls back to the GRAFANA_PROMETHEUS_GUARDRAIL_MAX_POINTS environment variable when the flag is not set.")
 	flag.StringVar(&gc.prometheusEnforcedMatchers, "prometheus-enforced-matchers", "", "PromQL label matchers AND-ed into every native-Prometheus query to restrict readable series (e.g. `namespace!~\"vault|payments\"`). Queries that cannot be parsed are rejected. Requires --disable-api to be effective, otherwise it can be bypassed via the raw datasource proxy.")
 
@@ -313,6 +317,23 @@ func (gc *grafanaConfig) applyRedirectEnv(setFlags map[string]bool) error {
 			return fmt.Errorf("invalid GRAFANA_ALLOW_CROSS_ORIGIN_REDIRECTS: %w", err)
 		}
 		gc.allowCrossOriginRedirects = value
+	}
+	return nil
+}
+
+func (gc *grafanaConfig) applyDatasourceLimit(setFlags map[string]bool) error {
+	if v := os.Getenv("GRAFANA_DATASOURCE_MAX_CONCURRENT_QUERIES"); v != "" && !setFlags["datasource-max-concurrent-queries"] {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return fmt.Errorf("invalid GRAFANA_DATASOURCE_MAX_CONCURRENT_QUERIES: %w", err)
+		}
+		gc.datasourceLimit = n
+	}
+	if gc.datasourceOverload != "queue" && gc.datasourceOverload != "reject" {
+		return errors.New("--datasource-overload must be queue or reject")
+	}
+	if gc.datasourceLimit < 0 {
+		return errors.New("--datasource-max-concurrent-queries or GRAFANA_DATASOURCE_MAX_CONCURRENT_QUERIES must be nonnegative")
 	}
 	return nil
 }
@@ -1737,6 +1758,10 @@ func main() {
 	}
 	dt.keepPrometheusEnforcement(gc.prometheusEnforcedMatchers, categoriesSet)
 
+	if err := gc.applyDatasourceLimit(setFlags); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
 	if err := gc.applyLokiGuardrailEnv(setFlags); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
@@ -1794,6 +1819,7 @@ func main() {
 	mcpgrafana.DynamicMultiOrgEnabled = gc.dynamicMultiOrg
 
 	grafanaConfig := mcpgrafana.GrafanaConfig{
+		DatasourceLimiter:                         mcpgrafana.NewDatasourceLimiter(gc.datasourceLimit, gc.datasourceOverload == "reject"),
 		Debug:                                     gc.debug,
 		AllowGrafanaURLOverride:                   gc.allowURLOverride,
 		AllowCrossOriginRedirects:                 gc.allowCrossOriginRedirects,
