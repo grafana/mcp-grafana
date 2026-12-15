@@ -1,5 +1,5 @@
 import { css } from '@emotion/css';
-import { Bug, Info } from 'lucide-react';
+import { Bug } from 'lucide-react';
 import { type CSSProperties, type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -33,33 +33,8 @@ const buildStyles = () => {
       borderRadius: borderRadius.md,
       boxShadow: '0 4px 16px rgb(0 0 0 / 12%)',
     }),
-    header: css({ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: spacing[1] }),
     heading: css({ margin: 0, fontSize: typography.fontSize.ui.md, fontWeight: typography.fontWeight.semibold }),
     text: css({ margin: 0 }),
-    info: css({
-      display: 'inline-flex',
-      padding: 0,
-      border: 'none',
-      background: 'none',
-      color: colors.surface.foreground,
-      opacity: 0.7,
-      cursor: 'help',
-      '&:hover, &:focus-visible': { opacity: 1 },
-      '&:hover + [role="tooltip"], &:focus-visible + [role="tooltip"]': { display: 'block' },
-    }),
-    // In the flow, not absolute: the dialog scrolls, so a tall tooltip on a narrow panel is never cut.
-    tooltip: css({
-      display: 'none',
-      flexBasis: '100%',
-      boxSizing: 'border-box',
-      padding: `${spacing[1]} ${spacing[2]}`,
-      borderRadius: borderRadius.sm,
-      fontSize: typography.fontSize.ui.xs,
-      lineHeight: 1.4,
-      color: colors.surface.background,
-      background: colors.surface.foreground,
-      pointerEvents: 'none',
-    }),
     check: css({ display: 'flex', alignItems: 'center', gap: spacing[1] }),
     box: css({
       width: '100%',
@@ -73,9 +48,9 @@ const buildStyles = () => {
 };
 
 /**
- * Download debug report (state.46 to state.51). Before the download the user can read what the file has in the info
- * tooltip (state.50), and only the user turns on Include data values, off for each new report (state.49). With no
- * download, the report shows in a text box that the user cannot edit, with the text selected.
+ * Download debug report (state.46 to state.51). Before the download the user reads what the file has (state.50), and
+ * only the user turns on Include data values, off for each new report (state.49). With no download, the report shows
+ * in a text box that the user cannot edit, with the text selected.
  */
 export function DebugReport({ onDownload }: { onDownload: (dataValues: boolean) => Promise<{ text?: string }> }) {
   const styles = buildStyles();
@@ -85,7 +60,6 @@ export function DebugReport({ onDownload }: { onDownload: (dataValues: boolean) 
   // Counts the opens and closes of the dialog, so a late download result does not change a newer dialog.
   const sessionRef = useRef(0);
   const headingId = useId();
-  const tooltipId = useId();
   const [open, setOpen] = useState(false);
   const [dataValues, setDataValues] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -168,19 +142,13 @@ export function DebugReport({ onDownload }: { onDownload: (dataValues: boolean) 
       aria-labelledby={headingId}
       onKeyDown={onKeyDown}
     >
-      <div className={styles.header}>
-        <h2 id={headingId} className={styles.heading}>
-          Debug report
-        </h2>
-        <button type="button" className={styles.info} aria-label="What the file has" aria-describedby={tooltipId}>
-          <Info size={14} aria-hidden="true" />
-        </button>
-        <span id={tooltipId} role="tooltip" className={styles.tooltip}>
-          The file has the Grafana address (it can name your Cloud stack), the query, and the data source's labels and
-          their values (they can name hosts, namespaces or customers).
-        </span>
-      </div>
-      <p className={styles.text}>Check the file before you share it publicly.</p>
+      <h2 id={headingId} className={styles.heading}>
+        Debug report
+      </h2>
+      <p className={styles.text}>
+        The file has the Grafana address, the query and label values, which can name a host or a customer. Check it
+        before you share it publicly.
+      </p>
       <label className={styles.check}>
         <input
           type="checkbox"
@@ -194,6 +162,7 @@ export function DebugReport({ onDownload }: { onDownload: (dataValues: boolean) 
         />
         Include data values
       </label>
+      {dataValues && <p className={styles.text}>The file also has the values of the data.</p>}
       {text !== undefined && (
         <textarea ref={boxRef} className={styles.box} readOnly rows={8} value={text} aria-label="Debug report text" />
       )}
