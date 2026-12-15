@@ -267,9 +267,13 @@ func (c *promCardinalityCache) get(ctx context.Context, key [32]byte, ttl time.D
 			ttl = min(ttl, promCardinalityFailureTTL)
 		}
 		entry.expires = time.Now().Add(ttl)
-		if parent.Err() != nil {
-			entry.retry = err != nil
-			delete(c.entries, key)
+		if parentErr := parent.Err(); parentErr != nil {
+			// A backend failure can race with cancellation. Keep its failure
+			// TTL unless the fetch returned the cancellation or its cause.
+			entry.retry = errors.Is(err, parentErr) || errors.Is(err, context.Cause(parent))
+			if entry.retry || err == nil {
+				delete(c.entries, key)
+			}
 		}
 		c.mu.Unlock()
 	}

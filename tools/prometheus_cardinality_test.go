@@ -268,6 +268,86 @@ func TestPromCardinalityRefreshCallerCancellation(t *testing.T) {
 	})
 }
 
+func TestPromCardinalityCompletedFetchDuringCancellation(t *testing.T) {
+	offline := errors.New("TSDB metadata unavailable")
+	for _, tc := range []struct {
+		name  string
+		stats map[string]uint64
+		err   error
+	}{
+		{name: "backend failure", err: offline},
+		{name: "success", stats: map[string]uint64{"hot": 7}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				c := newPromCardinalityCache()
+				var key [32]byte
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				release := make(chan struct{})
+				go func() {
+					stats, err := c.get(ctx, key, time.Minute, true, func(context.Context) (map[string]uint64, error) {
+						<-release
+						// The result is known when the owner leaves, just before publication.
+						cancel()
+						return tc.stats, tc.err
+					})
+					assert.Equal(t, tc.stats, stats)
+					assert.ErrorIs(t, err, tc.err)
+				}()
+				synctest.Wait()
+				var calls atomic.Int32
+				wait := func() {
+					stats, err := c.get(t.Context(), key, time.Minute, true, func(context.Context) (map[string]uint64, error) {
+						calls.Add(1)
+						return nil, errors.New("unexpected retry")
+					})
+					assert.Equal(t, tc.stats, stats)
+					assert.ErrorIs(t, err, tc.err)
+				}
+				go wait()
+				synctest.Wait()
+				close(release)
+				synctest.Wait()
+				if tc.err != nil {
+					wait() // A later caller should hit the normal failure cache.
+					require.Contains(t, c.entries, key)
+					assert.Equal(t, time.Now().Add(promCardinalityFailureTTL), c.entries[key].expires)
+				} else {
+					assert.Empty(t, c.entries)
+				}
+				assert.Zero(t, calls.Load())
+			})
+		})
+	}
+}
+
+func TestPromCardinalityWaiterDeadlineDuringRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := newPromCardinalityCache()
+		var key [32]byte
+		owner, cancel := context.WithCancelCause(t.Context())
+		defer cancel(nil)
+		go func() {
+			_, _ = c.get(owner, key, time.Minute, true, func(ctx context.Context) (map[string]uint64, error) {
+				<-ctx.Done()
+				return nil, fmt.Errorf("fetch: %w", context.Cause(ctx))
+			})
+		}()
+		synctest.Wait()
+		waiter, stop := context.WithTimeout(t.Context(), time.Second)
+		defer stop()
+		time.AfterFunc(time.Second/2, func() { cancel(errors.New("owner left")) })
+		_, err := c.get(waiter, key, time.Minute, true, func(ctx context.Context) (map[string]uint64, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		})
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.Empty(t, c.entries)
+		assert.Empty(t, c.slots)
+	})
+}
+
 func TestPromCardinalityActiveWaiterCancellation(t *testing.T) {
 	c := newPromCardinalityCache()
 	var key [32]byte
