@@ -115,7 +115,9 @@ func TestDSQueryCategoryFollowsItsSource(t *testing.T) {
 			require.Equal(t, tc.active, slices.Contains(enabled, "dsquery"))
 			require.Equal(t, tc.active, strings.Contains(tc.config.buildInstructions(), "query_datasource"))
 			// The line is first, before Rendering, so a client that cuts long instructions keeps it (#1853).
-			require.Equal(t, tc.active, strings.Contains(tc.config.buildInstructions(), "Available Capabilities:\n- Grafana Beyond:"))
+			viewer := slices.Contains(enabled, "rendering")
+			require.Equal(t, tc.active && !viewer, strings.Contains(tc.config.buildInstructions(), "Data source queries: Get values directly"))
+			require.Equal(t, tc.active && viewer, strings.Contains(tc.config.buildInstructions(), "Available Capabilities:\n- Grafana Beyond:"))
 		})
 	}
 }

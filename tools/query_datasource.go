@@ -29,7 +29,7 @@ const (
 	defaultDSTo            = "now"
 	defaultDSMaxDataPoints = 1000
 	directResultBytes      = 32 << 10
-	directDefaultPoints    = 100
+	directDefaultPoints    = 20
 	maxDSResultBytes       = 1 << 20
 	maxDSTitleChars        = 100
 )
@@ -569,6 +569,10 @@ func dsResultSize(result QueryDatasourceResult) (int, error) {
 	return len(body) - len("null") + len(results), nil
 }
 
+func directResultTooLarge() *mcp.CallToolResult {
+	return dsToolError("too-large", fmt.Sprintf("The result is larger than %d bytes. Lower maxDataPoints in each query or request fewer series.", directResultBytes))
+}
+
 func dsTooLarge(limit int) *mcp.CallToolResult {
 	return dsToolError("too-large", fmt.Sprintf("The result is larger than %d bytes. Use a shorter range, a larger intervalMs or fewer series.", limit))
 }
@@ -671,7 +675,7 @@ var queryDatasourceValues = newDatasourceValues(saveListing{})
 func newDatasourceValues(listed saveListing) mcpgrafana.Tool {
 	return mcpgrafana.MustTool(
 		"query_datasource",
-		"Return Grafana datasource query values as frames, with field names, labels and samples, without opening a chart. Set maxDataPoints or intervalMs to control sampling.",
+		"Return Grafana datasource query values as frames, with field names, labels and samples, without opening a chart. Set maxDataPoints (default 20) or intervalMs in each query to control sampling.",
 		func(ctx context.Context, args datasourceValuesParams) (*mcp.CallToolResult, error) {
 			if args.DatasourceUID == "" {
 				return nil, fmt.Errorf("datasourceUid is required")
@@ -686,19 +690,22 @@ func newDatasourceValues(listed saveListing) mcpgrafana.Tool {
 			}
 			batch, err := queryGrafanaBatch(ctx, args.DatasourceUID, queries, args.From, args.To, from, to, directResultBytes, listed)
 			if errors.Is(err, errResponseBodyTooLarge) {
-				return dsTooLarge(directResultBytes), nil
+				return directResultTooLarge(), nil
 			}
 			if err != nil {
 				return nil, err
 			}
-			body, err := json.Marshal(datasourceValuesResult{Results: batch.raw, Suggestions: batch.suggestions})
-			if err != nil {
+			var output strings.Builder
+			encoder := json.NewEncoder(&output)
+			encoder.SetEscapeHTML(false)
+			if err := encoder.Encode(datasourceValuesResult{Results: batch.raw, Suggestions: batch.suggestions}); err != nil {
 				return nil, err
 			}
+			body := strings.TrimSuffix(output.String(), "\n")
 			if len(body) > directResultBytes {
-				return dsTooLarge(directResultBytes), nil
+				return directResultTooLarge(), nil
 			}
-			return mcpgrafana.NewToolResultText(string(body)), nil
+			return mcpgrafana.NewToolResultText(body), nil
 		},
 		mcpgrafana.WithTitleAnnotation("Query datasource values"),
 		mcpgrafana.WithIdempotentHintAnnotation(true),
