@@ -323,6 +323,8 @@ func NewIndex(files map[string]string) *Index {
 // type of the datasource class; otherwise from the declaration named root.
 // Declarations are added breadth-first, so the ones nearest the root come first,
 // and any that would take Text past maxBytes are named in Omitted instead.
+// The first is always kept, so maxBytes is a soft limit: Text can exceed it
+// when that declaration alone does.
 func (idx *Index) Extract(root string, maxBytes int) Model {
 	var model Model
 	var roots []decl

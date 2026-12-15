@@ -62,6 +62,18 @@ Before adding a tool, please check whether an existing one could answer the same
 
 If two open PRs would add overlapping tools, we'd rather consolidate them before merging than ship both and deprecate one later. Searching [open pull requests](https://github.com/grafana/mcp-grafana/pulls) for your tool's area before you start is genuinely worth the two minutes — it has saved contributors here from duplicating each other's work.
 
+## Check for an existing solution before re-implementing Grafana behavior
+
+Before writing code that copies Grafana behavior (such as query macro expansion, interval math, or datasource formatting), check these in order:
+
+1. **Grafana's HTTP API and datasource backends.** Does an endpoint already do the work — for example `/api/ds/query` for macro expansion and step calculation?
+2. **`gcx`.** Does `gcx` already expose the operation?
+3. **Code already in this repo.** Is there an existing helper that already handles it?
+
+If one of these does the work, use it instead of re-implementing it. If none fits, note in the PR description what you checked and why it did not fit so reviewers can see the check was made.
+
+When a local copy is still necessary (for example, when a query must be parsed before it is sent), name the upstream Grafana function it mirrors in a comment so future changes can keep them aligned.
+
 ## A note on AI-assisted contributions
 
 These are welcome, and plenty of good contributions to this repo were written with an agent's help. Two requests:
@@ -89,6 +101,30 @@ A tool's cost is almost entirely its description and its JSON schema. If your de
 ## Don't update CHANGELOG.md
 
 The changelog is generated automatically when a release is cut. PRs that touch `CHANGELOG.md` cause merge conflicts for everyone else. Leave it alone — your change will be picked up at release time.
+
+### Changelog entries
+
+The type of your PR title decides the next version: `fix` gives a patch release, `feat` a minor one. Other types, such as `chore` and `docs`, do not appear in the changelog. A CI check rejects a title that is not a conventional commit.
+
+A `feat`, `fix` or `perf` PR must write its own changelog entry. The PR template has an empty block for it in the description. Write the entry between the two marker lines:
+
+```
+BEGIN_COMMIT_OVERRIDE
+feat(dashboard): save charts to new or existing dashboards (#1234)
+feat(dashboard): retry a chart save that has invalid options (#1234)
+END_COMMIT_OVERRIDE
+```
+
+- Say what the user gains, not what the code does.
+- Use one line, or more than one if the PR has more than one change that a user sees.
+- End each line with the PR number in parentheses. The changelog links it.
+- Start each line with the same type as the PR title. The block changes the wording, not the type.
+- Mark a breaking change with `!` after the type, in the title and in each line of the entry: `feat(tools)!: remove the old tool (#1234)`. The block replaces the whole commit message, so a `BREAKING CHANGE` footer is lost, and the block cannot contain one.
+- Leave the block empty for other types and for a dependency update.
+
+CI rejects a missing entry and any other block. The entry also works on a PR that is already merged: if a block there is wrong, the release workflow stops until a maintainer fixes the description.
+
+Do not write `BEGIN_COMMIT_OVERRIDE` anywhere else in a PR description, not even in a sentence or an HTML comment. release-please reads the text after that word as the changelog entry, so CI rejects it too.
 
 ## Conventions that CI enforces
 

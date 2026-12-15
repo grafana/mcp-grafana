@@ -427,8 +427,9 @@ func (b *prometheusBackend) MetricNames(ctx context.Context, re *regexp.Regexp, 
 	if re != nil {
 		// make the regex matching behavior behave like the previous client-side Go matching behaviour
 		pattern := "(?s:.*)(?-s:" + re.String() + ")(?s:.*)"
-		// The non-empty matcher keeps regexes like ".*" valid as a series selector.
-		matchers = []string{fmt.Sprintf(`{__name__!="",__name__=~%q}`, pattern)}
+		// A series selector needs a non-empty matcher so that regexes like ".*" stay valid. It is a regex matcher
+		// because Grafana Cloud Metrics (Mimir) rejects `__name__!=""` next to a match-everything regex.
+		matchers = []string{fmt.Sprintf(`{__name__=~".+",__name__=~%q}`, pattern)}
 	}
 	matchers, err := enforcePrometheusSelectors(ctx, matchers)
 	if err != nil {

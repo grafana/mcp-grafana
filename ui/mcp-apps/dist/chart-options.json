@@ -4,7 +4,7 @@
       "pluginVersion": "0.0.1"
     },
     "grafana-echartsparttowhole-panel": {
-      "pluginVersion": "0.2.0"
+      "pluginVersion": "0.3.0"
     },
     "grafana-echartsheatmap-panel": {
       "pluginVersion": "0.0.1"
@@ -19,7 +19,7 @@
       "pluginVersion": "0.0.1"
     },
     "grafana-relations-panel": {
-      "pluginVersion": "0.2.1"
+      "pluginVersion": "0.3.0"
     },
     "grafana-echartshierarchy-panel": {
       "pluginVersion": "0.0.1"
@@ -768,6 +768,23 @@
           }
         },
         {
+          "path": "custom.barAlignment",
+          "description": "The position of a bar on a time axis: before, at the center of, or after its time.",
+          "tier": "default",
+          "default": 0,
+          "schema": {
+            "enum": [
+              -1,
+              0,
+              1
+            ]
+          },
+          "core": {
+            "root": "fieldConfig",
+            "path": "custom.barAlignment"
+          }
+        },
+        {
           "path": "custom.stacking",
           "description": "Histogram: Stack series",
           "tier": "default",
@@ -790,7 +807,7 @@
         },
         {
           "path": "custom.lineWidth",
-          "description": "Empty uses the panel option.",
+          "description": "Empty uses the panel option. For a histogram, empty is 1.",
           "tier": "default",
           "schema": {
             "type": "integer",
@@ -1994,6 +2011,19 @@
           }
         },
         {
+          "path": "custom.barAlignment",
+          "description": "The position of a bar on a time axis: before, at the center of, or after its time.",
+          "tier": "default",
+          "default": 0,
+          "schema": {
+            "enum": [
+              -1,
+              0,
+              1
+            ]
+          }
+        },
+        {
           "path": "custom.stacking",
           "description": "Histogram: Stack series",
           "tier": "default",
@@ -2016,7 +2046,7 @@
         },
         {
           "path": "custom.lineWidth",
-          "description": "Empty uses the panel option.",
+          "description": "Empty uses the panel option. For a histogram, empty is 1.",
           "tier": "default",
           "schema": {
             "type": "integer",
@@ -2544,17 +2574,6 @@
           }
         },
         {
-          "path": "lineWidth",
-          "description": "Stroke width of line series (px). Empty uses the default.",
-          "tier": "default",
-          "default": 1,
-          "schema": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 20
-          }
-        },
-        {
           "path": "xTickRotate",
           "description": "Rotate x-axis tick labels (degrees) so long labels fit. 0 keeps them horizontal.",
           "tier": "default",
@@ -3061,6 +3080,19 @@
           }
         },
         {
+          "path": "custom.barAlignment",
+          "description": "The position of a bar on a time axis: before, at the center of, or after its time.",
+          "tier": "default",
+          "default": 0,
+          "schema": {
+            "enum": [
+              -1,
+              0,
+              1
+            ]
+          }
+        },
+        {
           "path": "custom.stacking",
           "description": "Histogram: Stack series",
           "tier": "default",
@@ -3087,7 +3119,7 @@
         },
         {
           "path": "custom.lineWidth",
-          "description": "Empty uses the panel option.",
+          "description": "Empty uses the panel option. For a histogram, empty is 1.",
           "tier": "default",
           "schema": {
             "type": "integer",
@@ -4259,6 +4291,19 @@
           }
         },
         {
+          "path": "custom.barAlignment",
+          "description": "The position of a bar on a time axis: before, at the center of, or after its time.",
+          "tier": "default",
+          "default": 0,
+          "schema": {
+            "enum": [
+              -1,
+              0,
+              1
+            ]
+          }
+        },
+        {
           "path": "custom.stacking",
           "description": "Histogram: Stack series",
           "tier": "default",
@@ -4281,7 +4326,7 @@
         },
         {
           "path": "custom.lineWidth",
-          "description": "Empty uses the panel option.",
+          "description": "Empty uses the panel option. For a histogram, empty is 1.",
           "tier": "default",
           "schema": {
             "type": "integer",
@@ -5377,6 +5422,19 @@
           }
         },
         {
+          "path": "custom.barAlignment",
+          "description": "The position of a bar on a time axis: before, at the center of, or after its time.",
+          "tier": "default",
+          "default": 0,
+          "schema": {
+            "enum": [
+              -1,
+              0,
+              1
+            ]
+          }
+        },
+        {
           "path": "custom.stacking",
           "description": "Histogram: Stack series",
           "tier": "default",
@@ -5399,7 +5457,7 @@
         },
         {
           "path": "custom.lineWidth",
-          "description": "Empty uses the panel option.",
+          "description": "Empty uses the panel option. For a histogram, empty is 1.",
           "tier": "default",
           "schema": {
             "type": "integer",
@@ -7572,7 +7630,7 @@
         },
         {
           "path": "heatmapColorScheme",
-          "description": "The color gradient of the cells.",
+          "description": "The colors of the cells. A gradient has no steps. Each other scheme is a scheme of core Heatmap.",
           "tier": "default",
           "default": "spectral",
           "schema": {
@@ -7580,7 +7638,45 @@
               "spectral",
               "turbo",
               "blues",
-              "magma"
+              "magma",
+              "BrBG",
+              "PiYG",
+              "PRGn",
+              "PuOr",
+              "RdBu",
+              "RdGy",
+              "RdYlBu",
+              "RdYlGn",
+              "Spectral",
+              "Blues",
+              "Greens",
+              "Greys",
+              "Oranges",
+              "Purples",
+              "Reds",
+              "Turbo",
+              "Cividis",
+              "Viridis",
+              "Magma",
+              "Inferno",
+              "Plasma",
+              "Warm",
+              "Cool",
+              "Cubehelix",
+              "BuGn",
+              "BuPu",
+              "GnBu",
+              "OrRd",
+              "PuBuGn",
+              "PuBu",
+              "PuRd",
+              "RdPu",
+              "YlGnBu",
+              "YlGn",
+              "YlOrBr",
+              "YlOrRd",
+              "Rainbow",
+              "Sinebow"
             ]
           }
         },
@@ -7688,6 +7784,26 @@
           }
         },
         {
+          "path": "color.steps",
+          "description": "The number of colors of a core scheme. A gradient has no steps.",
+          "tier": "default",
+          "default": 64,
+          "schema": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 128
+          }
+        },
+        {
+          "path": "color.reverse",
+          "description": "Show the colors in the opposite sequence.",
+          "tier": "default",
+          "default": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
           "path": "color.min",
           "description": "The value that gets the first color. Empty uses the lowest value.",
           "tier": "default",
@@ -7724,6 +7840,42 @@
           "core": {
             "root": "options",
             "path": "cellGap"
+          }
+        },
+        {
+          "path": "rowsFrame.value",
+          "description": "The name of the cell value in the tooltip.",
+          "tier": "default",
+          "schema": {
+            "type": "string"
+          },
+          "core": {
+            "root": "options",
+            "path": "rowsFrame.value"
+          }
+        },
+        {
+          "path": "cellValues.unit",
+          "description": "The unit of the cell values.",
+          "tier": "default",
+          "schema": {
+            "type": "string"
+          },
+          "core": {
+            "root": "options",
+            "path": "cellValues.unit"
+          }
+        },
+        {
+          "path": "cellValues.decimals",
+          "description": "The number of decimals of the cell values. Empty picks a number.",
+          "tier": "default",
+          "schema": {
+            "type": "number"
+          },
+          "core": {
+            "root": "options",
+            "path": "cellValues.decimals"
           }
         },
         {

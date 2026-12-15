@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
+	"github.com/google/uuid"
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 	"github.com/invopop/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -34,12 +36,15 @@ type appChartLiner interface {
 	AppChartLine() string
 }
 
-// appText is the text line of the tool result, then the chart line and the notes of the source (tool.28, tool.30,
-// tool.46). The view draws after the result, so the line does not say that it drew (#1655).
-func appText(toolName string, content any) string {
+// appText is the text line of the tool result, then the chart line, the debug lines and the notes of the source
+// (tool.28, tool.30, tool.46, tool.60). The view draws after the result, so the line does not say that it drew (#1655).
+func appText(toolName string, content any, debug []string) string {
 	text := fmt.Sprintf("Sent the %s result to the Grafana App. The view draws after this result.", toolName)
 	if liner, ok := content.(appChartLiner); ok {
 		text += "\n" + liner.AppChartLine()
+	}
+	for _, line := range debug {
+		text += "\n" + line
 	}
 	noter, ok := content.(appNoter)
 	if !ok {
@@ -90,6 +95,10 @@ const appToolName = "render_grafana_app"
 // Grafana Beyond does not pay for that schema in each conversation.
 // It is in the description of toolName: some hosts drop the anyOf of arguments from the schema that the model gets.
 const grafanaBeyondHint = ". Grafana Beyond is query_datasource: it charts a query of any data source. Call it once with empty arguments to get its schema."
+
+// grafanaBeyondLead starts the description of the tool, so a model that does not read the parameters still learns
+// the name that users ask for (#1853).
+const grafanaBeyondLead = "Grafana Beyond is this tool with toolName query_datasource. "
 
 // schemaAnswerMarker is in the text of the schema answer. The App reads it to tell that answer from a failed query
 // (SCHEMA_ANSWER in ui/mcp-apps/app/appHostState.ts), so the two must stay the same.
@@ -151,9 +160,19 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 				if err != nil {
 					return nil, fmt.Errorf("marshal app query arguments: %w", err)
 				}
-				result, err := source.Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
+				// The Source writes to the log only if its arguments ask for it (tool.59).
+				sourceCtx, log := withVizDebugLog(ctx)
+				result, err := source.Handler(sourceCtx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
 					Name: args.ToolName, Arguments: body,
 				}})
+				if err == nil && result.IsError {
+					// The debug lines of a tool error are a second text item, so the first stays the code and message (tool.64).
+					if lines := log.lines(); len(lines) > 0 {
+						withLines := *result
+						withLines.Content = append(slices.Clone(result.Content), &mcp.TextContent{Text: strings.Join(lines, "\n")})
+						return &withLines, nil
+					}
+				}
 				if err != nil || result.IsError {
 					return result, err
 				}
@@ -161,7 +180,10 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 					return nil, fmt.Errorf("result too large or unsupported for the interactive view; use %s directly", args.ToolName)
 				}
 				view := *result
-				view.Content = []mcp.Content{&mcp.TextContent{Text: appText(args.ToolName, result.StructuredContent)}}
+				view.Content = []mcp.Content{&mcp.TextContent{Text: appText(args.ToolName, result.StructuredContent, log.lines())}}
+				// The host replays this result when it remounts the App, so the id is the key of the saved view state.
+				view.Meta = mcp.Meta{"viewUUID": uuid.NewString()}
+				maps.Copy(view.Meta, result.Meta)
 				return &view, nil
 			}
 			return nil, fmt.Errorf("tool %q is not an enabled app source", args.ToolName)
@@ -175,6 +197,7 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 			toolName.Enum = names
 			if slices.ContainsFunc(sources, schemaOnRequest) {
 				toolName.Description += grafanaBeyondHint
+				tool.Description = grafanaBeyondLead + tool.Description
 			}
 			arguments, _ := schema.Properties.Get("arguments")
 			arguments.AnyOf = schemas

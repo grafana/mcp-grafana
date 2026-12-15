@@ -24,7 +24,7 @@ import (
 )
 
 // query_datasource is a source of render_grafana_app: it charts the queries of any data source. It is not
-// registered, so the model reaches it only through render_grafana_app (viz-contract tool.3).
+// registered, so the model reaches it only through render_grafana_app.
 
 const (
 	defaultDSFrom          = "now-1h"
@@ -65,6 +65,7 @@ type QueryDatasourceParams struct {
 	Title         *dsTitle         `json:"title,omitempty" jsonschema:"description=Optional title of the chart\\, for example HTTP requests by handler. The chart shows it as a panel title."`
 	Options       map[string]any   `json:"options,omitempty" jsonschema:"description=Optional panel options of the chart\\, as in a Grafana panel JSON. Needs type. Do not guess: get_chart_options lists them."`
 	FieldConfig   map[string]any   `json:"fieldConfig,omitempty" jsonschema:"description=Optional field options of the chart: defaults and overrides\\, as in a Grafana panel JSON. Needs type. get_chart_options lists them."`
+	Debug         bool             `json:"debug,omitempty" jsonschema:"description=With true\\, the result also has log lines that say what the tool did with the arguments\\, to find the cause of a problem."`
 }
 
 // dsTitle is the title of the chart (tool.31). The schema is that of the contract: some text that is not white space,
@@ -224,7 +225,7 @@ type dsSave struct {
 // get_chart_options. The zero value has no save_chart and has get_chart_options. noChartOptions is true when the
 // policy of the server denies get_chart_options: the texts for the model then do not name that tool. querySchema is
 // true when the server lists get_query_schema, which the note of a query with no rows names.
-type saveListing struct{ dashboard, notebook, noChartOptions, querySchema, prometheusTools bool }
+type saveListing struct{ dashboard, notebook, noChartOptions, querySchema, metricNames, labelValues bool }
 
 type dsPanel struct {
 	Type        string         `json:"type"`
@@ -297,10 +298,13 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 	if args.Type == "" && (args.Options != nil || args.FieldConfig != nil) {
 		return nil, fmt.Errorf("options and fieldConfig need type")
 	}
+	log := vizDebugLogFrom(ctx)
 	from, to, err := resolveDSRange(args.From, args.To, dsNow())
 	if err != nil {
 		return nil, err
 	}
+	log.add("debug", "time range", "from", strconv.FormatInt(from.UnixMilli(), 10), "to", strconv.FormatInt(to.UnixMilli(), 10),
+		"defaultFrom", strconv.FormatBool(args.From == ""), "defaultTo", strconv.FormatBool(args.To == ""))
 	queries, err := prepareDSQueries(args.DatasourceUID, args.Queries, from, to)
 	if err != nil {
 		return nil, err
@@ -321,7 +325,7 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		}
 		canSave <- save
 	}()
-	batch, err := queryGrafanaBatch(ctx, args.DatasourceUID, queries, args.From, args.To, from, to, listed.prometheusTools)
+	batch, err := queryGrafanaBatch(ctx, args.DatasourceUID, queries, args.From, args.To, from, to, listed)
 	if errors.Is(err, errResponseBodyTooLarge) {
 		return dsTooLarge(), nil
 	}
@@ -331,7 +335,7 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 	results := batch.results
 	chart, alternatives, mismatch := chooseDSChart(results, args.Type, args.Unit, args.Title.text())
 	if mismatch != "" {
-		return dsToolError("type-mismatch", mismatch), nil
+		return dsToolError(code, mismatch), nil
 	}
 	result := &QueryDatasourceResult{
 		Chart:        chart.Name,
@@ -378,7 +382,7 @@ type grafanaBatchResult struct {
 	suggestions map[string][]string
 }
 
-func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any, fromExpr, toExpr dsTime, from, to time.Time, guidance bool) (*grafanaBatchResult, error) {
+func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any, fromExpr, toExpr dsTime, from, to time.Time, listed saveListing) (*grafanaBatchResult, error) {
 	client, baseURL, err := newDSQueryHTTPClient(ctx)
 	if err != nil {
 		return nil, err
@@ -466,33 +470,40 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 		ds = <-lookup
 	}
 	batch.source = ds
-	if guidance && ds != nil {
-		batch.suggestions = emptyResultSuggestions(ctx, ds, queries, batch.results, from, to)
+	if ds != nil {
+		batch.suggestions = emptyResultSuggestions(ctx, ds, queries, batch.results, from, to, listed)
 	}
 	return batch, nil
 }
 
 // chooseDSChart gives the chart of the type, or the chart of the pick, and the other charts that fit the frames
-// (tool.18 to tool.23). If the model gave a type and the frames have rows, the frames must fit it (tool.20). If they
-// do not, the message of type-mismatch is the third value.
-func chooseDSChart(results map[string]vizResult, chartType dsChartType, unit, title string) (*vizChart, []dsAlternative, string) {
+// (tool.18 to tool.23). If the frames have rows, they must fit the chart: a type that does not fit gives
+// type-mismatch (tool.20), and a pick falls back to the first chart that fits, or gives pick-mismatch (tool.68).
+// On a tool error, the third and fourth values are its code and message.
+func chooseDSChart(results map[string]vizResult, chartType dsChartType, unit, title string) (*vizChart, []dsAlternative, string, string) {
 	summary := vizSummary(results)
-	picked := vizPick(summary)
-	chart := picked
+	var fitting []string
+	for _, c := range vizCharts {
+		if vizFits(summary, c) {
+			fitting = append(fitting, c.Name)
+		}
+	}
+	hasRows := summary["rowCountTotal"].(int) > 0
+	chart := vizPick(summary)
 	if chartType != "" {
 		chart = vizChartByName(vizCharts, string(chartType))
-		if summary["rowCountTotal"].(int) > 0 && !vizFits(summary, *chart) {
-			var fitting []string
-			for _, c := range vizCharts {
-				if vizFits(summary, c) {
-					fitting = append(fitting, c.Name)
-				}
+		if hasRows && !vizFits(summary, *chart) {
+			names := "none"
+			if len(fitting) > 0 {
+				names = strings.Join(fitting, ", ")
 			}
-			if len(fitting) == 0 {
-				fitting = []string{picked.Name}
-			}
-			return nil, nil, fmt.Sprintf("%s needs %s. Charts that fit: %s.", chart.Name, chart.DataShape, strings.Join(fitting, ", "))
+			return nil, nil, "type-mismatch", fmt.Sprintf("%s needs %s. Charts that fit: %s.", chart.Name, chart.DataShape, names)
 		}
+	} else if hasRows && !vizFits(summary, *chart) {
+		if len(fitting) == 0 {
+			return nil, nil, "pick-mismatch", fmt.Sprintf("No chart fits the data. With no type, the chart is %s, and it needs %s.", chart.Name, chart.DataShape)
+		}
+		chart = vizChartByName(vizCharts, fitting[0])
 	}
 	alternatives := []dsAlternative{}
 	for _, c := range vizCharts {
@@ -500,7 +511,18 @@ func chooseDSChart(results map[string]vizResult, chartType dsChartType, unit, ti
 			alternatives = append(alternatives, dsAlternative{Chart: c.Name, Panel: dsPanelOf(c, unit, title)})
 		}
 	}
-	return chart, alternatives, ""
+	return chart, alternatives, "", ""
+}
+
+// dsChartCause says who chose the chart: the type of the model, the pick rule, or the fallback of tool.68.
+func dsChartCause(chartType dsChartType, results map[string]vizResult, chart *vizChart) string {
+	if chartType != "" {
+		return "type"
+	}
+	if picked := vizPick(vizSummary(results)); picked != nil && picked.Name == chart.Name {
+		return "pick"
+	}
+	return "fits"
 }
 
 // decodeDSResults gives the entries of the results object of a response, for the summary and the notes, and the
@@ -624,7 +646,7 @@ var QueryDatasource = newQueryDatasource(saveListing{})
 
 // newQueryDatasource makes query_datasource. Its results say if the user can save to the listed targets (tool.51).
 func newQueryDatasource(listed saveListing) mcpgrafana.Tool {
-	return withOptionsNeedType(mcpgrafana.MustTool(
+	tool := withOptionsNeedType(mcpgrafana.MustTool(
 		"query_datasource",
 		"Query any Grafana data source with /api/ds/query queries and return the frames for the Grafana App.",
 		func(ctx context.Context, args QueryDatasourceParams) (*mcp.CallToolResult, error) {
@@ -638,6 +660,8 @@ func newQueryDatasource(listed saveListing) mcpgrafana.Tool {
 		mcpgrafana.WithOpenWorldHintAnnotation(false),
 		mcpgrafana.RequiresPermissions(datasourceQuery...),
 	), listed)
+	tool.Handler = withVizDebug(tool.Handler)
+	return tool
 }
 
 // chartOptionsHint matches a sentence of a description that names get_chart_options.

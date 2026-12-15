@@ -24,7 +24,9 @@ type GetQuerySchemaParams struct {
 }
 
 const (
-	// querySchemaMaxBytes caps the query model in a result.
+	// querySchemaMaxBytes caps the query model in a result. It is a soft
+	// limit: the first declaration is always shown in full, so a large one
+	// asked for by name can go a little past it.
 	querySchemaMaxBytes = 4096
 	// sourceMapMaxBytes caps a plugin's source map. The largest seen is about 9 MB.
 	sourceMapMaxBytes = 16 << 20
@@ -535,6 +537,9 @@ func dashboardExamples(ctx context.Context, g grafanaGetter, uid, dsType, queryT
 	for _, c := range found {
 		if shape := targetShape(c.target); !shapes[shape] && len(out) < maxSchemaExamples {
 			shapes[shape] = true
+			// Panels mostly all use A: number the examples afresh, so that
+			// they can be sent together as they are.
+			c.target["refId"] = string(rune('A' + len(out)))
 			out = append(out, c.target)
 		}
 	}
@@ -547,7 +552,7 @@ func exampleTarget(target map[string]any) map[string]any {
 	out := make(map[string]any, len(target))
 	for k, v := range target {
 		switch k {
-		case "hide", "key", "datasourceId":
+		case "hide", "key", "datasourceId", "refId":
 			continue
 		}
 		out[k] = v
