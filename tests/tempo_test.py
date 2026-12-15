@@ -50,7 +50,7 @@ class TestTempoToolsBasic:
 
     @pytest.mark.anyio
     async def test_tempo_tools_have_datasourceUid_parameter(self, mcp_client):
-        """Test that all tempo tools have a required datasourceUid parameter."""
+        """Test that all tempo tools have an optional datasourceUid parameter."""
 
         list_response = await mcp_client.list_tools()
 
@@ -84,10 +84,11 @@ class TestTempoToolsBasic:
                 f"Tool {tool.name} should have datasourceUid parameter (camelCase)"
             )
 
-            # Verify it's required
+            # Optional: omitted, it resolves to the only or default Tempo
+            # datasource.
             required = tool.input_schema.get("required", [])
-            assert "datasourceUid" in required, (
-                f"Tool {tool.name} should require datasourceUid parameter"
+            assert "datasourceUid" not in required, (
+                f"Tool {tool.name} should not require datasourceUid parameter"
             )
 
             # Verify parameter has proper description
