@@ -19,7 +19,7 @@ const MAX_ENTRY_CHARS = constants.maxLogEntryChars.value;
 const MAX_CONTEXT_CHARS = constants.maxDebugContextChars.value;
 
 /** state.23 steps 1 and 2: a text with no hidden characters, not cut. */
-const visible = (text: string) => dropJoiners([...text.replace(HIDDEN, '')]).join('');
+export const visible = (text: string) => dropJoiners([...text.replace(HIDDEN, '')]).join('');
 
 /** A quoted value of logfmt (tool.61). */
 const quoted = (text: string) => `"${text.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
