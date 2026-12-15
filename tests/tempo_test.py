@@ -127,24 +127,15 @@ class TestTempoToolsBasic:
 
     @pytest.mark.anyio
     async def test_tempo_tool_call_missing_datasourceUid(self, mcp_client):
-        """Test that calling a tempo tool without datasourceUid fails appropriately."""
+        """Test that a tempo tool without datasourceUid uses the only Tempo datasource."""
 
-        try:
-            result = await mcp_client.call_tool(
-                "list_tempo_attribute_names",
-                arguments={},  # Missing datasourceUid
-            )
-            # If the server returns an error result instead of raising
-            assert result.is_error, "Should return an error when datasourceUid is missing"
-            error_text = result.content[0].text.lower()
-            assert "datasourceuid" in error_text or "required" in error_text, (
-                f"Error should mention datasourceUid: {result.content[0].text}"
-            )
-        except Exception as exc:
-            error_msg = str(exc).lower()
-            assert "datasourceuid" in error_msg or "required" in error_msg, (
-                f"Should require datasourceUid parameter: {exc}"
-            )
+        result = await mcp_client.call_tool(
+            "list_tempo_attribute_names",
+            arguments={"scope": "resource"},  # No datasourceUid
+        )
+        assert not result.is_error, (
+            f"Should resolve the only Tempo datasource: {result.content[0].text}"
+        )
 
     @pytest.mark.anyio
     async def test_tempo_tool_call_invalid_datasourceUid(self, mcp_client):
