@@ -336,7 +336,8 @@ This example runs the server in Docker with Prometheus metrics and OpenTelemetry
 
 ```bash
 docker run --rm -p 8000:8000 \
-  -e GRAFANA_URL=http://localhost:3000 \
+  --add-host host.docker.internal=host-gateway \
+  -e GRAFANA_URL=http://host.docker.internal:3000 \
   -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> \
   -e OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4317 \
   -e OTEL_EXPORTER_OTLP_INSECURE=true \

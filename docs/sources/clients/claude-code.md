@@ -85,7 +85,7 @@ To run the server in Docker, use this configuration. The `-t stdio` argument ove
 ```bash
 claude mcp add-json "grafana" '{
   "command": "docker",
-  "args": ["run", "--rm", "-i", "-e", "GRAFANA_URL", "-e", "GRAFANA_SERVICE_ACCOUNT_TOKEN", "grafana/mcp-grafana", "-t", "stdio"],
+  "args": ["run", "--rm", "-i", "--add-host", "host.docker.internal=host-gateway", "-e", "GRAFANA_URL", "-e", "GRAFANA_SERVICE_ACCOUNT_TOKEN", "grafana/mcp-grafana", "-t", "stdio"],
   "env": {
     "GRAFANA_URL": "http://host.docker.internal:3000",
     "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"

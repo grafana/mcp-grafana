@@ -68,6 +68,8 @@ To run the server in Docker, use this configuration. The `-t stdio` argument ove
         "run",
         "--rm",
         "-i",
+        "--add-host",
+        "host.docker.internal=host-gateway",
         "-e",
         "GRAFANA_URL",
         "-e",

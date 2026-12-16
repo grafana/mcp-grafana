@@ -30,11 +30,13 @@ For direct integration with AI assistants, use STDIO mode. Pass `-t stdio` and `
 
 ### Local Grafana
 
-To connect to a local Grafana instance:
+Inside the container, `localhost` refers to the container itself, not your machine. To reach Grafana running on your machine, use `host.docker.internal`. Docker Desktop resolves this hostname automatically. On Linux with Docker Engine, the `--add-host` flag in the following example maps it to your machine:
+
 ```bash
 docker pull grafana/mcp-grafana
 docker run --rm -i \
-  -e GRAFANA_URL=http://localhost:3000 \
+  --add-host host.docker.internal=host-gateway \
+  -e GRAFANA_URL=http://host.docker.internal:3000 \
   -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> \
   grafana/mcp-grafana -t stdio
 ```
@@ -42,6 +44,7 @@ docker run --rm -i \
 ### Grafana Cloud
 
 To connect to Grafana Cloud, use your instance URL:
+
 ```bash
 docker pull grafana/mcp-grafana
 docker run --rm -i \
@@ -57,7 +60,8 @@ In this mode, the server runs as an HTTP server that clients connect to. You mus
 ```bash
 docker pull grafana/mcp-grafana
 docker run --rm -p 8000:8000 \
-  -e GRAFANA_URL=http://localhost:3000 \
+  --add-host host.docker.internal=host-gateway \
+  -e GRAFANA_URL=http://host.docker.internal:3000 \
   -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> \
   grafana/mcp-grafana
 ```
@@ -71,7 +75,8 @@ In this mode, the server operates as an independent process that can handle mult
 ```bash
 docker pull grafana/mcp-grafana
 docker run --rm -p 8000:8000 \
-  -e GRAFANA_URL=http://localhost:3000 \
+  --add-host host.docker.internal=host-gateway \
+  -e GRAFANA_URL=http://host.docker.internal:3000 \
   -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> \
   grafana/mcp-grafana -t streamable-http
 ```
@@ -86,7 +91,8 @@ To terminate TLS on the MCP server, mount certificates and set `--server.tls-cer
 docker pull grafana/mcp-grafana
 docker run --rm -p 8443:8443 \
   -v /path/to/certs:/certs:ro \
-  -e GRAFANA_URL=http://localhost:3000 \
+  --add-host host.docker.internal=host-gateway \
+  -e GRAFANA_URL=http://host.docker.internal:3000 \
   -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> \
   grafana/mcp-grafana \
   -t streamable-http \

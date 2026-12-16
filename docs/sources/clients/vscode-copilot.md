@@ -66,6 +66,8 @@ Or with Docker:
         "run",
         "--rm",
         "-i",
+        "--add-host",
+        "host.docker.internal=host-gateway",
         "-e",
         "GRAFANA_URL",
         "-e",
