@@ -37,7 +37,7 @@ The assistant uses the server’s Loki query tool with the data source UID, time
 
 ## Read results in Loki's format
 
-Set `format` to `loki` and `query_loki_logs` returns its text output in the shape of Loki's `/loki/api/v1/query_range` response: `{"status":"success","data":{"resultType":...,"result":[...]}}`, with the tool's `metadata` and `hints` fields next to `data`. Scripts written for the Loki HTTP API can read it without converting. Log results are `streams`, and each `stream` holds the stream labels, structured metadata and parsed labels together, as Loki returns them without the `categorize-labels` encoding flag. Metric results are `matrix` for range queries and `vector` for instant queries. The log limit applies as in the other formats, and `metadata.resultsTruncated` shows whether lines were cut. Loki's `stats` object is not included.
+Set `format` to `loki` and `query_loki_logs` returns its text output in the shape of Loki's `/loki/api/v1/query_range` response: `{"status":"success","data":{"resultType":...,"result":[...]}}`, with the tool's `metadata` and `hints` fields next to `data`. Scripts written for the Loki HTTP API can read it without converting. Log results are `streams`, and each `stream` holds the stream labels, structured metadata and parsed labels together, as Loki returns them without the `categorize-labels` encoding flag. Metric results are `matrix` for range queries and `vector` for instant queries. The log limit applies as in the other formats, and `metadata.resultsTruncated` shows whether lines were cut. Loki's `stats` object isn't included.
 
 ## Empty results
 
@@ -47,7 +47,7 @@ When a query returns no lines, the response includes `hints`. If the server can 
 - `no_data_in_range`: the stream selector has logs in the last hour but none in an older range, which may be past the retention period.
 - `lines_filtered`: the stream selector has logs in the range, but line filters or parsers removed every line.
 
-To find the cause, the server makes at most two index/stats calls, and only for empty results on Loki queries with one stream selector. When it cannot tell, `reason` is left out and the hint lists the common causes.
+To find the cause, the server makes at most two index/stats calls, and only for empty results on Loki queries with one stream selector. When it can't tell, `reason` is left out and the hint lists the common causes.
 
 ## Explore labels and patterns
 

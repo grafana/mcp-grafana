@@ -14,7 +14,7 @@ aliases:
 
 # Install with uvx
 
-[`uv`](https://docs.astral.sh/uv/) is Astral's Python package manager and toolchain. [`uvx`](https://docs.astral.sh/uv/guides/tools/) runs a command from a published package in an isolated environment, without installing that package globally. It is similar to `npx` for Node.js.
+[`uv`](https://docs.astral.sh/uv/) is Astral's Python package manager and toolchain. [`uvx`](https://docs.astral.sh/uv/guides/tools/) runs a command from a published package in an isolated environment, without installing that package globally. It's similar to `npx` for Node.js.
 
 Use `uvx` to run the Grafana MCP server without installing a release binary yourself.
 
@@ -46,7 +46,7 @@ Add the following to your MCP client configuration file. Replace `http://localho
 }
 ```
 
-For Grafana Cloud, set `GRAFANA_URL` to your instance URL, for example `https://myinstance.grafana.net`.
+For Grafana Cloud, set `GRAFANA_URL` to your instance URL, for example, `https://myinstance.grafana.net`.
 
 ## Next steps
 

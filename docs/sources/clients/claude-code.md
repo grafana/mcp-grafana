@@ -137,7 +137,7 @@ claude mcp list --json
 
 **No Refresh or time picker on a chart in the Claude Desktop Code tab:**
 
-- The Code tab does not report the `serverTools` host capability for servers in Claude Code's MCP config, so the chart hides both controls ([anthropics/claude-code#106708](https://github.com/anthropics/claude-code/issues/106708))
+- The Code tab doesn't report the `serverTools` host capability for servers in Claude Code's MCP config, so the chart hides both controls ([anthropics/claude-code#106708](https://github.com/anthropics/claude-code/issues/106708))
 - Set up the server in `claude_desktop_config.json` instead, as in [Claude Desktop](../claude-desktop/)
 
 ## Read-only mode

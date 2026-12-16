@@ -36,7 +36,7 @@ Use the Grafana MCP server to let your preferred MCP-compatible client (for exam
 
 ## Quick start
 
-This quick start requires [uv](https://docs.astral.sh/uv/getting-started/installation/). Add this to your MCP client configuration (for example Claude Desktop or Cursor):
+This quick start requires [uv](https://docs.astral.sh/uv/getting-started/installation/). Add this to your MCP client configuration (for example, Claude Desktop or Cursor):
 
 ```json
 {
@@ -53,7 +53,7 @@ This quick start requires [uv](https://docs.astral.sh/uv/getting-started/install
 }
 ```
 
-When using this open source server with Grafana Cloud, set `GRAFANA_URL` to your instance URL (for example `https://myinstance.grafana.net`). Refer to [Clients](clients/) and [Set up](set-up/) for next steps.
+When using this open source server with Grafana Cloud, set `GRAFANA_URL` to your instance URL (for example, `https://myinstance.grafana.net`). Refer to [Clients](clients/) and [Set up](set-up/) for next steps.
 
 Grafana **9.0 or later** is required for full functionality. Some features, particularly data source operations, may not work correctly with earlier versions because they rely on API endpoints those versions don't have.
 

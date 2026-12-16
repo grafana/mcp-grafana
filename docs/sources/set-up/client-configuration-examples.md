@@ -45,7 +45,7 @@ You can specify which organization to interact with using either:
 - **Environment variable:** Set `GRAFANA_ORG_ID` to the numeric organization ID
 - **HTTP header:** Set `X-Grafana-Org-Id` when using SSE or streamable HTTP transports (header takes precedence over environment variable - meaning you can set a default org as well).
 
-When an organization ID is provided, the MCP server will set the `X-Grafana-Org-Id` header on all requests to Grafana, ensuring that operations are performed within the specified organization context.
+When an organization ID is provided, the MCP server sets the `X-Grafana-Org-Id` header on all requests to Grafana, ensuring that operations are performed within the specified organization context.
 
 **Example with organization ID:**
 
@@ -92,7 +92,7 @@ You can add arbitrary HTTP headers to all Grafana API requests using the `GRAFAN
 
 You can install `mcp-grafana` in several ways:
 
-   - **uvx (recommended)**: If you have [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, no extra setup is needed — `uvx` will automatically download and run the server:
+   - **uvx (recommended)**: If you have [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, no extra setup is needed — `uvx` downloads and runs the server:
 
      ```bash
      uvx mcp-grafana
@@ -100,7 +100,7 @@ You can install `mcp-grafana` in several ways:
 
    - **Docker image**: Use the pre-built Docker image from Docker Hub.
 
-     **Important**: The Docker image's entrypoint is configured to run the MCP server in SSE mode by default, but most users will want to use STDIO mode for direct integration with AI assistants like Claude Desktop:
+     **Important**: The Docker image's entrypoint is configured to run the MCP server in SSE mode by default, but for direct integration with AI assistants like Claude Desktop, use STDIO mode:
 
      1. **STDIO Mode**: For stdio mode you must explicitly override the default with `-t stdio` and include the `-i` flag to keep stdin open:
 
@@ -259,11 +259,11 @@ If you're using VSCode and running the MCP server in SSE mode (which is the defa
 
 If you terminate TLS in front of an **SSE** server (or the listener still speaks SSE on `/sse`), your client URL might look like `https://localhost:8443/sse` with `type: "sse"`.
 
-If you run **streamable-http** with server TLS (for example the Docker example using `-t streamable-http`, `--address :8443`, and `--server.tls-*`), the MCP HTTP endpoint is `--endpoint-path` (default `/mcp`), for example `https://localhost:8443/mcp`. That is **not** the same as `/sse`; use the client and `type` your editor documents for streamable HTTP, not the SSE snippet above.
+If you run **streamable-http** with server TLS (for example, the Docker example using `-t streamable-http`, `--address :8443`, and `--server.tls-*`), the MCP HTTP endpoint is `--endpoint-path` (default `/mcp`), for example, `https://localhost:8443/mcp`. That is **not** the same as `/sse`; use the client and `type` your editor documents for streamable HTTP, not the SSE snippet above.
 
 ## Debug mode
 
-You can enable debug mode for the Grafana transport by adding the `-debug` flag to the command. This will provide detailed logging of HTTP requests and responses between the MCP server and the Grafana API, which can be helpful for troubleshooting.
+You can enable debug mode for the Grafana transport by adding the `-debug` flag to the command. This provides detailed logging of HTTP requests and responses between the MCP server and the Grafana API, which can be helpful for troubleshooting.
 
 To use debug mode with the Claude Desktop configuration, update your config as follows:
 

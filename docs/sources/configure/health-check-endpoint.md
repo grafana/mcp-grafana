@@ -44,9 +44,9 @@ curl http://localhost:8000/healthz
 curl http://localhost:8080/healthz
 ```
 
-The `/healthz` handler only reports that the HTTP server is up; it does not check Grafana connectivity. A `--healthz-address` listener is not wrapped by `--allowed-hosts` / `--allowed-origins` validation, matching `--metrics-address`.
+The `/healthz` handler only reports that the HTTP server is up; it doesn't check Grafana connectivity. A `--healthz-address` listener isn't wrapped by `--allowed-hosts` / `--allowed-origins` validation, matching `--metrics-address`.
 
-**Note**:  The health check endpoint is only available when using SSE or streamable HTTP transports. It is **not** available with the stdio transport (`-t stdio`), because stdio does not start an HTTP server.
+**Note**:  The health check endpoint is only available when using SSE or streamable HTTP transports. It's **not** available with the stdio transport (`-t stdio`), because stdio doesn't start an HTTP server.
 
 ## Next steps
 

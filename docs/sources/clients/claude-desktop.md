@@ -25,9 +25,9 @@ This guide helps you set up the `mcp-grafana` server for Claude Desktop.
 
 ### Install the desktop extension (.mcpb)
 
-Download `mcp-grafana_<version>.mcpb` from [GitHub Releases](https://github.com/grafana/mcp-grafana/releases) and open it with Claude Desktop. The bundle carries the server binary for every supported platform, and Claude Desktop prompts you for your Grafana URL and credentials, so you do not need to edit any configuration file. Skip the rest of this page if you install this way.
+Download `mcp-grafana_<version>.mcpb` from [GitHub Releases](https://github.com/grafana/mcp-grafana/releases) and open it with Claude Desktop. The bundle carries the server binary for every supported platform, and Claude Desktop prompts you for your Grafana URL and credentials, so you don't need to edit any configuration file. Skip the rest of this page if you install this way.
 
-Bundles are not code-signed, and the copy listed in Claude Desktop's extension directory may lag behind the latest release.
+Bundles aren't code-signed, and the copy listed in Claude Desktop's extension directory may lag behind the latest release.
 
 ### Install with Go
 

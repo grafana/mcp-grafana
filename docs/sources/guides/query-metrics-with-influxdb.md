@@ -46,7 +46,7 @@ If a dashboard you care about already contains the InfluxDB panel you want, use 
 
 ## Discover what's in a bucket or database
 
-The server does not expose dedicated measurement- or tag-listing tools. Instead, run discovery queries via `query_influxdb`:
+The server doesn't expose dedicated measurement- or tag-listing tools. Instead, run discovery queries via `query_influxdb`:
 
 - **Flux (v2):** `from(bucket: "my-bucket") |> range(start: -1h) |> limit(n: 5)` to see available fields and tags on recent points.
 - **InfluxQL (v1):** `SHOW MEASUREMENTS`, `SHOW TAG KEYS FROM "cpu"`, `SHOW FIELD KEYS FROM "cpu"`.

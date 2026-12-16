@@ -40,7 +40,7 @@ When enabled:
 - Every tool accepts an optional `orgId` argument that overrides the connection's organization for that call, setting both the `X-Grafana-Org-Id` header and, for app-platform APIs, the resolved Kubernetes namespace. Calls that omit `orgId` use the connection's default organization.
 - Tempo tools resolve the data source in the calling organization, so you can target a Tempo data source in any org with `orgId` plus its `datasourceUid`.
 
-This only works for credentials that belong to more than one organization (for example a user or on-behalf-of identity); a service-account token stays bound to its single organization. Call the `user_info` tool to discover which `orgId` values are valid.
+This only works for credentials that belong to more than one organization (for example, a user or on-behalf-of identity); a service-account token stays bound to its single organization. Call the `user_info` tool to discover which `orgId` values are valid.
 
 ## Send custom headers
 

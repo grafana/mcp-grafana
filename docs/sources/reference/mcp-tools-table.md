@@ -17,7 +17,7 @@ aliases:
 Use the table to confirm minimum Grafana RBAC permissions and scopes for each MCP tool. The sections after the table summarize RBAC patterns, optional categories, and a few operational notes.
 
 {{< admonition type="note" >}}
-The tool list and behavior reflect the current server release. This page is not a roadmap or a commitment to future features.
+The tool list and behavior reflect the current server release. This page isn't a roadmap or a commitment to future features.
 {{< /admonition >}}
 
 ## What you'll achieve
@@ -180,7 +180,7 @@ The following table lists MCP tools, required RBAC permissions, and typical scop
 | `create_snapshot`                 | Snapshot       | Create a dashboard snapshot from a full dashboard payload                                                    | `dashboards:write`                                     | `dashboards:*` or `dashboards:uid:abc123`           |
 | `delete_snapshot`                 | Snapshot       | Delete a dashboard snapshot by snapshot key                                                                  | `dashboards:write`                                     | `dashboards:*` or `dashboards:uid:abc123`           |
 | `get_panel_image`                 | Rendering      | Render a stored dashboard or panel, a provisioning preview, or an ad-hoc Explore view as a PNG image | `dashboards:read`                                      | `dashboards:uid:abc123`                             |
-| `list_provisioning_repositories`  | Provisioning   | List provisioning repositories, for example git-sync sources, with their source URL, branch, sync state, and health | `provisioning.repositories:read`                       | N/A                                                 |
+| `list_provisioning_repositories`  | Provisioning   | List provisioning repositories, for example, git-sync sources, with their source URL, branch, sync state, and health | `provisioning.repositories:read`                       | N/A                                                 |
 | `validate_provisioning_file`      | Provisioning   | Dry-run-apply a file from a provisioning repository and report admission validation errors                   | `provisioning.repositories:read`                       | N/A                                                 |
 | `search_docs`                     | Docs           | Search Grafana documentation or list product groups (omit query to list products)                            | None (public grafana.com/docs)                         | N/A                                                 |
 | `get_doc`                         | Docs           | Fetch a documentation page; set outline_only for headings, or section for bounded retrieval                  | None (public grafana.com/docs)                         | N/A                                                 |
@@ -193,7 +193,7 @@ _* Categories marked with `*` are off until you add them to `--enabled-tools`._
 
 ## Dashboard tools and context window
 
-`update_dashboard` supports full JSON replacement and patch-style updates (`uid` plus `operations`). Prefer patches for small changes so you do not send large dashboard JSON to the model.
+`update_dashboard` supports full JSON replacement and patch-style updates (`uid` plus `operations`). Prefer patches for small changes so you don't send large dashboard JSON to the model.
 
 To limit context use when working with dashboards ([issue #101](https://github.com/grafana/mcp-grafana/issues/101)):
 
@@ -203,14 +203,14 @@ To limit context use when working with dashboards ([issue #101](https://github.c
 
 ## RBAC permissions
 
-Each tool requires specific RBAC permissions. When you create a service account for the MCP server, grant the minimum actions for the tools you enable. You often need matching scopes as well (for example `datasources:*`, `dashboards:*`, `folders:*`).
+Each tool requires specific RBAC permissions. When you create a service account for the MCP server, grant the minimum actions for the tools you enable. You often need matching scopes as well (for example, `datasources:*`, `dashboards:*`, `folders:*`).
 
 For a faster setup without tuning scopes, assign a built-in role such as Editor to the service account. Editor grants broad read and write access for most MCP operations, so it's less granular than least privilege.
 
 Grafana Incident tools use basic Grafana roles instead of fine-grained RBAC permissions:
 
-- **Viewer:** read-only operations (for example list incidents, get investigations).
-- **Editor:** write operations (for example create incidents, run analyses that modify state).
+- **Viewer:** read-only operations (for example, list incidents, get investigations).
+- **Editor:** write operations (for example, create incidents, run analyses that modify state).
 
 Refer to [Grafana RBAC](https://grafana.com/docs/grafana/latest/administration/roles-and-permissions/access-control/) for full detail.
 

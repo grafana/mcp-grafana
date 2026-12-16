@@ -59,7 +59,7 @@ Tempo tools can be disabled with `--disable-tempo` or removed from `--enabled-to
 
 ## Run in read-only mode
 
-Use `--disable-write` to disable all write operations. The server can still read dashboards, run queries, and list resources, but it cannot create or update dashboards, incidents, alert groups, alert rules, annotations, snapshots, or Agent Observability evaluators, eval rules, guards, saved conversations, and collections.
+Use `--disable-write` to disable all write operations. The server can still read dashboards, run queries, and list resources, but it can't create or update dashboards, incidents, alert groups, alert rules, annotations, snapshots, or Agent Observability evaluators, eval rules, guards, saved conversations, and collections.
 
 Read-only mode also removes `query_sql` and `query_influxdb`: they pass the query to the data source unfiltered, so they can write whenever the data source credentials permit it. Add `--enable-query` to keep them when those credentials are known to be read-only.
 
@@ -108,4 +108,4 @@ Tool flags that you set explicitly override the file for the setting they map to
 ## Next steps
 
 - [Introduction](../../introduction/) for an overview of tools and RBAC.
-- [Configure authentication](../authentication/) if you have not set credentials yet.
+- [Configure authentication](../authentication/) if you haven't set credentials yet.

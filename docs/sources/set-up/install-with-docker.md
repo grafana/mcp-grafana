@@ -13,7 +13,7 @@ aliases:
 
 # Install with Docker
 
-Run the Grafana MCP server using the official image from Docker Hub. The image **defaults to SSE**, but most users will want to use STDIO mode for direct integration with AI assistants like Claude Desktop.
+Run the Grafana MCP server using the official image from Docker Hub. The image **defaults to SSE**, but for direct integration with AI assistants like Claude Desktop, use STDIO mode.
 
 ## What you'll achieve
 
@@ -26,7 +26,7 @@ You run the server in a container and connect your MCP client. You can use stdio
 
 ## Run the server in STDIO mode
 
-For direct integration with AI assistants, most users will want to use STDIO mode. Pass `-t stdio` and `-i` so the container keeps stdin open.
+For direct integration with AI assistants, use STDIO mode. Pass `-t stdio` and `-i` so the container keeps stdin open.
 
 ### Local Grafana:
 ```bash
@@ -76,7 +76,7 @@ The default MCP path is `/mcp`. To change it, use `--endpoint-path`. Clients oft
 
 ## Run in HTTPS streamable HTTP mode with server TLS certificates
 
-To terminate TLS on the MCP server, mount certificates and set `--server.tls-cert-file`, `--server.tls-key-file`, and `--address` (for example `:8443`):
+To terminate TLS on the MCP server, mount certificates and set `--server.tls-cert-file`, `--server.tls-key-file`, and `--address` (for example, `:8443`):
 
 ```bash
 docker pull grafana/mcp-grafana
