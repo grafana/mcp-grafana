@@ -5,6 +5,39 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.9.0](https://github.com/grafana/mcp-grafana/compare/v2.8.0...v2.9.0) (2026-12-16)
+
+
+### Features
+
+* **apps:** download a debug report of a chart to share when it looks wrong ([#1882](https://github.com/grafana/mcp-grafana/issues/1882)) ([167ed42](https://github.com/grafana/mcp-grafana/commit/167ed42bc190ce0b401774af9d630538c2b9307a))
+* **apps:** download the chart as a PNG from the Save menu ([08b99c9](https://github.com/grafana/mcp-grafana/commit/08b99c95c49ac8d2d3854e0ce57af07fed03b853))
+* **apps:** draw a chart that fits the data when the default pick does not ([#1879](https://github.com/grafana/mcp-grafana/issues/1879)) ([857a984](https://github.com/grafana/mcp-grafana/commit/857a984e1bffabbfe490111f8180fd70ab1321b5))
+* **apps:** get debug lines from query_datasource to see why a chart was picked or a call failed ([#1880](https://github.com/grafana/mcp-grafana/issues/1880)) ([8326bae](https://github.com/grafana/mcp-grafana/commit/8326bae6aa8030697b6e6e3a7423bf4a489a41eb))
+* **apps:** give the model the numbers of each series with dataLines ([#1887](https://github.com/grafana/mcp-grafana/issues/1887)) ([7e3a177](https://github.com/grafana/mcp-grafana/commit/7e3a177d704b8e5180a82ecb5ba5bc4b7b82192b))
+* **apps:** keep the time range, chart and data of a chart when the host reloads it ([#1854](https://github.com/grafana/mcp-grafana/issues/1854)) ([6d20e43](https://github.com/grafana/mcp-grafana/commit/6d20e4369289fcb7008eb6cab5c6f4e0bbc74d14))
+* **dashboard:** create dashboards as drafts in `update_dashboard` when the org has draft mode on ([#1871](https://github.com/grafana/mcp-grafana/issues/1871)) ([5c46509](https://github.com/grafana/mcp-grafana/commit/5c46509fd9d7973938e50ff2bbfc9839486b0c10))
+* **dashboard:** create v2 dashboards without a uid in `update_dashboard` ([#1871](https://github.com/grafana/mcp-grafana/issues/1871)) ([5c46509](https://github.com/grafana/mcp-grafana/commit/5c46509fd9d7973938e50ff2bbfc9839486b0c10))
+* **dashboard:** keep draft dashboards as drafts when `update_dashboard` saves them ([#1871](https://github.com/grafana/mcp-grafana/issues/1871)) ([5c46509](https://github.com/grafana/mcp-grafana/commit/5c46509fd9d7973938e50ff2bbfc9839486b0c10))
+* **dashboard:** let the Editor who creates a v2 dashboard at the root with `update_dashboard` open it ([#1871](https://github.com/grafana/mcp-grafana/issues/1871)) ([5c46509](https://github.com/grafana/mcp-grafana/commit/5c46509fd9d7973938e50ff2bbfc9839486b0c10))
+* **datasource:** apply Prometheus query policy to datasource batches ([ea7c8ee](https://github.com/grafana/mcp-grafana/commit/ea7c8eeb64e75fab0d621d4da4f012e4a470f3bb))
+* **datasource:** get targeted suggestions for empty Prometheus queries ([#1856](https://github.com/grafana/mcp-grafana/issues/1856)) ([47f287a](https://github.com/grafana/mcp-grafana/commit/47f287a3f12403346ff0e2575b462010ed57a535))
+* **datasource:** return query values without opening a chart ([#1863](https://github.com/grafana/mcp-grafana/issues/1863)) ([b5a0e52](https://github.com/grafana/mcp-grafana/commit/b5a0e52ab613e1941366b28c91f412a2aeb11d39))
+* **notebooks:** edit a notebook with patch operations instead of resending its whole spec ([#1857](https://github.com/grafana/mcp-grafana/issues/1857)) ([afd81ed](https://github.com/grafana/mcp-grafana/commit/afd81edb9343565e9a0d9396f722c57ce4ecf05f))
+* **notebooks:** refuse notebook updates that leave a cell without its element or that Grafana would partly drop ([#1857](https://github.com/grafana/mcp-grafana/issues/1857)) ([afd81ed](https://github.com/grafana/mcp-grafana/commit/afd81edb9343565e9a0d9396f722c57ce4ecf05f))
+* **sql:** query Trino and discover its catalogs, schemas, tables, and columns ([#1889](https://github.com/grafana/mcp-grafana/issues/1889)) ([c928cef](https://github.com/grafana/mcp-grafana/commit/c928cefde41d9c5c0a5c5d7c46a7fea8e7e07751))
+* **tools:** add get_query_schema, which describes the query object of a data source, in place of get_query_examples ([#1840](https://github.com/grafana/mcp-grafana/issues/1840)) ([4a68f80](https://github.com/grafana/mcp-grafana/commit/4a68f805438369461c644ac541c3a33e6ede007d))
+
+
+### Bug Fixes
+
+* **apps:** shorten the debug report dialog text so the warning is quicker to read ([#1909](https://github.com/grafana/mcp-grafana/issues/1909)) ([322c141](https://github.com/grafana/mcp-grafana/commit/322c1414a85100e74f851264d948a78dfaff6425))
+* **auth:** keep OAuth clients signed in with --require-user-credentials by answering an expired forwarded token with HTTP 401 ([#1797](https://github.com/grafana/mcp-grafana/issues/1797)) ([d86e778](https://github.com/grafana/mcp-grafana/commit/d86e778b91040cd361ca3bb1ff45e1f6e4a7ee4b))
+* **prometheus:** list_prometheus_metric_names accepts a match-everything regex such as ".*" on Grafana Cloud Metrics ([#1883](https://github.com/grafana/mcp-grafana/issues/1883)) ([54551ff](https://github.com/grafana/mcp-grafana/commit/54551ff9723f5aa851e632aeb8080c66f631e7e5))
+* **rendering:** report an error when a panel render returns a login page ([#1859](https://github.com/grafana/mcp-grafana/issues/1859)) ([c89c14d](https://github.com/grafana/mcp-grafana/commit/c89c14d642e3a4641b88572e9605bae56c90eba8))
+* **run_panel_query:** resolve interval variables that the scenes UI saved as auto ([f997a6b](https://github.com/grafana/mcp-grafana/commit/f997a6ba4d6b1494e4217d2c6b7c3bffc4bebd20))
+* **tools:** a failed query now returns the query's error message instead of Grafana's raw JSON response ([#1885](https://github.com/grafana/mcp-grafana/issues/1885)) ([a7b7696](https://github.com/grafana/mcp-grafana/commit/a7b7696d353a01079a9e0736f7d9d87c7bd2ae6a))
+
 ## [2.8.0](https://github.com/grafana/mcp-grafana/compare/v2.7.0...v2.8.0) (2026-12-11)
 
 
