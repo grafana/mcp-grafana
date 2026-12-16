@@ -176,7 +176,7 @@ func Resolve(p Policy) Selection {
 		}
 		description := r.description
 		if r.name == "dsquery" && restrictedQueries {
-			description = "Grafana Beyond: Chart Prometheus instant and range queries with render_grafana_app (toolName query_datasource). When the user names Grafana Beyond, use it, not another chart tool. Get values directly with query_datasource."
+			description = "Interactive charts: Use Grafana Beyond to chart Prometheus instant and range queries with render_grafana_app (toolName query_datasource). When the user names Grafana Beyond, use it, not another chart tool. Get values directly with query_datasource."
 		}
 		if r.name == "dsquery" && !viewerBuilt {
 			description = "Data source queries: Get values directly with query_datasource."

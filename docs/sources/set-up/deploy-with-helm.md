@@ -30,7 +30,7 @@ Add the grafana-community Helm repo and install the chart. Set `grafana.url` and
 
 ```bash
 helm repo add grafana-community https://grafana-community.github.io/helm-charts
-helm install --set grafana.apiKey=<Grafana_ApiKey> --set grafana.url=<GrafanaUrl> my-release grafana-community/grafana-mcp
+helm install --set grafana.apiKey=<SERVICE_ACCOUNT_TOKEN> --set grafana.url=<GRAFANA_URL> my-release grafana-community/grafana-mcp
 ```
 
 For full chart options and defaults, refer to the [grafana-mcp chart](https://github.com/grafana-community/helm-charts/tree/main/charts/grafana-mcp) in the grafana-community helm-charts repository.

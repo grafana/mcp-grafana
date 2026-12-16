@@ -1030,9 +1030,21 @@ func TestTempoMetricsStep(t *testing.T) {
 	}))
 	require.NoError(t, err)
 	assert.True(t, result.IsError, "a zero step is rejected")
+
+	result, err = call(makeTempoRequest("query_tempo_metrics", map[string]any{
+		"datasourceUid": "test-tempo", "query": `{ } | rate()`, "step": "1.5ms",
+	}))
+	require.NoError(t, err)
+	assert.True(t, result.IsError, "a step finer than whole milliseconds is rejected")
+
+	result, err = call(makeTempoRequest("query_tempo_metrics", map[string]any{
+		"datasourceUid": "test-tempo", "query": `{ } | rate()`, "step": "1m", "type": "instant",
+	}))
+	require.NoError(t, err)
+	assert.True(t, result.IsError, "step is rejected on instant queries, which ignore it")
 }
 
-func TestTempoMetricsDefaultStep(t *testing.T) {
+func TestTempoMetricsOmittedStep(t *testing.T) {
 	ts, cleanup, payload := tempoDSQueryServer(t, nil)
 	defer cleanup()
 	call := tempoTestContext(t, ts.URL)
@@ -1043,14 +1055,12 @@ func TestTempoMetricsDefaultStep(t *testing.T) {
 
 	_, err := call(makeTempoRequest("query_tempo_metrics", args))
 	require.NoError(t, err)
-	assert.Equal(t, "30s", dsQueryOf(t, *payload)["step"], "a half-hour range gets 60 points")
+	assert.NotContains(t, dsQueryOf(t, *payload), "step", "an omitted step leaves Tempo's default resolution")
 
 	args["type"] = "instant"
 	_, err = call(makeTempoRequest("query_tempo_metrics", args))
 	require.NoError(t, err)
 	assert.NotContains(t, dsQueryOf(t, *payload), "step", "instant queries take no step")
-
-	assert.Equal(t, "1s", tempoDefaultStep(time.Unix(0, 0), time.Unix(10, 0)))
 }
 
 func TestTempoMetricsEmptyQuantileNote(t *testing.T) {
@@ -1096,7 +1106,11 @@ func TestTempoAttributeValuesNotes(t *testing.T) {
 	assert.JSONEq(t, body, text(map[string]any{}))
 	got := text(map[string]any{"start": "2026-01-01T00:00:00Z", "end": "2026-01-01T01:00:00Z"})
 	assert.Contains(t, got, "whole storage blocks")
-	assert.Contains(t, got, "count_over_time() by (span.country)")
+	assert.Contains(t, got, "'{ } | count_over_time() by (span.country)'")
+	assert.Contains(t, got, "instant query")
+
+	got = text(map[string]any{"start": "2026-01-01T00:00:00Z", "end": "2026-01-01T01:00:00Z", "filter-query": `{ resource.service.name = "shipping" }`})
+	assert.Contains(t, got, `{ resource.service.name = \"shipping\" } | count_over_time() by (span.country)`, "the cross-check keeps the caller's filter")
 }
 
 func TestAnnotateTempoRangeError(t *testing.T) {

@@ -83,6 +83,8 @@ Under the `stdio` transport, stderr goes wherever your MCP client sends the serv
 
 ## How the report is sent
 
+The server sends each report as follows:
+
 | Property | Value |
 | --- | --- |
 | Destination | `https://stats.grafana.org/mcp-grafana-usage-report` |

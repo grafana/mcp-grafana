@@ -28,7 +28,11 @@ Codex uses **TOML** configuration, not JSON. Configuration file: `~/.codex/confi
 
 ## Configuration
 
+Add the server with the Codex CLI or by editing `~/.codex/config.toml`.
+
 ### CLI setup (recommended)
+
+Register the server with `codex mcp add`:
 
 ```bash
 codex mcp add grafana -- mcp-grafana
@@ -58,23 +62,24 @@ env = { GRAFANA_URL = "http://localhost:3000", GRAFANA_SERVICE_ACCOUNT_TOKEN = "
 
 ## Debug mode
 
-```toml
-[mcp_servers.grafana]
-command = "mcp-grafana"
-args = ["-debug"]
-env = { GRAFANA_URL = "http://localhost:3000", GRAFANA_SERVICE_ACCOUNT_TOKEN = "<SERVICE_ACCOUNT_TOKEN>" }
-```
+To log HTTP requests and responses between the server and Grafana, add `--debug` to `args`. For an example, refer to [Client configuration examples](../../set-up/client-configuration-examples/#enable-debug-mode).
 
 ## Docker setup
+
+To run the server in Docker, use this configuration. The `-t stdio` argument overrides the image's default SSE transport:
 
 ```toml
 [mcp_servers.grafana]
 command = "docker"
-args = ["run", "--rm", "-i", "-e", "GRAFANA_URL", "-e", "GRAFANA_SERVICE_ACCOUNT_TOKEN", "grafana/mcp-grafana", "-t", "stdio"]
+args = ["run", "--rm", "-i", "--add-host", "host.docker.internal:host-gateway", "-e", "GRAFANA_URL", "-e", "GRAFANA_SERVICE_ACCOUNT_TOKEN", "grafana/mcp-grafana", "-t", "stdio"]
 env = { GRAFANA_URL = "http://host.docker.internal:3000", GRAFANA_SERVICE_ACCOUNT_TOKEN = "<SERVICE_ACCOUNT_TOKEN>" }
 ```
 
+The `--add-host` arguments map `host.docker.internal` to your machine on Linux with Docker Engine. Drop them if you use Docker Desktop or connect to a remote Grafana instance.
+
 ## Verify configuration
+
+List the configured servers, then start Codex to test the connection:
 
 ```bash
 # List configured servers
@@ -104,14 +109,11 @@ tool_timeout_ms = 120000
 
 ## Read-only mode
 
-```toml
-[mcp_servers.grafana]
-command = "mcp-grafana"
-args = ["--disable-write"]
-env = { GRAFANA_URL = "http://localhost:3000", GRAFANA_SERVICE_ACCOUNT_TOKEN = "<SERVICE_ACCOUNT_TOKEN>" }
-```
+To block every write operation, so the assistant can read from Grafana but not change it, add `--disable-write` to `args`. For details, refer to [Enable and disable tools](../../configure/enable-and-disable-tools/#run-in-read-only-mode).
 
 ## Troubleshooting
+
+Try these fixes for common problems:
 
 **Server not found in Codex:**
 
