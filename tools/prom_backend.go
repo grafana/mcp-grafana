@@ -47,10 +47,11 @@ type promBackend interface {
 // An optional projectOverride can be passed for Cloud Monitoring datasources to override
 // (or substitute for) the defaultProject configured on the datasource.
 func backendForDatasource(ctx context.Context, uid string, projectOverride ...string) (promBackend, error) {
-	ds, err := datasource.ByUID(ctx, uid)
+	ds, err := resolvePromDatasource(ctx, uid)
 	if err != nil {
 		return nil, err
 	}
+	uid = ds.UID
 
 	proj := ""
 	if len(projectOverride) > 0 {
@@ -69,6 +70,19 @@ func backendForDatasource(ctx context.Context, uid string, projectOverride ...st
 		// Prometheus-compatible datasource.
 		return newPrometheusBackend(ctx, uid, ds)
 	}
+}
+
+// victoriaMetricsDatasourceType is the plugin ID of the VictoriaMetrics
+// metrics datasource, which speaks the Prometheus API.
+const victoriaMetricsDatasourceType = "victoriametrics-metrics-datasource"
+
+// resolvePromDatasource looks up uid, or picks the only (or default)
+// Prometheus-compatible datasource when uid is empty. Cloud Monitoring is left
+// out of the default choice: it usually needs a project too.
+func resolvePromDatasource(ctx context.Context, uid string) (*models.DataSource, error) {
+	return datasource.Resolve(ctx, uid, "Prometheus", func(t string) bool {
+		return isPromFlavor(t) || t == victoriaMetricsDatasourceType
+	})
 }
 
 // promFlavorPattern matches Prometheus flavor plugins such as

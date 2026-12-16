@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/grafana/grafana-openapi-client-go/client/datasources"
 	"github.com/grafana/grafana-openapi-client-go/models"
@@ -111,4 +112,69 @@ func ByName(ctx context.Context, name string) (*models.DataSource, error) {
 		return nil, fmt.Errorf("get datasource by name %s: %w", name, err)
 	}
 	return datasource.Payload, nil
+}
+
+// maxCandidates caps how many datasources Resolve lists in an error.
+const maxCandidates = 10
+
+// Resolve returns the datasource a tool should query for uid. An empty uid
+// picks the only visible datasource whose type satisfies matches, or the
+// default datasource when it is one of several. When the choice is ambiguous,
+// or uid names no datasource, the error lists the matching datasources so the
+// caller can retry without listing them first. kind names the datasource type
+// in those errors, e.g. "Tempo".
+func Resolve(ctx context.Context, uid, kind string, matches func(dsType string) bool) (*models.DataSource, error) {
+	if uid != "" {
+		ds, err := ByUID(ctx, uid)
+		if errors.Is(err, ErrNotFound) {
+			if candidates, listErr := matching(ctx, matches); listErr == nil && len(candidates) > 0 {
+				return nil, fmt.Errorf("%w. Available %s datasources: %s", err, kind, formatCandidates(candidates))
+			}
+		}
+		return ds, err
+	}
+	candidates, err := matching(ctx, matches)
+	if err != nil {
+		return nil, fmt.Errorf("datasourceUid is required: could not list datasources to pick a default: %w", err)
+	}
+	if len(candidates) == 1 {
+		return ByUID(ctx, candidates[0].UID)
+	}
+	for _, ds := range candidates {
+		if ds.IsDefault {
+			return ByUID(ctx, ds.UID)
+		}
+	}
+	if len(candidates) == 0 {
+		return nil, fmt.Errorf("datasourceUid is required: no %s datasource is visible to this user", kind)
+	}
+	return nil, fmt.Errorf("datasourceUid is required: there are %d %s datasources and none is the default. Available %s datasources: %s", len(candidates), kind, kind, formatCandidates(candidates))
+}
+
+// matching returns the visible datasources whose type satisfies matches.
+func matching(ctx context.Context, matches func(string) bool) (models.DataSourceList, error) {
+	list, err := List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out models.DataSourceList
+	for _, ds := range list {
+		if matches(ds.Type) {
+			out = append(out, ds)
+		}
+	}
+	return out, nil
+}
+
+// formatCandidates renders at most maxCandidates datasources for an error.
+func formatCandidates(candidates models.DataSourceList) string {
+	parts := make([]string, 0, min(len(candidates), maxCandidates)+1)
+	for i, ds := range candidates {
+		if i == maxCandidates {
+			parts = append(parts, fmt.Sprintf("and %d more", len(candidates)-maxCandidates))
+			break
+		}
+		parts = append(parts, fmt.Sprintf("%s (uid %s)", ds.Name, ds.UID))
+	}
+	return strings.Join(parts, ", ")
 }

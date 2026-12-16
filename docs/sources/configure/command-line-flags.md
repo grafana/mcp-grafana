@@ -84,6 +84,49 @@ If Grafana identifies users through auth proxy, name that header with `--user-id
 
 The MCP port must be reachable only through the proxy that sets and overwrites the identity header. If Grafana's `auth_proxy.whitelist` includes the MCP server's address, anyone who can reach the port directly can send `X-WEBAUTH-USER: admin` and act as admin. Setting `--server-auth-token` helps, because callers then need the token as well.
 
+### Run as the signed-in user behind an OAuth proxy
+
+An OAuth or OIDC proxy can sign users in at your identity provider and send mcp-grafana a signed JWT for each one. Grafana's [JWT authentication](https://grafana.com/docs/grafana/latest/setup-grafana/configure-access/configure-authentication/jwt/) verifies the JWT and runs the call as that user, with their Grafana role and no service account. Any proxy that can sign a JWT and set it in a request header works. The examples use `X-JWT-Assertion`; use the header your proxy sets, and the same name as `header_name` in Grafana.
+
+The proxy must:
+
+- Set the user's JWT in the identity header, replacing any value the client sent.
+- Send the MCP caller token, if you set one with `--server-auth-token` or `MCP_GRAFANA_SERVER_TOKEN`, as `Authorization: Bearer <token>`. Don't also forward `Authorization` to Grafana: the server refuses to start with both.
+- Remove `X-Grafana-Service-Account-Token`, `X-Grafana-API-Key` and `X-Grafana-Org-Id` from client requests, because mcp-grafana reads them on every call. If you enable `--allow-grafana-url-override`, remove `X-Grafana-URL` too. In testing with Grafana 13.4.0, a valid service account token sent next to the JWT was ignored and the call ran as the JWT's user, but don't rely on that order.
+
+Start mcp-grafana with the identity header forwarded and named as the user's credential, and without a Grafana service account token:
+
+```sh
+GRAFANA_URL=https://grafana.internal
+GRAFANA_FORWARD_HEADERS=X-JWT-Assertion
+MCP_GRAFANA_SERVER_TOKEN=<caller token>
+
+mcp-grafana -t streamable-http --address 0.0.0.0:8000 \
+  --require-user-credentials --user-identity-headers X-JWT-Assertion --log-tool-calls
+```
+
+Configure Grafana to verify the JWT and map a claim to a role:
+
+```ini
+[auth.jwt]
+enabled = true
+header_name = X-JWT-Assertion
+username_claim = sub
+email_claim = email
+jwk_set_file = /etc/grafana/proxy-jwks.json
+expect_claims = {"iss": "https://proxy.example.com", "aud": "https://mcp.example.com/mcp"}
+role_attribute_path = contains(roles[*], 'grafana-admin') && 'Admin' || contains(roles[*], 'grafana-editor') && 'Editor' || contains(roles[*], 'grafana-viewer') && 'Viewer'
+role_attribute_strict = true
+auto_sign_up = true
+```
+
+Use `jwk_set_url` instead of `jwk_set_file` to fetch the proxy's keys over HTTPS. `role_attribute_strict = true` rejects a user whose token carries none of the roles, instead of giving them the default role.
+
+- Grafana accepts the JWT with or without a `Bearer ` prefix.
+- List the header in both `GRAFANA_FORWARD_HEADERS` and `--user-identity-headers`. If it's missing from `--user-identity-headers`, every request gets the `401` "missing per-user Grafana credentials".
+- mcp-grafana only checks that the header is present. Grafana verifies the JWT. A forged JWT sent straight to the server with the caller token reaches Grafana, which answers `401`, and the call is logged with an empty `grafana_user` and `identity_status=401`.
+- With `--log-tool-calls`, `grafana_user` is the signed-in user, taken from the JWT's `username_claim`.
+
 ## Log tool calls
 
 `--log-tool-calls` (or `GRAFANA_LOG_TOOL_CALLS`) logs one line at the `info` level per tool call, including failed calls:

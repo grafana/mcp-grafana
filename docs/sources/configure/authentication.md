@@ -66,5 +66,6 @@ You can use basic auth by setting `GRAFANA_USERNAME` and `GRAFANA_PASSWORD` inst
 
 ## Next steps
 
+- [Run as the signed-in user behind an OAuth proxy](../command-line-flags/#run-as-the-signed-in-user-behind-an-oauth-proxy) to run each call as the user instead of a shared service account.
 - [Enable and disable tools](../enable-and-disable-tools/) to control which MCP tools are available.
 - [Transports and addresses](../transports-and-addresses/) for stdio, SSE, and streamable-http.
