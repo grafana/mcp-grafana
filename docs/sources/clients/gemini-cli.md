@@ -132,19 +132,6 @@ For HTTP-based connection:
    }
    ```
 
-## Troubleshooting
-
-**Tools not appearing:**
-
-- Run `/mcp` in Gemini CLI to check registered tools
-- Verify `settings.json` syntax
-- Check binary path: `which mcp-grafana`
-
-**Connection errors:**
-
-- Verify `GRAFANA_URL` is reachable
-- Check token permissions in Grafana
-
 ## Read-only mode
 
 ```json
@@ -161,6 +148,19 @@ For HTTP-based connection:
   }
 }
 ```
+
+## Troubleshooting
+
+**Tools not appearing:**
+
+- Run `/mcp` in Gemini CLI to check registered tools
+- Verify `settings.json` syntax
+- Check binary path: `which mcp-grafana`
+
+**Connection errors:**
+
+- Verify `GRAFANA_URL` is reachable
+- Check token permissions in Grafana
 
 ## Next steps
 

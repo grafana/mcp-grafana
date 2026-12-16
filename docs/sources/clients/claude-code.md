@@ -123,6 +123,19 @@ claude --debug
 claude mcp list --json
 ```
 
+## Read-only mode
+
+```bash
+claude mcp add-json "grafana" '{
+  "command": "mcp-grafana",
+  "args": ["--disable-write"],
+  "env": {
+    "GRAFANA_URL": "http://localhost:3000",
+    "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
+  }
+}'
+```
+
 ## Troubleshooting
 
 **Server not found:**
@@ -139,19 +152,6 @@ claude mcp list --json
 
 - The Code tab doesn't report the `serverTools` host capability for servers in Claude Code's MCP config, so the chart hides both controls ([anthropics/claude-code#106708](https://github.com/anthropics/claude-code/issues/106708))
 - Set up the server in `claude_desktop_config.json` instead, as in [Claude Desktop](../claude-desktop/)
-
-## Read-only mode
-
-```bash
-claude mcp add-json "grafana" '{
-  "command": "mcp-grafana",
-  "args": ["--disable-write"],
-  "env": {
-    "GRAFANA_URL": "http://localhost:3000",
-    "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
-  }
-}'
-```
 
 ## Next steps
 

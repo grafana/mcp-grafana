@@ -129,20 +129,7 @@ mcp-grafana --transport streamable-http --address localhost:8000 -debug
 3. Send a message. VS Code starts MCP servers when a chat session begins, so starting **grafana** before you've sent a message fails with "Cannot start an MCP server before the session runtime has been created".
 4. Open the tools picker and check that the Grafana tools are enabled, then ask: "List my Grafana dashboards".
 
-## Troubleshooting
-
-**Server not connecting:**
-
-- For stdio, check that `mcp-grafana` is on your `PATH` or use its full path in `command`
-- For HTTP, verify the server is running and the URL path matches the transport (`/mcp` for streamable HTTP, `/sse` for SSE)
-- Send a chat message first, then run **MCP: List Servers**, select **grafana**, and choose **Show Output**
-
-**Tools not appearing:**
-
-- Agent mode is required; MCP tools aren't available in Ask or Edit mode
-- Check that your organization hasn't disabled MCP servers for Copilot
-
-## Running as a service
+## Run as a service
 
 For persistent server, create a systemd unit or launchd plist.
 
@@ -174,6 +161,19 @@ systemctl --user enable --now mcp-grafana
 ```bash
 mcp-grafana --transport streamable-http --address localhost:8000 --disable-write
 ```
+
+## Troubleshooting
+
+**Server not connecting:**
+
+- For stdio, check that `mcp-grafana` is on your `PATH` or use its full path in `command`
+- For HTTP, verify the server is running and the URL path matches the transport (`/mcp` for streamable HTTP, `/sse` for SSE)
+- Send a chat message first, then run **MCP: List Servers**, select **grafana**, and choose **Show Output**
+
+**Tools not appearing:**
+
+- Agent mode is required; MCP tools aren't available in Ask or Edit mode
+- Check that your organization hasn't disabled MCP servers for Copilot
 
 ## Next steps
 

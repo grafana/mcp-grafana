@@ -117,6 +117,23 @@ Windsurf limits total MCP tools to 100. If you hit the limit:
 2. Disable unused servers
 3. Toggle off individual tools you don't need
 
+## Read-only mode
+
+```json
+{
+  "mcpServers": {
+    "grafana": {
+      "command": "mcp-grafana",
+      "args": ["--disable-write"],
+      "env": {
+        "GRAFANA_URL": "http://localhost:3000",
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
+      }
+    }
+  }
+}
+```
+
 ## Troubleshooting
 
 **Server not connecting:**
@@ -140,23 +157,6 @@ Then configure with `serverUrl`:
   "mcpServers": {
     "grafana": {
       "serverUrl": "http://localhost:8000/mcp"
-    }
-  }
-}
-```
-
-## Read-only mode
-
-```json
-{
-  "mcpServers": {
-    "grafana": {
-      "command": "mcp-grafana",
-      "args": ["--disable-write"],
-      "env": {
-        "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
-      }
     }
   }
 }

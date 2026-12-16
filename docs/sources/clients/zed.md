@@ -121,6 +121,23 @@ By default, Zed asks permission for each tool call. To auto-allow:
 
 Use with caution – this enables all MCP tools without confirmation.
 
+## Read-only mode
+
+```json
+{
+  "context_servers": {
+    "grafana": {
+      "command": "mcp-grafana",
+      "args": ["--disable-write"],
+      "env": {
+        "GRAFANA_URL": "http://localhost:3000",
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
+      }
+    }
+  }
+}
+```
+
 ## Troubleshooting
 
 **Server not starting:**
@@ -165,23 +182,6 @@ Alternative using `mcp-remote` shim:
     "grafana": {
       "command": "npx",
       "args": ["mcp-remote", "http://localhost:8000/sse"]
-    }
-  }
-}
-```
-
-## Read-only mode
-
-```json
-{
-  "context_servers": {
-    "grafana": {
-      "command": "mcp-grafana",
-      "args": ["--disable-write"],
-      "env": {
-        "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
-      }
     }
   }
 }

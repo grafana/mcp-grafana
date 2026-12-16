@@ -22,7 +22,7 @@ This guide helps you set up the `mcp-grafana` server for the OpenAI Codex CLI.
 - Grafana 9.0 or later with a service account token
 - `mcp-grafana` binary in your PATH
 
-## Important: TOML format
+## TOML format
 
 Codex uses **TOML** configuration, not JSON. Configuration file: `~/.codex/config.toml`
 
@@ -102,6 +102,15 @@ startup_timeout_ms = 20000
 tool_timeout_ms = 120000
 ```
 
+## Read-only mode
+
+```toml
+[mcp_servers.grafana]
+command = "mcp-grafana"
+args = ["--disable-write"]
+env = { GRAFANA_URL = "http://localhost:3000", GRAFANA_SERVICE_ACCOUNT_TOKEN = "<SERVICE_ACCOUNT_TOKEN>" }
+```
+
 ## Troubleshooting
 
 **Server not found in Codex:**
@@ -120,15 +129,6 @@ env = {"GRAFANA_URL": "http://localhost:3000"}
 
 # Correct - TOML-style
 env = { GRAFANA_URL = "http://localhost:3000" }
-```
-
-## Read-only mode
-
-```toml
-[mcp_servers.grafana]
-command = "mcp-grafana"
-args = ["--disable-write"]
-env = { GRAFANA_URL = "http://localhost:3000", GRAFANA_SERVICE_ACCOUNT_TOKEN = "<SERVICE_ACCOUNT_TOKEN>" }
 ```
 
 ## Next steps

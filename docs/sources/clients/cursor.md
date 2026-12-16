@@ -108,20 +108,6 @@ Create or edit `~/.cursor/mcp.json`:
 4. Check that the indicator is green, which means the server is running
 5. Open Composer and ask: "List my Grafana dashboards"
 
-## Troubleshooting
-
-**Server not appearing:**
-
-- Check JSON syntax (trailing commas break it)
-- Restart Cursor
-- Verify binary path: `which mcp-grafana`
-
-**Tools not working:**
-
-- Click refresh button in MCP settings
-- Check Grafana token permissions
-- Enable `-debug` flag and check output
-
 ## Read-only mode
 
 ```json
@@ -138,6 +124,20 @@ Create or edit `~/.cursor/mcp.json`:
   }
 }
 ```
+
+## Troubleshooting
+
+**Server not appearing:**
+
+- Check JSON syntax (trailing commas break it)
+- Restart Cursor
+- Verify binary path: `which mcp-grafana`
+
+**Tools not working:**
+
+- Click refresh button in MCP settings
+- Check Grafana token permissions
+- Enable `-debug` flag and check output
 
 ## Next steps
 

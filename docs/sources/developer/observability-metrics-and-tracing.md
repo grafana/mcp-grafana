@@ -65,7 +65,7 @@ For `tools/call`, `mcp_server_operation_duration_seconds` can carry up to three 
 
 Arguments are raw client input, so the two argument-derived labels are allowlisted by tool **and** by value: unlisted tools emit neither, and unlisted values collapse into one `other` bucket, giving each label a fixed maximum series count. Tool validation alone wouldn't bound them — a rejected `operation` is still instrumented, and `create_datasource`'s `type` is free text that succeeds for unknown values. `mcp_tool_phase` is exempt: the tool sets it on its own result, and tools must keep that value set small.
 
-The high-cardinality **target** of a call (the data source `uid`, else `name`) is never a metric label — it's span-only as `mcp.tool.target`, and empty for calls that name no entity (see below).
+The high-cardinality **target** of a call (the data source `uid`, else `name`) is never a metric label — it's span-only as `mcp.tool.target`, and empty for calls that name no entity.
 
 ### Metric-name discovery
 
@@ -74,7 +74,7 @@ The high-cardinality **target** of a call (the data source `uid`, else `name`) i
 | `mcp_metric_names_response_size_bytes` | Native histogram | Bytes consumed from complete successful discovery HTTP responses, after HTTP decompression |
 | `mcp_metric_names_count` | Native histogram | Number of metric names decoded successfully before local filtering and pagination |
 
-These metrics help us understand the responses we get from prometheus-type backends when discovering available metric names. The metrics only measure the sizes of successful responses. The bounded `backend` label distinguishes `prometheus` (including compatible backends) from `cloud_monitoring`. Unlike the prometheus backend, Cloud Monitoring measures the full descriptor response, which contain more than just names, so comparing response byte sizes between the two backends isn't meaningful.
+Use these metrics to track how large metric-name discovery responses from Prometheus-type backends are. They only measure successful responses. The `backend` label distinguishes `prometheus` (including compatible backends) from `cloud_monitoring`. Unlike the Prometheus backend, Cloud Monitoring measures the full descriptor response, which contains more than just names, so comparing response byte sizes between the two backends isn't meaningful.
 
 For example, the p95 response size over the last hour is:
 
@@ -146,7 +146,7 @@ The OTel counter `mcp.prometheus_guardrail.cardinality_metadata_required` (unit 
 
 Queries that stop at a static check or contain only exempt or unresolved selectors skip this counter. It also stays idle when the guardrail or cardinality policy is disabled. Both diagnostic counters overlap the four decisions, so exclude them when summing decisions.
 
-A query that fails multiple checks is counted once, under the first failure in the order `selector`, `range`, `points`, `cardinality`. Selector checks are enabled independently of the numeric budgets. The time range and step are checked even when the expression does not parse, so a macro-bearing query over too long a range is still blocked rather than counted as a fail-open. Unlike the Loki counters, these have no `backend` label. Static checks apply to every Prometheus-compatible backend; unsupported TSDB metadata fails open for the opt-in cardinality policy.
+A query that fails multiple checks is counted once, under the first failure in the order `selector`, `range`, `points`, `cardinality`. Selector checks are enabled independently of the numeric budgets. The time range and step are checked even when the expression doesn't parse, so a macro-bearing query over too long a range is still blocked rather than counted as a fail-open. Unlike the Loki counters, these have no `backend` label. Static checks apply to every Prometheus-compatible backend; unsupported TSDB metadata fails open for the opt-in cardinality policy.
 
 Built-in Grafana macros such as `$__rate_interval` are substituted before parsing. A steady `fail_open` rate can indicate unresolved dashboard variables such as `$window` or unsupported syntax; a low `would_block` rate is meaningful only alongside a low fail-open rate. The guardrail has these limits:
 
