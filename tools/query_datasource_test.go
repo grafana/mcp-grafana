@@ -38,6 +38,12 @@ func runDatasourceTool(t *testing.T, tool mcpgrafana.Tool, arguments, response s
 		// Only data source prom has a name; other lookups, and the frontend settings, are not found.
 		switch r.URL.Path {
 		case "/api/ds/query":
+		case "/api/datasources/uid/sql", "/api/datasources/uid/custom":
+			uid := strings.TrimPrefix(r.URL.Path, "/api/datasources/uid/")
+			kind := map[string]string{"sql": "postgres", "custom": "custom-plugin"}[uid]
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprintf(w, `{"uid":%q,"type":%q}`, uid, kind)
+			return
 		case "/api/datasources/uid/prom":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"uid":"prom","name":"Prometheus","type":"prometheus"}`))
@@ -579,5 +585,37 @@ func TestDatasourcePrometheusTiming(t *testing.T) {
 		result, posted, err := runDatasourceTool(t, QueryDatasource, args, dsQueryResponse, policy)
 		require.Equal(t, tc.blocked, err != nil || result.IsError)
 		require.Equal(t, tc.blocked, posted == nil)
+	}
+}
+
+func TestRestrictedPrometheusBatch(t *testing.T) {
+	restricted := saveListing{restricted: true}
+	matchers, err := ParseEnforcedMatchers(`tenant="example"`)
+	require.NoError(t, err)
+	for _, tool := range []mcpgrafana.Tool{newQueryDatasource(restricted), newDatasourceValues(restricted)} {
+		for _, uid := range []string{"sql", "custom", "unknown"} {
+			result, posted, err := runDatasourceTool(t, tool, fmt.Sprintf(`{"datasourceUid":%q,"queries":[{"refId":"A","expr":"up"}]}`, uid), dsQueryResponse)
+			require.True(t, err != nil || result.IsError)
+			require.Nil(t, posted)
+		}
+		result, posted, err := runDatasourceTool(t, tool,
+			`{"datasourceUid":"prom","queries":[{"refId":"A","expr":"up"},{"refId":"B","expr":"up("}]}`,
+			dsQueryResponse, mcpgrafana.GrafanaConfig{PrometheusGuardrailMode: "off"})
+		require.True(t, err != nil || result.IsError)
+		require.Nil(t, posted)
+		for _, mode := range []string{"off", "enforce"} {
+			cfg := mcpgrafana.GrafanaConfig{PrometheusGuardrailMode: mode, PrometheusEnforcedMatchers: matchers}
+			for _, kind := range []string{"instant", "range"} {
+				result, posted, err := runDatasourceTool(t, tool, fmt.Sprintf(`{"datasourceUid":"prom","from":"now-1m","queries":[{"refId":"A","expr":"up","%s":true}]}`, kind), dsQueryResponse, cfg)
+				require.NoError(t, err)
+				require.False(t, result.IsError)
+				require.Equal(t, `up{tenant="example"}`, posted["queries"].([]any)[0].(map[string]any)["expr"])
+			}
+			for _, extra := range []string{`"rawSql":"select 1"`, `"datasource":{"uid":"prom","type":"mysql"}`, `"queryType":"metadata"`} {
+				result, posted, err := runDatasourceTool(t, tool, fmt.Sprintf(`{"datasourceUid":"prom","queries":[{"refId":"A","expr":"up"},{"refId":"B","expr":"up",%s}]}`, extra), dsQueryResponse, cfg)
+				require.True(t, err != nil || result.IsError)
+				require.Nil(t, posted)
+			}
+		}
 	}
 }

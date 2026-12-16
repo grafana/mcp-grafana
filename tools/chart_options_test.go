@@ -217,6 +217,6 @@ func TestGetChartOptionsListing(t *testing.T) {
 	}
 	assert.True(t, listed(Policy{Categories: []string{"rendering", "dsquery"}}))
 	assert.False(t, listed(Policy{Categories: []string{"dsquery"}}), "no render_grafana_app")
-	assert.False(t, listed(Policy{Categories: []string{"rendering", "dsquery"}, ReadOnly: true}), "no query_datasource")
+	assert.True(t, listed(Policy{Categories: []string{"rendering", "dsquery"}, ReadOnly: true}), "restricted Prometheus charts use chart options")
 	assert.False(t, listed(Policy{Categories: []string{"rendering", "dsquery"}, Deny: []string{"get_chart_options"}}))
 }

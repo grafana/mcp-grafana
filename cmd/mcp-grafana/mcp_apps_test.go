@@ -31,7 +31,7 @@ func TestExplicitAppRegistration(t *testing.T) {
 		{"dsquery", disabledTools{enabledTools: "rendering,dsquery"}, []string{"query_datasource"}},
 		{"dsquery with others", disabledTools{enabledTools: "prometheus,rendering,dsquery"}, []string{"query_prometheus", "query_datasource"}},
 		{"dsquery disabled", disabledTools{enabledTools: "rendering,dsquery", dsquery: true}, nil},
-		{"dsquery read only", disabledTools{enabledTools: "rendering,dsquery", write: true}, nil},
+		{"dsquery read only", disabledTools{enabledTools: "rendering,dsquery", write: true}, []string{"query_datasource"}},
 		{"dsquery read only, enable-query", disabledTools{enabledTools: "rendering,dsquery", write: true, enableQuery: true}, []string{"query_datasource"}},
 		{"dsquery read only, enable-write-tools", disabledTools{enabledTools: "rendering,dsquery", write: true, writeToolOverrides: "query_datasource"}, []string{"query_datasource"}},
 		{"dsquery query disabled", disabledTools{enabledTools: "rendering,dsquery", query: true}, nil},
@@ -104,7 +104,7 @@ func TestDSQueryCategoryFollowsItsSource(t *testing.T) {
 		active bool
 	}{
 		{"enabled", disabledTools{enabledTools: "rendering,dsquery"}, true},
-		{"read only", disabledTools{enabledTools: "rendering,dsquery", write: true}, false},
+		{"read only", disabledTools{enabledTools: "rendering,dsquery", write: true}, true},
 		{"read only, enable-query", disabledTools{enabledTools: "rendering,dsquery", write: true, enableQuery: true}, true},
 		{"query disabled", disabledTools{enabledTools: "rendering,dsquery", query: true}, false},
 		{"no rendering", disabledTools{enabledTools: "dsquery"}, true},
@@ -133,7 +133,7 @@ func TestVizRendererToolFollowsQueryDatasource(t *testing.T) {
 		{"rendering disabled", disabledTools{enabledTools: "prometheus,rendering,dsquery", rendering: true}, false},
 		{"query disabled", disabledTools{enabledTools: "prometheus,rendering,dsquery", query: true}, false},
 		{"dsquery disabled", disabledTools{enabledTools: "prometheus,rendering,dsquery", dsquery: true}, false},
-		{"read only", disabledTools{enabledTools: "prometheus,rendering,dsquery", write: true}, false},
+		{"read only", disabledTools{enabledTools: "prometheus,rendering,dsquery", write: true}, true},
 		{"no dsquery", disabledTools{enabledTools: "prometheus,rendering"}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

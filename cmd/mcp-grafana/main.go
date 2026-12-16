@@ -217,7 +217,7 @@ func (dt *disabledTools) addFlags() {
 	flag.BoolVar(&dt.tempo, "disable-proxied", false, "Deprecated: use --disable-tempo instead")
 	flag.BoolVar(&dt.write, "disable-write", false, "Disable write tools (create/update operations)")
 	flag.BoolVar(&dt.query, "disable-query", false, "Disable query tools (tools that execute a query against a datasource, e.g. query_prometheus, query_loki_logs, run_panel_query). Metadata and discovery tools stay available.")
-	flag.BoolVar(&dt.enableQuery, "enable-query", false, "Keep the raw-SQL query tools (query_sql, query_influxdb) registered even under --disable-write, and keep query_datasource, a source of render_grafana_app, available. They pass the query through unfiltered, so they can mutate data if the datasource credentials permit it; use this when those credentials are known to be read-only. Has no effect if --disable-query is also set. For the raw-SQL tools it is equivalent to --enable-write-tools=query_sql,query_influxdb; kept as a shorthand for that common case.")
+	flag.BoolVar(&dt.enableQuery, "enable-query", false, "Keep the raw-SQL query tools (query_sql, query_influxdb) registered even under --disable-write, and allow unrestricted query_datasource execution. Plain --disable-write limits query_datasource to built-in Prometheus instant and range queries. They pass the query through unfiltered, so they can mutate data if the datasource credentials permit it; use this when those credentials are known to be read-only. Has no effect if --disable-query is also set. For the raw-SQL tools it is equivalent to --enable-write-tools=query_sql,query_influxdb; kept as a shorthand for that common case.")
 	flag.StringVar(&dt.writeToolOverrides, "enable-write-tools", "", "Comma separated list of individual tool names to keep registered even under --disable-write, for tools whose write behavior is scoped enough to opt back in independently. For a tool with a read-only variant, it keeps the full one. Has no effect on a tool whose whole category is disabled, and --disable-query still removes query tools.")
 	flag.BoolVar(&dt.annotations, "disable-annotations", false, "Disable annotation tools")
 	flag.BoolVar(&dt.rendering, "disable-rendering", false, "Disable rendering tools (panel/dashboard image export)")
@@ -925,12 +925,16 @@ func (hsc httpSecurityConfig) policy(addresses ...string) mcpgrafana.HostOriginP
 	}
 }
 
+func (dt *disabledTools) restrictedDatasourceQueries() bool {
+	return dt.write && !slices.Contains(dt.flagAllow(), "query_datasource") && !slices.Contains(dt.fileAllow, "query_datasource")
+}
+
 // keepPrometheusEnforcement turns dsquery off when --prometheus-enforced-matchers is set and the operator did not
 // name the categories: query_datasource sends PromQL unfiltered, and dsquery is in the default set. An operator who
 // names dsquery in --enabled-tools or in the config file keeps it, with the warning of
 // warnPrometheusEnforcementBypasses.
 func (dt *disabledTools) keepPrometheusEnforcement(matchers string, categoriesSet bool) {
-	if matchers == "" || categoriesSet || dt.dsquery {
+	if matchers == "" || categoriesSet || dt.dsquery || dt.restrictedDatasourceQueries() {
 		return
 	}
 	dt.dsquery = true
@@ -942,6 +946,9 @@ func (dt *disabledTools) keepPrometheusEnforcement(matchers string, categoriesSe
 // enforced Prometheus backend — so --prometheus-enforced-matchers would not apply.
 func warnPrometheusEnforcementBypasses(dt disabledTools) {
 	active := dt.activeCategories()
+	if dt.restrictedDatasourceQueries() {
+		delete(active, "dsquery")
+	}
 	for _, b := range []struct{ category, flag, reason string }{
 		{"api", "--disable-api", "grafana_api_request can query the Prometheus datasource proxy directly, fully bypassing enforcement"},
 		{"rendering", "--disable-rendering", "get_panel_image renders Prometheus panels server-side via the Grafana renderer, producing images that contain unrestricted metrics"},

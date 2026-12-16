@@ -2825,3 +2825,27 @@ func TestPrometheusCardinalityFlagsAndEnv(t *testing.T) {
 		})
 	}
 }
+
+func TestRestrictedDatasourceRegistration(t *testing.T) {
+	for _, tc := range []struct {
+		flags               disabledTools
+		available, readOnly bool
+	}{
+		{disabledTools{write: true}, true, true},
+		{disabledTools{write: true, enableQuery: true}, true, false},
+		{disabledTools{write: true, writeToolOverrides: "query_datasource"}, true, false},
+		{disabledTools{write: true, enableQuery: true, query: true}, false, true},
+	} {
+		listed := listAllCategoryTools(t, tc.flags)
+		direct := listed["query_datasource"]
+		require.Equal(t, tc.available, direct != nil)
+		if direct != nil {
+			assert.Equal(t, tc.readOnly, direct.Annotations.ReadOnlyHint)
+		}
+		if tc.available {
+			require.NotNil(t, listed["render_grafana_app"])
+			assert.Equal(t, tc.readOnly, listed["render_grafana_app"].Annotations.ReadOnlyHint)
+		}
+		assert.Nil(t, listed["save_chart"])
+	}
+}

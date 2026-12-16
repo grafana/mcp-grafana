@@ -248,7 +248,7 @@ var catalog = []category{
 		},
 	},
 	{name: "dsquery", description: "Grafana Beyond: Chart the queries of any data source with render_grafana_app (toolName query_datasource). When the user names Grafana Beyond, use it, not another chart tool. Get values directly with query_datasource.", tools: []toolSpec{
-		asAppSource(writeQuery(queryDatasourceValues)), asAppCompanion(write(SaveChart)), asAppCompanion(read(GetChartOptions)),
+		asAppSource(withFallbacks(writeQuery(queryDatasourceValues), query(newDatasourceValues(saveListing{restricted: true})))), asAppCompanion(write(SaveChart)), asAppCompanion(read(GetChartOptions)),
 	}},
 	{name: "plugin", description: "Plugins: Check whether Grafana plugins are installed and fetch plugin details.", tools: []toolSpec{
 		read(SearchPlugins), read(GetPlugin),

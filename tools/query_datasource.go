@@ -235,7 +235,7 @@ type dsSave struct {
 // get_chart_options. The zero value has no save_chart and has get_chart_options. noChartOptions is true when the
 // policy of the server denies get_chart_options: the texts for the model then do not name that tool. querySchema is
 // true when the server lists get_query_schema, which the note of a query with no rows names.
-type saveListing struct{ dashboard, notebook, noChartOptions, querySchema, metricNames, labelValues bool }
+type saveListing struct{ restricted, dashboard, notebook, noChartOptions, querySchema, metricNames, labelValues bool }
 
 type dsPanel struct {
 	Type        string         `json:"type"`
@@ -473,7 +473,7 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 	mode := mcpgrafana.GrafanaConfigFromContext(ctx).PrometheusGuardrailMode
 	policy := len(prometheusEnforcedMatchers(ctx)) > 0 || (mode != "" && mode != mcpgrafana.PrometheusGuardrailOff)
 	var lookup chan *models.DataSource
-	if policy {
+	if policy || listed.restricted {
 		ds, err = datasource.ByUID(ctx, uid)
 		if err != nil || ds == nil || ds.Type == "" || uid == "default" {
 			return nil, fmt.Errorf("cannot verify datasource %q for Prometheus query policy", uid)
@@ -485,7 +485,17 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 			lookup <- source
 		}()
 	}
-	if policy && isPromFlavor(ds.Type) {
+	if listed.restricted {
+		if ds.Type != "prometheus" || ds.UID != uid {
+			return nil, fmt.Errorf("read-only queries require a resolved Prometheus datasource")
+		}
+		for _, q := range queries {
+			if err := prepareReadOnlyPromTarget(q, uid); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if (policy || listed.restricted) && isPromFlavor(ds.Type) {
 		for _, q := range queries {
 			expr, ok := q["expr"].(string)
 			if !ok {
@@ -494,6 +504,11 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 			expanded, step, err := datasourcePrometheusTiming(ds, q, expr, to.Sub(from))
 			if err != nil {
 				return nil, err
+			}
+			if listed.restricted {
+				if _, err := promGuardParser.ParseExpr(expanded); err != nil {
+					return nil, fmt.Errorf("invalid PromQL for query %v: %w", q["refId"], err)
+				}
 			}
 			kind := "range"
 			if q["instant"] == true && q["range"] != true {
@@ -542,6 +557,44 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 		batch.suggestions = emptyResultSuggestions(ctx, ds, queries, batch.results, from, to, listed)
 	}
 	return batch, nil
+}
+
+// prepareReadOnlyPromTarget accepts only fields used for ordinary PromQL queries.
+func prepareReadOnlyPromTarget(q map[string]any, uid string) error {
+	for k, v := range q {
+		valid := false
+		switch k {
+		case "datasource":
+			ds, ok := v.(map[string]any)
+			valid = ok && ds["uid"] == uid && (ds["type"] == nil || ds["type"] == "prometheus")
+		case "expr", "refId", "interval", "legendFormat", "format":
+			_, valid = v.(string)
+		case "instant", "range":
+			_, valid = v.(bool)
+		case "intervalMs", "maxDataPoints", "intervalFactor":
+			switch v.(type) {
+			case int, int64, float64:
+				valid = true
+			}
+		}
+		if !valid {
+			return fmt.Errorf("unsupported read-only Prometheus query field %q", k)
+		}
+	}
+	if expr, _ := q["expr"].(string); strings.TrimSpace(expr) == "" {
+		return fmt.Errorf("Prometheus expression is required")
+	}
+	instant := q["instant"] == true
+	rangeQuery, specified := q["range"].(bool)
+	if !specified {
+		rangeQuery = !instant
+	}
+	if instant == rangeQuery {
+		return fmt.Errorf("query %v must select one of instant or range", q["refId"])
+	}
+	q["instant"], q["range"] = instant, rangeQuery
+	q["datasource"] = map[string]any{"uid": uid, "type": "prometheus"}
+	return nil
 }
 
 // chooseDSChart gives the chart of the type, or the chart of the pick, and the other charts that fit the frames
@@ -762,8 +815,8 @@ func newDatasourceValues(listed saveListing) mcpgrafana.Tool {
 		},
 		mcpgrafana.WithTitleAnnotation("Query datasource values"),
 		mcpgrafana.WithIdempotentHintAnnotation(true),
-		mcpgrafana.WithReadOnlyHintAnnotation(false),
-		mcpgrafana.WithDestructiveHintAnnotation(true),
+		mcpgrafana.WithReadOnlyHintAnnotation(listed.restricted),
+		mcpgrafana.WithDestructiveHintAnnotation(!listed.restricted),
 		mcpgrafana.WithOpenWorldHintAnnotation(false),
 		mcpgrafana.RequiresPermissions(datasourceQuery...),
 	)
@@ -784,8 +837,8 @@ func newQueryDatasource(listed saveListing) mcpgrafana.Tool {
 		mcpgrafana.WithTitleAnnotation("Query a data source"),
 		mcpgrafana.WithIdempotentHintAnnotation(true),
 		// The queries pass to the data source unfiltered, so they can mutate data (tool.2).
-		mcpgrafana.WithReadOnlyHintAnnotation(false),
-		mcpgrafana.WithDestructiveHintAnnotation(true),
+		mcpgrafana.WithReadOnlyHintAnnotation(listed.restricted),
+		mcpgrafana.WithDestructiveHintAnnotation(!listed.restricted),
 		mcpgrafana.WithOpenWorldHintAnnotation(false),
 		mcpgrafana.RequiresPermissions(datasourceQuery...),
 	), listed)
