@@ -385,5 +385,5 @@ func TestDrainAssistantStream_ReportsProgress(t *testing.T) {
 
 	require.Len(t, sent, 1)
 	assert.Equal(t, "tok", sent[0].ProgressToken)
-	assert.Equal(t, "Grafana Assistant is working (1 updates)", sent[0].Message)
+	assert.Equal(t, "Grafana Assistant is working (update 1)", sent[0].Message)
 }

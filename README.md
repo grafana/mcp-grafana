@@ -538,6 +538,8 @@ When `--address` uses port `0`, the operating system allocates a free port and t
 > [!NOTE]
 > Over SSE, per-request headers do not reach tool calls: `X-Grafana-Service-Account-Token` / `X-Grafana-API-Key`, `X-Grafana-Org-Id`, and headers listed in `GRAFANA_FORWARD_HEADERS` have no effect, tool calls use the server's environment credentials, and `X-Grafana-URL` overrides do not work. Use streamable-http when each caller needs its own Grafana URL, credentials, or organization.
 
+> Progress notifications from long-running tools such as `ask_assistant` are sent over stdio and SSE. Over streamable-http they are not delivered yet: the server answers each request with a single JSON response, so there is no stream to carry them.
+
 **HTTP Transport Security (SSE / streamable-http only):**
 
 `Host`/`Origin` validation is enforced on *every* route on the MCP listener — `/sse`, `/mcp`, and `/healthz` / `/metrics` when they share that listener — so a DNS-rebinding browser cannot reach any of them. Stdio transport is unaffected. `--healthz-address` and `--metrics-address` start a separate listener that is not wrapped.

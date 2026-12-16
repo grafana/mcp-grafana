@@ -510,7 +510,7 @@ func drainAssistantStream(ctx context.Context, body io.ReadCloser) (*AskAssistan
 			break
 		}
 		frames++
-		progress.Report(ctx, fmt.Sprintf("Grafana Assistant is working (%d updates)", frames))
+		progress.Report(ctx, fmt.Sprintf("Grafana Assistant is working (update %d)", frames))
 	}
 
 	// A terminal state (success or a task-level error) is authoritative even if
