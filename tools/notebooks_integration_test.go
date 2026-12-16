@@ -1,16 +1,15 @@
 // Requires a Grafana instance that serves the notebooks API (Grafana 13.3 or
-// later with the dashboard.notebooks feature toggle enabled). The docker-compose
-// images do not, so these tests skip there. Run with `go test -tags integration`.
+// later with the dashboard.notebooks feature toggle enabled) and an image
+// renderer, as the docker-compose stack provides. Run with
+// `go test -tags integration`.
 //go:build integration
 
 package tools
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -19,21 +18,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// requireNotebooksAPI skips the test when the Grafana under test does not serve
-// the notebooks API, which is still behind a feature toggle.
-func requireNotebooksAPI(t *testing.T, ctx context.Context) {
-	t.Helper()
-	_, err := listNotebooks(ctx, ListNotebooksParams{})
-	if err != nil && (strings.Contains(err.Error(), "notebooks feature is not enabled") ||
-		strings.Contains(err.Error(), "HTTP 404")) {
-		t.Skipf("notebooks API is not available on this Grafana instance: %v", err)
-	}
-	require.NoError(t, err)
-}
-
 func TestNotebookTools(t *testing.T) {
 	ctx := newTestContext()
-	requireNotebooksAPI(t, ctx)
 
 	title := fmt.Sprintf("Integration Test Notebook %d", time.Now().UnixNano())
 
@@ -132,18 +118,114 @@ func TestNotebookTools(t *testing.T) {
 		require.NoError(t, json.Unmarshal(updatedResource.Spec, &updatedSpec))
 		assert.Equal(t, updatedTitle, updatedSpec.Title)
 
+		// Grafana stamps grafana.app/updatedTimestamp on every write, so compare
+		// the annotation a lost metadata block would drop: the creator.
+		require.NotEmpty(t, nb.Metadata.Annotations["grafana.app/createdBy"])
 		assert.Equal(t, nb.Metadata.Labels, updatedResource.Metadata.Labels)
-		assert.Equal(t, nb.Metadata.Annotations, updatedResource.Metadata.Annotations)
+		assert.Equal(t, nb.Metadata.Annotations["grafana.app/createdBy"], updatedResource.Metadata.Annotations["grafana.app/createdBy"])
 	})
 
-	// The PDF export runs through Grafana's image renderer, which is optional and
-	// absent from the docker-compose images, so it skips when rendering is not
-	// configured rather than failing the suite.
+	t.Run("update applies patch operations and keeps metadata", func(t *testing.T) {
+		body, err := getNotebookByUID(ctx, GetNotebookByUIDParams{UID: uid})
+		require.NoError(t, err)
+
+		var nb notebookResource
+		require.NoError(t, json.Unmarshal(body, &nb))
+		var before map[string]any
+		require.NoError(t, json.Unmarshal(nb.Spec, &before))
+		cellsBefore := before["layout"].(map[string]any)["spec"].(map[string]any)["cells"].([]any)
+
+		patchedTitle := title + " (patched)"
+		updated, err := updateNotebook(ctx, UpdateNotebookParams{
+			UID: uid,
+			Operations: []NotebookPatchOperation{
+				{Op: "replace", Path: "$.title", Value: patchedTitle},
+				{Op: "add", Path: "$.elements.markdown-patched", Value: map[string]any{
+					"kind": "Cell",
+					"spec": map[string]any{
+						"content": map[string]any{"kind": "Markdown", "spec": map[string]any{"text": "Added by a patch."}},
+					},
+				}},
+				{Op: "add", Path: "$.layout.spec.cells/-", Value: map[string]any{
+					"kind": "NotebookLayoutItem",
+					"spec": map[string]any{
+						"element": map[string]any{"kind": "ElementReference", "name": "markdown-patched"},
+						"source":  "user",
+					},
+				}},
+			},
+			ExpectedResourceVersion: nb.Metadata.ResourceVersion,
+		})
+		require.NoError(t, err)
+
+		var updatedResource notebookResource
+		require.NoError(t, json.Unmarshal(updated, &updatedResource))
+		var after map[string]any
+		require.NoError(t, json.Unmarshal(updatedResource.Spec, &after))
+
+		assert.Equal(t, patchedTitle, after["title"])
+		assert.Contains(t, after["elements"], "markdown-patched")
+		cellsAfter := after["layout"].(map[string]any)["spec"].(map[string]any)["cells"].([]any)
+		require.Len(t, cellsAfter, len(cellsBefore)+1)
+		last := cellsAfter[len(cellsAfter)-1].(map[string]any)["spec"].(map[string]any)["element"].(map[string]any)
+		assert.Equal(t, "markdown-patched", last["name"])
+
+		// Grafana stamps grafana.app/updatedTimestamp on every write, so compare
+		// the annotation a lost metadata block would drop: the creator.
+		require.NotEmpty(t, nb.Metadata.Annotations["grafana.app/createdBy"])
+		assert.Equal(t, nb.Metadata.Labels, updatedResource.Metadata.Labels)
+		assert.Equal(t, nb.Metadata.Annotations["grafana.app/createdBy"], updatedResource.Metadata.Annotations["grafana.app/createdBy"])
+	})
+
+	// markdownElement returns the notebook's current resourceVersion and the name
+	// of a markdown element that a layout cell shows.
+	markdownElement := func(t *testing.T) (resourceVersion, name string) {
+		t.Helper()
+		body, err := getNotebookByUID(ctx, GetNotebookByUIDParams{UID: uid})
+		require.NoError(t, err)
+		var nb notebookResource
+		require.NoError(t, json.Unmarshal(body, &nb))
+		var spec map[string]any
+		require.NoError(t, json.Unmarshal(nb.Spec, &spec))
+		referenced, _ := notebookReferences(spec)
+		for elementName, element := range safeObject(spec, "elements") {
+			content := safeObject(safeObject(asObject(element), "spec"), "content")
+			if content["kind"] == "Markdown" && referenced[elementName] {
+				return nb.Metadata.ResourceVersion, elementName
+			}
+		}
+		t.Fatalf("notebook %s has no markdown cell", uid)
+		return "", ""
+	}
+	requireUnchanged := func(t *testing.T, resourceVersion string) {
+		t.Helper()
+		after, _ := markdownElement(t)
+		assert.Equal(t, resourceVersion, after, "a rejected update must not write the notebook")
+	}
+
+	t.Run("update rejects a patch that leaves a cell without its element", func(t *testing.T) {
+		resourceVersion, name := markdownElement(t)
+		_, err := updateNotebook(ctx, UpdateNotebookParams{
+			UID:        uid,
+			Operations: []NotebookPatchOperation{{Op: "remove", Path: "$.elements." + name}},
+		})
+		require.ErrorContains(t, err, "cells reference elements that do not exist ("+name+")")
+		requireUnchanged(t, resourceVersion)
+	})
+
+	t.Run("update rejects a field Grafana would drop", func(t *testing.T) {
+		resourceVersion, name := markdownElement(t)
+		path := "$.elements." + name + ".spec.content.spec.txt"
+		_, err := updateNotebook(ctx, UpdateNotebookParams{
+			UID:        uid,
+			Operations: []NotebookPatchOperation{{Op: "replace", Path: path, Value: "a typo for text"}},
+		})
+		require.ErrorContains(t, err, "Grafana does not know these fields and would drop them: "+path)
+		requireUnchanged(t, resourceVersion)
+	})
+
 	t.Run("render exports a PDF", func(t *testing.T) {
 		result, err := renderNotebookPDF(ctx, RenderNotebookPDFParams{UID: uid, Theme: "light"})
-		if err != nil && strings.Contains(err.Error(), "image renderer not available") {
-			t.Skipf("no image renderer configured on this Grafana: %v", err)
-		}
 		require.NoError(t, err)
 
 		require.Len(t, result.Content, 2)
