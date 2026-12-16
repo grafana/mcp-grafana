@@ -20,7 +20,7 @@ import { buildVizSpec, shownChart, type VizArgs, type VizSpec, vizCharts, vizDat
 import type { LogEntry, LogLevel } from './vizLog';
 
 /** The controls of the App in the Renderer toolbar: one row that gives up width first (renderer.81, renderer.89). */
-const toolbarStartClass = css({ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 });
+const toolbarClass = css({ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 });
 // The Renderer root has the panel background of its theme, which the visual refresh theme makes darker than the card.
 // The card shows through, so the toolbar sits on the card above the chart, as it does in Grafana.
 const rendererClass = css({ '& > div': { background: 'transparent' } });
@@ -111,10 +111,11 @@ export function VizApplication({ host }: { host: AppHostState }) {
         };
   // A failed load of the Renderer. GrafanaApplication remounts this view for each new result, which clears it.
   const [loadFailure, setLoadFailure] = useState<string>();
-  // The start of the Renderer toolbar (renderer.81): the picker and Save share the row of the time controls. It goes
-  // with each render, also with no control: a refresh can bring one, and an empty slot takes no height (renderer.82).
-  const [toolbarStart] = useState(() => Object.assign(document.createElement('div'), { className: toolbarStartClass }));
-  const [toolbarEnd] = useState(() => document.createElement('div'));
+  // The Renderer toolbar (renderer.81): the picker at the start, Save then Debug at the end, on the row of the time
+  // controls. It goes with each render, also with no control: a refresh can bring one, and an empty slot takes no
+  // height (renderer.82).
+  const [toolbarStart] = useState(() => Object.assign(document.createElement('div'), { className: toolbarClass }));
+  const [toolbarEnd] = useState(() => Object.assign(document.createElement('div'), { className: toolbarClass }));
   // Grafana's time picker consumes outside interactions. Close it before a pointer
   // interaction with our toolbar controls, allowing the original click to continue.
   useEffect(() => {
@@ -222,9 +223,12 @@ export function VizApplication({ host }: { host: AppHostState }) {
         />
       ) : null}
       {controls &&
+        chart &&
+        charts.length > 1 &&
+        createPortal(<ChartPicker options={charts} value={chart} onChange={host.pickVizChart} />, toolbarStart)}
+      {controls &&
         createPortal(
           <>
-            {chart && charts.length > 1 && <ChartPicker options={charts} value={chart} onChange={host.pickVizChart} />}
             <SaveChart
               kinds={saveKinds(viz)}
               open={saveOpen}
@@ -247,13 +251,10 @@ export function VizApplication({ host }: { host: AppHostState }) {
                   : undefined
               }
             />
+            {renderState && <DebugReport onDownload={(dataValues) => host.downloadVizReport(spec, dataValues)} />}
           </>,
-          toolbarStart,
+          toolbarEnd,
         )}
-      {controls && renderState && createPortal(
-        <DebugReport onDownload={(dataValues) => host.downloadVizReport(spec, dataValues)} />,
-        toolbarEnd,
-      )}
     </McpAppShell>
   );
 }

@@ -24,7 +24,7 @@ afterEach(() => {
 
 type Call = { name: string; arguments: Record<string, unknown> };
 type Options = {
-  toolbarStart: HTMLElement;
+  toolbarStart: HTMLElement; toolbarEnd: HTMLElement;
   onRefresh: (request: { id: string; cause: 'refresh' }) => void;
   onMessage: (request: unknown) => void;
 };
@@ -86,8 +86,11 @@ async function view(
   render(<GrafanaApplication host={host} />);
   await waitFor(() => expect(renderer.render).toHaveBeenCalledTimes(1));
   const options = renderer.render.mock.calls[0][2] as Options;
-  document.body.appendChild(options.toolbarStart);
-  onTestFinished(() => options.toolbarStart.remove());
+  document.body.append(options.toolbarStart, options.toolbarEnd);
+  onTestFinished(() => {
+    options.toolbarStart.remove();
+    options.toolbarEnd.remove();
+  });
   return { app, host, options };
 }
 
@@ -120,12 +123,10 @@ const targetHits = (target: { dashboardUid?: string; folderUid?: string }) => [
 ];
 
 describe('Save control (save.58, fixtures.37)', () => {
-  it('shows for a result whose save is available, after the chart picker', async () => {
+  it('shows at the end of the toolbar for a result whose save is available, with the chart picker at the start', async () => {
     const { options } = await view(tools(), withSave(true));
-    expect(within(options.toolbarStart).getAllByRole('button').map((b) => b.textContent)).toEqual([
-      'Time series',
-      'Save',
-    ]);
+    expect(within(options.toolbarStart).getAllByRole('button').map((b) => b.textContent)).toEqual(['Time series']);
+    expect(within(options.toolbarEnd).getAllByRole('button')[0].textContent).toBe('Save');
   });
 
   it.each([

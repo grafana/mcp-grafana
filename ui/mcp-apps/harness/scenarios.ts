@@ -14,6 +14,14 @@ const smokeSpecs = import.meta.glob('../node_modules/@grafana/viz-contract/fixtu
   eager: true, import: 'default',
 }) as Record<string, VizSpec>;
 
+// With `set`, the default scenario has the args.json and the result.json of that fixture set.
+const setFiles = import.meta.glob('../node_modules/@grafana/viz-contract/fixtures/*/{args,result}.json', { import: 'default' });
+const setFile = (set: string, file: string) => {
+  const load = setFiles[`../node_modules/@grafana/viz-contract/fixtures/${set}/${file}.json`];
+  if (!load) throw new Error(`Missing fixture: ${set}/${file}.json`);
+  return load() as Promise<typeof result>;
+};
+
 export const chartNames = Object.keys(smokeSpecs).map(path => path.split('/smoke-')[1].split('/')[0]).sort();
 
 let refreshes = 0;
@@ -122,8 +130,10 @@ if (scenario === 'go') {
   await bridge.sendToolResult({ content: [], structuredContent: { ...trace, spans: trace.spans.slice(0, 4) } });
 } else {
   // schema: a call with no arguments, which the server answers with the schema of the tool as a tool error.
-  await bridge.sendToolInput({ arguments: { toolName: 'query_datasource', arguments: scenario === 'schema' ? {} : staleOptions(params)?.args ?? args } });
-  const payload = structuredClone(result);
+  const set = params.get('set');
+  const setArgs = set ? await setFile(set, 'args') : undefined;
+  await bridge.sendToolInput({ arguments: { toolName: 'query_datasource', arguments: scenario === 'schema' ? {} : setArgs ?? staleOptions(params)?.args ?? args } });
+  const payload = structuredClone(set ? await setFile(set, 'result') : result);
   if (scenario === 'empty') payload.data.results.A.frames = [];
   await bridge.sendToolResult(scenario === 'error' || scenario === 'schema'
     ? { content: [{ type: 'text', text: scenario === 'schema' ? 'Schema of arguments: {}' : 'Data source unavailable' }], isError: true }
