@@ -652,6 +652,11 @@ test('toolbar popovers dismiss outside and switch with one click', async ({ page
   await save.click();
   await expect(form).toBeVisible();
   await expect(app.getByPlaceholder('Type quick ranges e.g. 3h')).toHaveCount(0);
+  await time.click();
+  await expect(app.getByPlaceholder('Type quick ranges e.g. 3h')).toBeVisible();
+  await app.getByRole('button', { name: 'Download debug report' }).click();
+  await expect(app.getByRole('dialog', { name: 'Debug report' })).toBeVisible();
+  await expect(app.getByPlaceholder('Type quick ranges e.g. 3h')).toHaveCount(0);
 });
 
 test('Download debug report tells the user what the file has, and downloads it with no data values (state.46 to state.51)', async ({ page }, info) => {
