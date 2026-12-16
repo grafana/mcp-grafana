@@ -703,6 +703,10 @@ The `--disable-write` flag provides a way to run the MCP server in read-only mod
 
 When `--disable-write` is enabled, the following write operations are disabled. Each one can be kept individually with `--enable-write-tools=<name>`:
 
+**Datasource Tools:**
+- `create_datasource`
+- `update_datasource`
+
 **Dashboard Tools:**
 - `update_dashboard`
 
@@ -730,6 +734,9 @@ When `--disable-write` is enabled, the following write operations are disabled. 
 **Snapshot Tools:**
 - `create_snapshot`
 - `delete_snapshot`
+
+**Plugin Tools:**
+- `install_plugin`
 
 **Notebook Tools:**
 - `create_notebook`
@@ -789,6 +796,15 @@ When `--disable-query` is enabled, the following tools are not registered:
 - `query_loki_patterns`
 
 `query_loki_stats` and `analyze_loki_labels` stay registered: both send a selector to the datasource, but they read the index and return stream, chunk, and byte counts rather than log content.
+
+**Tempo Tools:**
+- `search_tempo_traces`
+- `query_tempo_metrics`
+- `get_tempo_trace`
+- `diff_tempo_traces`
+- `query_tempo_exceptions`
+
+`list_tempo_attribute_names`, `list_tempo_attribute_values` and `get_tempo_traceql_docs` stay registered: the first two read Tempo's tag endpoints, and the docs tool returns text built into the binary.
 
 **Elasticsearch/OpenSearch and Quickwit Tools:**
 - `query_elasticsearch`
