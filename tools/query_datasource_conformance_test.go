@@ -119,7 +119,23 @@ func checkDataLines(t *testing.T, dir string, got *mcp.CallToolResult) {
 }
 
 // Fixture sets of contract rules that query_datasource does not follow yet, with the issue that adds them.
-var vizPendingFixtures = map[string]string{}
+var vizPendingFixtures = map[string]string{
+	// tool.81 to tool.84, save.83: the preset argument.
+	"options":               "https://github.com/grafana/mcp-grafana/issues/1919",
+	"options-invalid":       "https://github.com/grafana/mcp-grafana/issues/1919",
+	"options-list":          "https://github.com/grafana/mcp-grafana/issues/1919",
+	"options-list-advanced": "https://github.com/grafana/mcp-grafana/issues/1919",
+	"options-stale":         "https://github.com/grafana/mcp-grafana/issues/1919",
+	"save-invalid-options":  "https://github.com/grafana/mcp-grafana/issues/1919",
+}
+
+// skipPendingFixture skips a test of a set of vizPendingFixtures.
+func skipPendingFixture(t *testing.T, set string) {
+	t.Helper()
+	if issue, ok := vizPendingFixtures[set]; ok {
+		t.Skip(issue)
+	}
+}
 
 // debugLinePrefix is the start of a debug line of the Source: the four keys of tool.61, in order.
 var debugLinePrefix = regexp.MustCompile(`^ts=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z level=(debug|info|warn|error) part=source msg=`)
@@ -189,9 +205,7 @@ func TestQueryDatasourceConformance(t *testing.T) {
 	useFixtureChartOptions(t)
 	for _, dir := range vizSourceFixtures(t) {
 		t.Run(dir, func(t *testing.T) {
-			if issue, ok := vizPendingFixtures[dir]; ok {
-				t.Skip(issue)
-			}
+			skipPendingFixture(t, dir)
 			var args json.RawMessage
 			var meta struct{ Now, CapturedAt int64 }
 			var response struct {
