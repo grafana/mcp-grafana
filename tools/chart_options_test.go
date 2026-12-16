@@ -107,7 +107,6 @@ func TestAppTextHasTheChartLine(t *testing.T) {
 	assert.Equal(t, text+"Chart: barchart. get_chart_options lists its options. save_chart saves it to a dashboard.\nQuery B failed: bad", appText("query_datasource", result, nil))
 	result.listed = saveListing{dashboard: true, noChartOptions: true}
 	assert.Equal(t, text+"Chart: barchart. save_chart saves it to a dashboard.\nQuery B failed: bad", appText("query_datasource", result, nil))
-
 }
 
 // A result with queries tells the model their format when the server lists save_chart (tool.86, save.29, fixtures.58).

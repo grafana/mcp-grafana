@@ -295,12 +295,9 @@ func dsChartQueries(chart string, summary map[string]any, queries []map[string]a
 	}
 	out := make([]map[string]any, len(queries))
 	for i, q := range queries {
-		copied := make(map[string]any, len(q)+1)
-		for k, v := range q {
-			copied[k] = v
-		}
-		copied["format"] = c.QueryFormat.Format
-		out[i] = copied
+		out[i] = make(map[string]any, len(q)+1)
+		maps.Copy(out[i], q)
+		out[i]["format"] = c.QueryFormat.Format
 	}
 	return out
 }
