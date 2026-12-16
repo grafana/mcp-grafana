@@ -170,12 +170,14 @@ func TestOpenSearchBackendQueryDSL(t *testing.T) {
 		pinned(t, exact, "payments", "payments*", "payments-private", "payments?")
 	})
 
-	t.Run("a datasource without a configured index searches the requested one", func(t *testing.T) {
+	t.Run("a datasource without a configured index is rejected before any request", func(t *testing.T) {
 		open, err := newOpenSearchBackend(ctx, &models.DataSource{UID: "os", Type: openSearchDatasourceType})
 		require.NoError(t, err)
+		*routes = nil
 		_, err = open.Search(ctx, "logs-2024*", dsl, start, end, 5)
-		require.NoError(t, err)
-		assert.Equal(t, "logs-2024*", headerIndex())
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "no configured index")
+		assert.Empty(t, *routes)
 	})
 
 	t.Run("a time-based index pattern is rejected before any request", func(t *testing.T) {
@@ -215,7 +217,9 @@ func TestOpenSearchBackendQueryDSLLargeResponse(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: srv.URL})
-	b, err := newOpenSearchBackend(ctx, &models.DataSource{UID: "os", Type: openSearchDatasourceType})
+	b, err := newOpenSearchBackend(ctx, &models.DataSource{
+		UID: "os", Type: openSearchDatasourceType, JSONData: map[string]interface{}{"database": "logs-*"},
+	})
 	require.NoError(t, err)
 
 	docs, err := b.Search(ctx, "logs-*", `{"match_all":{}}`, time.Time{}, time.Time{}, 5)
@@ -234,7 +238,9 @@ func TestOpenSearchBackendQueryDSLError(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: srv.URL})
-	b, err := newOpenSearchBackend(ctx, &models.DataSource{UID: "os", Type: openSearchDatasourceType})
+	b, err := newOpenSearchBackend(ctx, &models.DataSource{
+		UID: "os", Type: openSearchDatasourceType, JSONData: map[string]interface{}{"database": "logs-*"},
+	})
 	require.NoError(t, err)
 
 	_, err = b.Search(ctx, "logs-*", `{"bogus":{}}`, time.Time{}, time.Time{}, 5)
