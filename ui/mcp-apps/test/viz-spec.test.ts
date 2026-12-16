@@ -39,6 +39,20 @@ describe('viz spec', () => {
     expect(spec.panel).toMatchObject(barchart.panel);
   });
 
+  // fixtures.56, fixtures.57: the targets are the queries of the chart on screen.
+  it('gives the targets the queries of the chart on screen (spec.3, tool.86)', () => {
+    const typed = 'pick-histogram-buckets-time-series';
+    const typedArgs = parseVizArgs(read(typed, 'args.json'))!;
+    const typedResult = parseVizResult(read(typed, 'result.json'))!;
+    expect(buildVizSpec(typedArgs, typedResult, {}, 'timeseries').panel.targets).toEqual(typedArgs.queries);
+    expect(buildVizSpec(typedArgs, typedResult, {}, 'heatmap').panel.targets).toEqual(typedResult.queries);
+    const instant = 'pick-histogram-buckets-instant';
+    const instantResult = parseVizResult(read(instant, 'result.json'))!;
+    const heatmap = instantResult.alternatives.find((a) => a.chart === 'heatmap')!;
+    expect(heatmap.queries).toBeDefined();
+    expect(buildVizSpec(parseVizArgs(read(instant, 'args.json'))!, instantResult, {}, 'heatmap').panel.targets).toEqual(heatmap.queries);
+  });
+
   it('keeps the chart of the result for a chart it does not have', () => {
     const result = parseVizResult(read(set, 'result.json'))!;
     const spec = buildVizSpec(parseVizArgs(read(set, 'args.json'))!, result, {}, 'sankey');
