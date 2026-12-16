@@ -259,17 +259,17 @@ func assertAppDisplayResult(t *testing.T, source string, query, view *mcp.CallTo
 }
 
 func TestAppRejectsUnavailableSourcesAndInvalidArguments(t *testing.T) {
-	c := appSession(t, t.Context(), QueryPrometheus)
+	c := appSession(t, t.Context(), GetTempoTraceTool)
 	for _, tc := range []struct {
 		name   string
 		source string
 		args   map[string]any
 	}{
-		{name: "disabled source", source: "get_tempo_trace", args: map[string]any{"trace_id": testTraceID, "datasourceUid": "tempo-main"}},
+		{name: "retired chart source", source: "query_prometheus", args: map[string]any{"expr": "up", "datasourceUid": "prom"}},
 		{name: "arbitrary tool", source: "delete_dashboard", args: map[string]any{"uid": "prod"}},
 		{name: "recursive call", source: "render_grafana_app", args: map[string]any{}},
-		{name: "unknown input", source: "query_prometheus", args: map[string]any{"unexpected": true}},
-		{name: "nested organization", source: "query_prometheus", args: map[string]any{"orgId": 42}},
+		{name: "unknown input", source: "get_tempo_trace", args: map[string]any{"unexpected": true}},
+		{name: "nested organization", source: "get_tempo_trace", args: map[string]any{"orgId": 42}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			result, err := c.CallTool(t.Context(), &mcp.CallToolParams{Name: "render_grafana_app", Arguments: map[string]any{
