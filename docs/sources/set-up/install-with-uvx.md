@@ -14,7 +14,7 @@ aliases:
 
 # Install with uvx
 
-[`uv`](https://docs.astral.sh/uv/) is Astral's Python package manager and toolchain. [`uvx`](https://docs.astral.sh/uv/guides/tools/) runs a command from a published package in an isolated environment, without installing that package globally. It is similar to `npx` for Node.js.
+[`uv`](https://docs.astral.sh/uv/) is Astral's Python package manager and toolchain. [`uvx`](https://docs.astral.sh/uv/guides/tools/) runs a command from a published package in an isolated environment, without installing that package globally. It's similar to `npx` for Node.js.
 
 Use `uvx` to run the Grafana MCP server without installing a release binary yourself.
 
@@ -29,7 +29,7 @@ You add the server to your MCP client configuration (for example, Claude Desktop
 
 ## Add the server to your MCP client
 
-Add the following to your MCP client configuration file. Replace `http://localhost:3000` with your Grafana URL if it is different, and `YOUR_SERVICE_ACCOUNT_TOKEN` with your service account token.
+Add the following to your MCP client configuration file. Replace `http://localhost:3000` with your Grafana URL if it's different, and _`<SERVICE_ACCOUNT_TOKEN>`_ with your service account token.
 
 ```json
 {
@@ -39,14 +39,14 @@ Add the following to your MCP client configuration file. Replace `http://localho
       "args": ["mcp-grafana"],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<YOUR_SERVICE_ACCOUNT_TOKEN>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
 }
 ```
 
-For Grafana Cloud, set `GRAFANA_URL` to your instance URL, for example `https://myinstance.grafana.net`.
+For Grafana Cloud, set `GRAFANA_URL` to your instance URL, for example, `https://myinstance.grafana.net`.
 
 ## Next steps
 

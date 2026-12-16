@@ -38,40 +38,11 @@ func mustLoadTextLimits() textLimits {
 	}
 }
 
-// dataLinesFrame is the part of a frame that the data lines read (tool.55).
-type dataLinesFrame struct {
-	Schema struct {
-		RefID *string `json:"refId"`
-		Meta  struct {
-			DataTopic string `json:"dataTopic"`
-		} `json:"meta"`
-		Fields []struct {
-			Name   string          `json:"name"`
-			Type   string          `json:"type"`
-			Labels json.RawMessage `json:"labels"`
-			Config struct {
-				DisplayName       string `json:"displayName"`
-				DisplayNameFromDS string `json:"displayNameFromDS"`
-			} `json:"config"`
-		} `json:"fields"`
-	} `json:"schema"`
-	Data struct {
-		Values []json.RawMessage `json:"values"`
-		Enums  []json.RawMessage `json:"enums"`
-	} `json:"data"`
-}
-
 // vizDataLines gives the count line and the field lines of the frames (tool.53 to tool.58). The frames come in the
 // order of the queries, then the other results in the code point order of their keys.
-func vizDataLines(queryRefIDs []string, results map[string]vizResult, raw json.RawMessage) ([]string, error) {
-	var decoded map[string]struct {
-		Frames []dataLinesFrame `json:"frames"`
-	}
-	if err := json.Unmarshal(raw, &decoded); err != nil {
-		return nil, fmt.Errorf("decode the frames for the data lines: %w", err)
-	}
-	keys := make([]string, 0, len(decoded))
-	for key := range decoded {
+func vizDataLines(queryRefIDs []string, results map[string]vizResult, summary map[string]any) []string {
+	keys := make([]string, 0, len(results))
+	for key := range results {
 		if !slices.Contains(queryRefIDs, key) {
 			keys = append(keys, key)
 		}
@@ -79,7 +50,6 @@ func vizDataLines(queryRefIDs []string, results map[string]vizResult, raw json.R
 	slices.Sort(keys)
 	keys = append(slices.Clone(queryRefIDs), keys...)
 
-	summary := vizSummary(results)
 	lines := []string{fmt.Sprintf("Data: %d frames, %d number fields, %d rows.",
 		summary["frameCount"], summary["fieldCountByType.number"], summary["rowCountTotal"])}
 	fields, seen := 0, map[string]bool{}
@@ -88,7 +58,7 @@ func vizDataLines(queryRefIDs []string, results map[string]vizResult, raw json.R
 			continue
 		}
 		seen[key] = true
-		for _, f := range decoded[key].Frames {
+		for _, f := range results[key].Frames {
 			if f.Schema.Meta.DataTopic == "annotations" {
 				continue
 			}
@@ -118,7 +88,7 @@ func vizDataLines(queryRefIDs []string, results map[string]vizResult, raw json.R
 	if left := fields - vizTextLimits.dataLines; left > 0 {
 		lines = append(lines, fmt.Sprintf("… %d more not shown", left))
 	}
-	return lines, nil
+	return lines
 }
 
 // fieldNumbers gives the numbers part of a field line (tool.55, tool.56).
