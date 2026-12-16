@@ -273,8 +273,8 @@ func vizIsOneHistogram(frames []vizFrame) bool {
 			if !vizFiniteBound.MatchString(le) {
 				return false
 			}
-			n, err := strconv.ParseFloat(le, 64)
-			if err != nil || math.IsInf(n, 0) {
+			n, _ := strconv.ParseFloat(le, 64) // the pattern checked the syntax; an underflow is 0, as in the scripts
+			if math.IsInf(n, 0) {
 				return false
 			}
 			bound = n
