@@ -326,6 +326,55 @@ func TestOpenSearchViaElasticsearchTools(t *testing.T) {
 		}
 	})
 
+	t.Run("query opensearch with query DSL", func(t *testing.T) {
+		ctx := newTestContext()
+		// Nested bool filter with a terms set, exists and a range, which
+		// Lucene can't express well. Of the seeded documents only the
+		// database timeout is an error or warning with status 500 or more.
+		dsl := `{"bool":{"filter":[{"terms":{"level":["error","warn"]}},{"exists":{"field":"trace_id"}},{"range":{"status_code":{"gte":500}}}]}}`
+		now := time.Now().UTC()
+		for name, params := range map[string]QueryElasticsearchParams{
+			"without a time range": {},
+			"with a time range": {
+				StartTime: now.Add(-24 * time.Hour).Format(time.RFC3339),
+				EndTime:   now.Add(24 * time.Hour).Format(time.RFC3339),
+			},
+		} {
+			t.Run(name, func(t *testing.T) {
+				params.DatasourceUID, params.Index, params.Query = "opensearch", "test-logs-*", dsl
+				result, err := queryElasticsearch(ctx, params)
+				require.NoError(t, err)
+				require.Len(t, result, 1)
+				assert.Equal(t, "Database connection timeout after 30s", result[0].Source["message"])
+				assert.NotEmpty(t, result[0].Timestamp, "Document should have a timestamp")
+			})
+		}
+	})
+
+	t.Run("query opensearch with query DSL outside the time range", func(t *testing.T) {
+		ctx := newTestContext()
+		result, err := queryElasticsearch(ctx, QueryElasticsearchParams{
+			DatasourceUID: "opensearch",
+			Index:         "test-logs-*",
+			Query:         `{"match_all":{}}`,
+			StartTime:     "2020-01-01T00:00:00Z",
+			EndTime:       "2020-01-02T00:00:00Z",
+		})
+		require.NoError(t, err)
+		assert.Empty(t, result)
+	})
+
+	t.Run("query opensearch with query DSL rejects a list of indices", func(t *testing.T) {
+		ctx := newTestContext()
+		_, err := queryElasticsearch(ctx, QueryElasticsearchParams{
+			DatasourceUID: "opensearch",
+			Index:         "test-logs-*,custom-time-logs-*",
+			Query:         `{"match_all":{}}`,
+		})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "single index or index pattern")
+	})
+
 	t.Run("query opensearch with service filter", func(t *testing.T) {
 		ctx := newTestContext()
 		result, err := queryElasticsearch(ctx, QueryElasticsearchParams{
