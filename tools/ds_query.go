@@ -236,13 +236,15 @@ func defaultTargetIsLogDatasource(ctx context.Context, uid string) (isLog bool, 
 	return false, resolvable, nil
 }
 
-// datasourceBatchResponse keeps Grafana's HTTP status alongside its frames. The
-// generic tool accepts partial batches, while Prometheus callers require success.
+// datasourceBatchResponse holds the HTTP status and raw body from /api/ds/query.
+// sdkResponse rejects any non-200 status. queryGrafanaBatch decodes the body
+// directly to preserve partial results.
 type datasourceBatchResponse struct {
 	status int
 	body   []byte
 }
 
+// executeDatasourceBatch posts the batch through doDSQueryRaw, which applies the Loki matcher guard.
 func executeDatasourceBatch(ctx context.Context, client *http.Client, baseURL, from, to string, queries []map[string]any, limit int64) (datasourceBatchResponse, error) {
 	status, body, err := doDSQueryRaw(ctx, client, baseURL, map[string]any{
 		"queries": queries,

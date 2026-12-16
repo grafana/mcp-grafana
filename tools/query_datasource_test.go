@@ -585,7 +585,8 @@ func TestDatasourcePrometheusTiming(t *testing.T) {
 		require.Equal(t, tc.blocked, posted == nil)
 	}
 }
-func TestLegacyPrometheusRangeKeepsEverySample(t *testing.T) {
+
+func TestLegacyPrometheusRangeConvertsEverySampleReturned(t *testing.T) {
 	const start = int64(1700000000000)
 	var times, values []int64
 	for i := int64(0); i < 61; i++ {
