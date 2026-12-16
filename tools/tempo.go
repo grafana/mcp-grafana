@@ -197,7 +197,7 @@ type QueryTempoMetricsParams struct {
 	Type          string `json:"type,omitempty" jsonschema:"enum=instant,enum=range,default=range,description=Query type: 'instant' returns a single value at the end of the time range; 'range' returns a time series. Default is 'range'."`
 	Start         string `json:"start,omitempty" jsonschema:"description=Start time (RFC3339 format). If not provided will search the past 1 hour."`
 	End           string `json:"end,omitempty" jsonschema:"description=End time (RFC3339 format). If not provided will search the past 1 hour."`
-	Step          string `json:"step,omitempty" jsonschema:"description=Range query resolution as a duration (e.g. '5m'). Defaults to 1/60 of the time range."`
+	Step          string `json:"step,omitempty" jsonschema:"description=Range query resolution as a duration in whole milliseconds (e.g. '30s' or '5m'). Omit it to use Tempo's default resolution; range queries only."`
 }
 
 type GetTempoTraceParams struct {
@@ -412,15 +412,15 @@ func queryTempoMetrics(ctx context.Context, args QueryTempoMetricsParams) (*mcp.
 		queryType = "range"
 	}
 	if args.Step != "" {
-		if d, err := time.ParseDuration(args.Step); err != nil || d <= 0 {
-			return mcpgrafana.NewToolResultError(fmt.Sprintf("invalid step %q: must be a positive duration such as '30s', '5m' or '24h'", args.Step)), nil
+		// Instant queries ignore step, so a step there would silently do nothing.
+		if queryType == "instant" {
+			return mcpgrafana.NewToolResultError("step applies to range queries only; omit it for an instant query"), nil
 		}
-	} else if queryType == "range" {
-		from, to, err := tempoTimeRange(args.Start, args.End)
-		if err != nil {
-			return mcpgrafana.NewToolResultError(err.Error()), nil
+		// Tempo writes bucket timestamps in whole milliseconds and merges them
+		// using the requested step, so a finer step misplaces or drops samples.
+		if d, err := time.ParseDuration(args.Step); err != nil || d <= 0 || d%time.Millisecond != 0 {
+			return mcpgrafana.NewToolResultError(fmt.Sprintf("invalid step %q: must be a positive duration in whole milliseconds, such as '30s', '5m' or '24h'", args.Step)), nil
 		}
-		args.Step = tempoDefaultStep(from, to)
 	}
 
 	since := tempoDSQueryMetricsSince
@@ -485,17 +485,6 @@ func queryTempoMetrics(ctx context.Context, args QueryTempoMetricsParams) (*mcp.
 	}
 
 	return tempoToolResult(tempoMetricsNotes(body, args), resultType, "json"), nil
-}
-
-// tempoDefaultStepPoints is how many points a range query returns per series
-// when the caller gives no step. Tempo's own default is much finer (a 5s step
-// for half an hour), which makes results hundreds of kilobytes.
-const tempoDefaultStepPoints = 60
-
-// tempoDefaultStep returns a step that splits the range into about
-// tempoDefaultStepPoints points, in whole seconds and at least one second.
-func tempoDefaultStep(from, to time.Time) string {
-	return fmt.Sprintf("%ds", max(int64(to.Sub(from)/time.Second)/tempoDefaultStepPoints, 1))
 }
 
 // tempoHistogramFuncPattern matches the TraceQL metrics functions that bucket
@@ -739,9 +728,18 @@ func listTempoAttributeValues(ctx context.Context, args ListTempoAttributeValues
 	if (args.Start != "" || args.End != "") && !tempoResultEmpty(body, "tagValues") {
 		// Tempo picks whole blocks that overlap the range and returns every
 		// value in them, so values from just outside it show up too.
-		body = setTempoNote(body, fmt.Sprintf("Values come from whole storage blocks overlapping the time range, so some may only occur shortly outside it. To confirm which occur within it exactly, run query_tempo_metrics with '{ } | count_over_time() by (%s)' over the same range.", args.Name))
+		body = setTempoNote(body, fmt.Sprintf("Values come from whole storage blocks overlapping the time range, so some may only occur shortly outside it. To cross-check, run query_tempo_metrics on the same datasource as an instant query over the same range: '%s | count_over_time() by (%s)'.", tempoAttributeValuesSelector(args.FilterQuery), args.Name))
 	}
 	return tempoToolResult(tempoDefaultWindowNote(body, "tagValues", args.Start), "attribute-values", "json"), nil
+}
+
+// tempoAttributeValuesSelector is the spanset a cross-check of attribute
+// values should count over: the caller's filter query, or all spans.
+func tempoAttributeValuesSelector(filterQuery string) string {
+	if f := strings.TrimSpace(filterQuery); f != "" {
+		return f
+	}
+	return "{ }"
 }
 
 // traceQLDocs holds the static TraceQL reference documentation, keyed by topic.
