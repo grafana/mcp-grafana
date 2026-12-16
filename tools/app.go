@@ -101,13 +101,12 @@ func readsVizRenderer(sources []mcpgrafana.Tool) bool {
 
 const appToolName = "render_grafana_app"
 
-// grafanaBeyondHint stands in the tool list for the schema of query_datasource, so a user who does not ask for
-// Grafana Beyond does not pay for that schema in each conversation.
+// The tool list advertises the datasource chart schema on demand.
 // It is in the description of toolName: some hosts drop the anyOf of arguments from the schema that the model gets.
-const grafanaBeyondHint = ". Grafana Beyond charts datasource queries. Select the datasource source with empty arguments for its chart schema."
+const datasourceChartHint = ". For the datasource chart schema, select this source with empty arguments."
 
-// Advertise Beyond for chart requests only when query_datasource is available.
-const grafanaBeyondDescription = "Charts Grafana datasource data interactively in Grafana Beyond with toolName query_datasource. For other views, toolName selects the source. Supply the source's inputs in arguments."
+// Advertise interactive datasource charts only when query_datasource is available.
+const datasourceChartDescription = "Displays interactive Grafana datasource charts with toolName query_datasource. For other views, toolName selects the source. Supply the source's inputs in arguments."
 
 // schemaAnswerMarker is in the text of the schema answer. The App reads it to tell that answer from a failed query
 // (SCHEMA_ANSWER in ui/mcp-apps/app/appHostState.ts), so the two must stay the same.
@@ -205,8 +204,8 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 			toolName, _ := schema.Properties.Get("toolName")
 			toolName.Enum = names
 			if slices.ContainsFunc(sources, schemaOnRequest) {
-				toolName.Description += grafanaBeyondHint
-				tool.Description = grafanaBeyondDescription
+				toolName.Description += datasourceChartHint
+				tool.Description = datasourceChartDescription
 			}
 			arguments, _ := schema.Properties.Get("arguments")
 			arguments.AnyOf = schemas
