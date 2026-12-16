@@ -375,7 +375,7 @@ func TestQueryDatasourceTypeMismatchWhenNoChartFits(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, result.IsError)
 	assert.Equal(t,
-		"type-mismatch: sankey needs source, target and value fields. Charts that fit: none.",
+		"type-mismatch: sankey needs source, target and value fields, or number fields with source and target labels. Charts that fit: none.",
 		result.Content[0].(*mcp.TextContent).Text)
 }
 

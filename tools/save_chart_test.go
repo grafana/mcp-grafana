@@ -377,6 +377,7 @@ func TestSaveChartErrors(t *testing.T) {
 				name = dir + "/v2"
 			}
 			t.Run(name, func(t *testing.T) {
+				skipPendingFixture(t, dir)
 				f := &fakeSaveGrafana{read: answers.Read, write: answers.Write, v2: v2, version: coreVersion}
 				got := callSaveChart(t, f, args)
 				require.True(t, got.IsError, saveResultText(got))

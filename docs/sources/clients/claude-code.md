@@ -16,16 +16,16 @@ aliases:
 
 This guide helps you set up the `mcp-grafana` server for the Claude Code CLI.
 
-## Prerequisites
+## Before you begin
 
 - Claude Code CLI installed (`npm install -g @anthropic-ai/claude-code`)
-- Grafana 9.0+ with a service account token
+- Grafana 9.0 or later with a service account token
 - `mcp-grafana` binary in your PATH
 
 ## One-command setup
 
 ```bash
-claude mcp add-json "grafana" '{"command":"mcp-grafana","args":[],"env":{"GRAFANA_URL":"http://localhost:3000","GRAFANA_SERVICE_ACCOUNT_TOKEN":"<your-token>"}}'
+claude mcp add-json "grafana" '{"command":"mcp-grafana","args":[],"env":{"GRAFANA_URL":"http://localhost:3000","GRAFANA_SERVICE_ACCOUNT_TOKEN":"<SERVICE_ACCOUNT_TOKEN>"}}'
 ```
 
 ## Manual configuration
@@ -69,7 +69,7 @@ claude mcp add-json "grafana" '{
   "args": [],
   "env": {
     "GRAFANA_URL": "http://localhost:3000",
-    "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+    "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
   }
 }'
 ```
@@ -82,7 +82,7 @@ claude mcp add-json "grafana" '{
   "args": ["run", "--rm", "-i", "-e", "GRAFANA_URL", "-e", "GRAFANA_SERVICE_ACCOUNT_TOKEN", "grafana/mcp-grafana", "-t", "stdio"],
   "env": {
     "GRAFANA_URL": "http://host.docker.internal:3000",
-    "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+    "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
   }
 }'
 ```
@@ -95,7 +95,7 @@ claude mcp add-json "grafana" '{
   "args": ["-debug"],
   "env": {
     "GRAFANA_URL": "http://localhost:3000",
-    "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+    "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
   }
 }'
 ```
@@ -123,6 +123,19 @@ claude --debug
 claude mcp list --json
 ```
 
+## Read-only mode
+
+```bash
+claude mcp add-json "grafana" '{
+  "command": "mcp-grafana",
+  "args": ["--disable-write"],
+  "env": {
+    "GRAFANA_URL": "http://localhost:3000",
+    "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
+  }
+}'
+```
+
 ## Troubleshooting
 
 **Server not found:**
@@ -137,21 +150,8 @@ claude mcp list --json
 
 **No Refresh or time picker on a chart in the Claude Desktop Code tab:**
 
-- The Code tab does not report the `serverTools` host capability for servers in Claude Code's MCP config, so the chart hides both controls ([anthropics/claude-code#106708](https://github.com/anthropics/claude-code/issues/106708))
+- The Code tab doesn't report the `serverTools` host capability for servers in Claude Code's MCP config, so the chart hides both controls ([anthropics/claude-code#106708](https://github.com/anthropics/claude-code/issues/106708))
 - Set up the server in `claude_desktop_config.json` instead, as in [Claude Desktop](../claude-desktop/)
-
-## Read-only mode
-
-```bash
-claude mcp add-json "grafana" '{
-  "command": "mcp-grafana",
-  "args": ["--disable-write"],
-  "env": {
-    "GRAFANA_URL": "http://localhost:3000",
-    "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
-  }
-}'
-```
 
 ## Next steps
 

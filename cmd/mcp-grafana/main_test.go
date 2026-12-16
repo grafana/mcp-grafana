@@ -387,6 +387,12 @@ func TestBuildInstructions_TimestampNote(t *testing.T) {
 	assert.Contains(t, instructions, "Timestamp parameters without a timezone offset are interpreted as UTC")
 }
 
+func TestBuildInstructions_DatasourceDefaultNote(t *testing.T) {
+	const note = "When datasourceUid is omitted, the Prometheus, Loki and Tempo tools use the only datasource of their type"
+	assert.Contains(t, (&disabledTools{enabledTools: "tempo"}).buildInstructions(), note)
+	assert.NotContains(t, (&disabledTools{enabledTools: "search"}).buildInstructions(), note)
+}
+
 func TestAppendInstructions(t *testing.T) {
 	base := "This server provides access to your Grafana instance."
 

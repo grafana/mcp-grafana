@@ -585,7 +585,12 @@ func (dt *disabledTools) processTools(s *mcp.Server) {
 
 func (dt *disabledTools) buildInstructions() string {
 	var capabilities []string
+	defaultsDatasource := false
 	for _, c := range tools.Resolve(dt.policy()).Categories {
+		switch c.Name {
+		case "prometheus", "loki", "tempo":
+			defaultsDatasource = true
+		}
 		if c.Name == "dsquery" {
 			// First, because some clients cut long instructions and this line has the name that users ask for (#1853).
 			capabilities = slices.Insert(capabilities, 0, c.Description)
@@ -609,6 +614,9 @@ func (dt *disabledTools) buildInstructions() string {
 	}
 
 	b.WriteString("\nTimestamp parameters without a timezone offset are interpreted as UTC. Include an offset like '-05:00' or use relative syntax like 'now-1h' to query in a different timezone.\n")
+	if defaultsDatasource {
+		b.WriteString("\nWhen datasourceUid is omitted, the Prometheus, Loki and Tempo tools use the only datasource of their type, or the default one; listing datasources is for choosing between several.\n")
+	}
 	return b.String()
 }
 
@@ -1603,11 +1611,7 @@ func run(transport, addr, basePath, endpointPath string, logLevel slog.Level, dt
 		s.AddReceivingMiddleware(mcpgrafana.GrafanaContextMiddleware(httpFn))
 		s.AddReceivingMiddleware(recoveryMiddleware())
 
-		streamHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{
-			Stateless:                  true,
-			JSONResponse:               true,
-			DisableLocalhostProtection: disableLocalhostProtection,
-		})
+		streamHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return s }, streamableHTTPOptions(disableLocalhostProtection))
 
 		// --base-path is documented for this transport too, so fold it into the
 		// endpoint the server listens on.
@@ -1922,4 +1926,14 @@ func handleFlagsPostParse(showVersion bool, slowLevelStr string) (flagAction, sl
 		return flagActionInvalidSlowLevel, 0, err
 	}
 	return flagActionContinue, slowLevel, nil
+}
+
+// streamableHTTPOptions is the handler config for --transport streamable-http.
+// With JSONResponse set, progress notifications are not delivered on this transport.
+func streamableHTTPOptions(disableLocalhostProtection bool) *mcp.StreamableHTTPOptions {
+	return &mcp.StreamableHTTPOptions{
+		Stateless:                  true,
+		JSONResponse:               true,
+		DisableLocalhostProtection: disableLocalhostProtection,
+	}
 }

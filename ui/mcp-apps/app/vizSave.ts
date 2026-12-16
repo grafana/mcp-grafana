@@ -90,9 +90,9 @@ export function saveChatText(args: Record<string, unknown>): string | undefined 
   return [...text].length > constants.maxSaveMessageChars.value ? undefined : text;
 }
 
-/** The arguments of the second call after invalid-options: a chart with no options and no fieldConfig (save.51). */
+/** The arguments of the second call after invalid-options: a chart with no preset, no options and no fieldConfig (save.51, save.83). */
 export function saveRetryArgs(args: Record<string, unknown>): Record<string, unknown> {
-  const { options: _options, fieldConfig: _fieldConfig, ...chart } = args.chart as Record<string, unknown>;
+  const { preset: _preset, options: _options, fieldConfig: _fieldConfig, ...chart } = args.chart as Record<string, unknown>;
   return { ...args, chart };
 }
 
