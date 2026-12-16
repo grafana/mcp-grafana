@@ -2,9 +2,11 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 
+	"github.com/grafana/grafana-openapi-client-go/client/dashboards"
 	"github.com/grafana/grafana-openapi-client-go/models"
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 )
@@ -119,11 +121,15 @@ var v1FieldValidation = mcpgrafana.WithFieldValidation("Ignore")
 func saveV1FullJSON(ctx context.Context, args UpdateDashboardParams, stored *dashboardResult) (*models.PostDashboardOKBody, error) {
 	uid, _ := args.Dashboard["uid"].(string)
 	id, _ := args.Dashboard["id"].(float64)
+	if args.FolderUID == "" && uid != "" {
+		folderUID, err := storedFolderUID(ctx, uid, stored)
+		if err != nil {
+			return nil, err
+		}
+		args.FolderUID = folderUID
+	}
 	switch {
 	case stored != nil:
-		if args.FolderUID == "" && stored.Meta != nil {
-			args.FolderUID = stored.Meta.FolderUID
-		}
 		if stored.Object != nil && isDraft(stored.Object) {
 			return replaceV1Draft(ctx, uid, stored, args)
 		}
@@ -137,6 +143,27 @@ func saveV1FullJSON(ctx context.Context, args UpdateDashboardParams, stored *das
 		}
 	}
 	return updateDashboardWithFullJSON(ctx, args)
+}
+
+// storedFolderUID returns the folder of the dashboard uid names, or "" for a
+// new dashboard. Without stored, it asks the legacy API, so a Grafana without
+// the Kubernetes dashboard API keeps the folder too.
+func storedFolderUID(ctx context.Context, uid string, stored *dashboardResult) (string, error) {
+	if stored == nil {
+		var err error
+		stored, err = fetchDashboardLegacy(ctx, uid)
+		var notFound *dashboards.GetDashboardByUIDNotFound
+		if errors.As(err, &notFound) {
+			return "", nil
+		}
+		if err != nil {
+			return "", fmt.Errorf("check existing dashboard %s: %w", uid, err)
+		}
+	}
+	if stored.Meta == nil {
+		return "", nil
+	}
+	return stored.Meta.FolderUID, nil
 }
 
 // createV1Draft creates a v1 dashboard as a draft through the Kubernetes API.
