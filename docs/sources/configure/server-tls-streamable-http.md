@@ -22,7 +22,7 @@ Clients connect to the server with `https://` instead of `http://`. This is sepa
 
 ## Before you begin
 
-- A TLS certificate and private key for the host and port where the server will listen.
+- A TLS certificate and private key for the host and port where the server listens.
 - The server run with `-t streamable-http`.
 
 ## Configure server TLS
@@ -41,7 +41,7 @@ mcp-grafana -t streamable-http \
   --address :8443
 ```
 
-Clients then connect to `https://localhost:8443` with the streamable-http path (default `--endpoint-path` is `/mcp`, for example `https://localhost:8443/mcp`).
+Clients then connect to `https://localhost:8443` with the streamable-http path (default `--endpoint-path` is `/mcp`, for example, `https://localhost:8443/mcp`).
 
 ## Next steps
 

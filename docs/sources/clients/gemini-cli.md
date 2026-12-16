@@ -16,10 +16,10 @@ aliases:
 
 This guide helps you set up the `mcp-grafana` server for the Google Gemini CLI.
 
-## Prerequisites
+## Before you begin
 
 - Gemini CLI installed (`npm install -g @google/gemini-cli`)
-- Grafana 9.0+ with a service account token
+- Grafana 9.0 or later with a service account token
 - `mcp-grafana` binary in your PATH
 
 ## Configuration
@@ -38,7 +38,7 @@ Create or edit `~/.gemini/settings.json`:
       "args": [],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
@@ -76,7 +76,7 @@ gemini mcp remove grafana
       ],
       "env": {
         "GRAFANA_URL": "http://host.docker.internal:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
@@ -93,7 +93,7 @@ gemini mcp remove grafana
       "args": ["-debug"],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
@@ -117,7 +117,7 @@ For HTTP-based connection:
 
    ```bash
    export GRAFANA_URL="http://localhost:3000"
-   export GRAFANA_SERVICE_ACCOUNT_TOKEN="<your-token>"
+   export GRAFANA_SERVICE_ACCOUNT_TOKEN="<SERVICE_ACCOUNT_TOKEN>"
    mcp-grafana --transport sse --address localhost:8000
    ```
 
@@ -132,6 +132,23 @@ For HTTP-based connection:
    }
    ```
 
+## Read-only mode
+
+```json
+{
+  "mcpServers": {
+    "grafana": {
+      "command": "mcp-grafana",
+      "args": ["--disable-write"],
+      "env": {
+        "GRAFANA_URL": "http://localhost:3000",
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
+      }
+    }
+  }
+}
+```
+
 ## Troubleshooting
 
 **Tools not appearing:**
@@ -144,23 +161,6 @@ For HTTP-based connection:
 
 - Verify `GRAFANA_URL` is reachable
 - Check token permissions in Grafana
-
-## Read-only mode
-
-```json
-{
-  "mcpServers": {
-    "grafana": {
-      "command": "mcp-grafana",
-      "args": ["--disable-write"],
-      "env": {
-        "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
-      }
-    }
-  }
-}
-```
 
 ## Next steps
 

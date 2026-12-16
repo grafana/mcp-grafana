@@ -14,7 +14,7 @@ aliases:
 
 # Go SDK (programmatic use)
 
-You can use the Grafana MCP server as a Go library to build custom MCP server contexts, for example with custom TLS or debug settings. The package is available on [pkg.go.dev](https://pkg.go.dev/github.com/grafana/mcp-grafana).
+You can use the Grafana MCP server as a Go library to build custom MCP server contexts, for example, with custom TLS or debug settings. The package is available on [pkg.go.dev](https://pkg.go.dev/github.com/grafana/mcp-grafana).
 
 ## What you'll achieve
 

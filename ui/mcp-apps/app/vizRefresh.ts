@@ -21,9 +21,9 @@ export function withType(args: VizArgs, type: string | undefined): VizArgs {
   return type === undefined ? rest : { ...rest, type };
 }
 
-/** `args` with no `options` and no `fieldConfig`. They belong to the chart of `type` (refresh.20). */
+/** `args` with no `preset`, no `options` and no `fieldConfig`. They belong to the chart of `type` (refresh.20, refresh.21). */
 export function withoutOptions(args: VizArgs): VizArgs {
-  const { options: _options, fieldConfig: _fieldConfig, ...rest } = args;
+  const { preset: _preset, options: _options, fieldConfig: _fieldConfig, ...rest } = args;
   return rest as VizArgs;
 }
 

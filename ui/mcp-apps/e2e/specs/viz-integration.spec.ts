@@ -378,6 +378,7 @@ test('interactive chart controls render icons without network requests (delivery
   await app.getByTestId('data-testid TimePicker Open Button').click();
   await expect(app.locator('#TimeRangeSelector')).toBeVisible();
   await app.getByRole('tab', { name: 'Absolute' }).click();
+  expect(await app.locator('body').evaluate(body => body.style.minHeight)).toBe('');
   await expect(app.getByRole('button', { name: 'Open calendar' }).first().locator('svg path')).not.toHaveCount(0);
   await page.keyboard.press('Escape');
   const canvas = app.locator('canvas').first();
@@ -650,6 +651,11 @@ test('toolbar popovers dismiss outside and switch with one click', async ({ page
   await expect(app.getByPlaceholder('Type quick ranges e.g. 3h')).toBeVisible();
   await save.click();
   await expect(form).toBeVisible();
+  await expect(app.getByPlaceholder('Type quick ranges e.g. 3h')).toHaveCount(0);
+  await time.click();
+  await expect(app.getByPlaceholder('Type quick ranges e.g. 3h')).toBeVisible();
+  await app.getByRole('button', { name: 'Download debug report' }).click();
+  await expect(app.getByRole('dialog', { name: 'Debug report' })).toBeVisible();
   await expect(app.getByPlaceholder('Type quick ranges e.g. 3h')).toHaveCount(0);
 });
 

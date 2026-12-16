@@ -388,7 +388,7 @@ describe('pickVizChart', () => {
 
   describe('options on a switch (fixtures.47)', () => {
     const args = readVizFixture('options', 'args.json');
-    const { options: _options, fieldConfig: _fieldConfig, ...bare } = args;
+    const { preset: _preset, options: _options, fieldConfig: _fieldConfig, ...bare } = args;
 
     function shownOptions(callServerTool: Mock) {
       const h = shown(callServerTool);

@@ -1,7 +1,7 @@
 ---
 title: Grafana version compatibility
 menuTitle: Grafana version
-description: Datasource errors on Grafana versions earlier than 9.0.
+description: Data source errors on Grafana versions earlier than 9.0.
 keywords:
   - Grafana
   - compatibility
@@ -13,11 +13,11 @@ aliases:
 
 # Grafana version compatibility
 
-Some datasource API paths exist only in newer Grafana releases. This article explains a common error on Grafana before 9.0.
+Some data source API paths exist only in newer Grafana releases. This article explains a common error on Grafana before 9.0.
 
 ## What you'll achieve
 
-You can confirm whether an upgrade fixes datasource-related MCP errors.
+You can confirm whether an upgrade fixes MCP errors with data source tools.
 
 ## Before you begin
 
@@ -25,13 +25,13 @@ You can confirm whether an upgrade fixes datasource-related MCP errors.
 
 ## Recognize the error
 
-If you see an error like this when using datasource-related tools:
+If you see an error like this when using data source tools:
 
 ```
 get datasource by uid : [GET /datasources/uid/{uid}][400] getDataSourceByUidBadRequest {"message":"id is invalid"}
 ```
 
-you are likely on **Grafana before 9.0**. The `/datasources/uid/{uid}` API was added in Grafana 9.0; datasource operations that rely on it fail on older versions.
+you are likely on **Grafana before 9.0**. The `/datasources/uid/{uid}` API was added in Grafana 9.0; data source operations that rely on it fail on older versions.
 
 ## Resolve the issue
 

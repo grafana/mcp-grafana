@@ -247,6 +247,10 @@ func TestRunSinglePanelQuery_UnreadableDatasourceWithBothEnforcements(t *testing
 				case "/api/frontend/settings":
 					w.Header().Set("Content-Type", "application/json")
 					_, _ = w.Write([]byte(`{"datasources":{}}`))
+				case "/api/datasources":
+					// Listing datasources to suggest UIDs in the not-found error
+					// is metadata, not a query.
+					w.WriteHeader(http.StatusForbidden)
 				default:
 					t.Errorf("query must not reach %q for an unreadable datasource", r.URL.Path)
 					w.WriteHeader(http.StatusInternalServerError)
