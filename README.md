@@ -1496,6 +1496,8 @@ When the Prometheus guardrail (`--prometheus-guardrail-mode`) is enabled, four c
 
 `reason` is `selector`, `range`, `points`, or `cardinality` on `would_block` and `blocked`, counted once under the first check that failed in that order. `fail_open` uses `unparseable` or `cardinality_unknown`. The optional [cardinality policy](docs/sources/configure/command-line-flags.md#prometheus-cardinality-policy) uses cached top-N TSDB statistics to require explicit scope on known high-cardinality metrics; it does not estimate the selected series or prove that missing metrics are safe. Unsupported TSDB endpoints fail open for this policy. There is no `backend` label.
 
+The [cardinality diagnostics](docs/sources/developer/observability-metrics-and-tracing.md#prometheus-guardrail-metrics) count queries that need TSDB metadata (`mcp_prometheus_guardrail_cardinality_metadata_required_total`) and incomplete assessments by cause (`mcp_prometheus_guardrail_cardinality_fail_open_total`). A cache hit still counts as a query that needed metadata. Keep both diagnostics out of the decision total.
+
 Library embedders should set `GrafanaConfig.MeterProvider` (the metrics counterpart of `GrafanaConfig.Logger`): the guardrail runs inside a tool handler, so it has no constructor option, and a process that installs a noop global `MeterProvider` would otherwise drop every recording.
 
 #### Slow-request logging

@@ -142,6 +142,10 @@ Cause selection is deterministic: when exact names require metadata, a fetch-slo
 
 Metric names, PromQL, datasource UIDs and error strings are never attributes of this diagnostic counter.
 
+The OTel counter `mcp.prometheus_guardrail.cardinality_metadata_required` (unit `{query}`, exported as `mcp_prometheus_guardrail_cardinality_metadata_required_total`) counts each query once when at least one exact metric name needs TSDB statistics. It has no attributes. Counting starts before backend resolution and includes cache hits, shared refreshes, failed lookups and local slot saturation. Several eligible selectors or multiple HTTP attempts still count once.
+
+Queries that stop at a static check or contain only exempt or unresolved selectors skip this counter. It also stays idle when the guardrail or cardinality policy is disabled. Both diagnostic counters overlap the four decisions, so exclude them when summing decisions.
+
 A query that fails multiple checks is counted once, under the first failure in the order `selector`, `range`, `points`, `cardinality`. Selector checks are enabled independently of the numeric budgets. The time range and step are checked even when the expression does not parse, so a macro-bearing query over too long a range is still blocked rather than counted as a fail-open. Unlike the Loki counters, these have no `backend` label. Static checks apply to every Prometheus-compatible backend; unsupported TSDB metadata fails open for the opt-in cardinality policy.
 
 Built-in Grafana macros such as `$__rate_interval` are substituted before parsing. A steady `fail_open` rate can indicate unresolved dashboard variables such as `$window` or unsupported syntax; a low `would_block` rate is meaningful only alongside a low fail-open rate. The guardrail has these limits:
@@ -177,6 +181,22 @@ sum by (job, cause) (
   rate(mcp_prometheus_guardrail_cardinality_fail_open_total[5m])
 )
 ```
+
+To measure how often metadata is unavailable among queries that need it, use the following percentage.
+
+```promql
+sum by (job) (
+  rate(mcp_prometheus_guardrail_cardinality_fail_open_total{cause="metadata_unavailable"}[5m])
+)
+/
+(
+  sum by (job) (
+    rate(mcp_prometheus_guardrail_cardinality_metadata_required_total[5m])
+  ) > 0
+) * 100
+```
+
+For example, if 5 of 1,000 evaluated queries require metadata and all 5 fail to obtain it, this percentage is 100%. The share across all decisions is only 0.5%. Use `cause="fetch_slots_saturated"` in a separate copy of the query to track local capacity pressure. The positive denominator excludes jobs with no metadata demand. A job can also be absent if the selected cause has no samples for `rate()` yet.
 
 To see the percentage of all evaluated guardrail decisions that end with cardinality unknown:
 
