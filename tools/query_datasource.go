@@ -582,7 +582,7 @@ func prepareReadOnlyPromTarget(q map[string]any, uid string) error {
 		}
 	}
 	if expr, _ := q["expr"].(string); strings.TrimSpace(expr) == "" {
-		return fmt.Errorf("Prometheus expression is required")
+		return fmt.Errorf("missing Prometheus expression")
 	}
 	instant := q["instant"] == true
 	rangeQuery, specified := q["range"].(bool)
