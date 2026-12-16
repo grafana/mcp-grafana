@@ -56,9 +56,9 @@ async function view(
   });
   render(<GrafanaApplication host={host} />);
   await waitFor(() => expect(renderer.render).toHaveBeenCalledTimes(1));
-  const options = renderer.render.mock.calls[0][2] as { toolbarStart: HTMLElement; onState: (s: unknown) => void };
-  document.body.appendChild(options.toolbarStart);
-  onTestFinished(() => options.toolbarStart.remove());
+  const options = renderer.render.mock.calls[0][2] as { toolbarEnd: HTMLElement; onState: (s: unknown) => void };
+  document.body.appendChild(options.toolbarEnd);
+  onTestFinished(() => options.toolbarEnd.remove());
   act(() => options.onState(readVizFixture('debug', 'state.json')));
   return { downloadFile, sendMessage, updateModelContext };
 }

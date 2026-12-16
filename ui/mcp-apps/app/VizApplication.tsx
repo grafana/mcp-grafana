@@ -114,11 +114,12 @@ export function VizApplication({ host }: { host: AppHostState }) {
   // The start of the Renderer toolbar (renderer.81): the picker and Save share the row of the time controls. It goes
   // with each render, also with no control: a refresh can bring one, and an empty slot takes no height (renderer.82).
   const [toolbarStart] = useState(() => Object.assign(document.createElement('div'), { className: toolbarStartClass }));
+  const [toolbarEnd] = useState(() => document.createElement('div'));
   // Grafana's time picker consumes outside interactions. Close it before a pointer
   // interaction with our toolbar controls, allowing the original click to continue.
   useEffect(() => {
     const handoff = (event: PointerEvent) => {
-      if (!(event.target instanceof Node) || !toolbarStart.contains(event.target)) return;
+      if (!(event.target instanceof Node) || (!toolbarStart.contains(event.target) && !toolbarEnd.contains(event.target))) return;
       const root = toolbarStart.closest('[data-testid="viz-renderer"]');
       const time = root?.querySelector<HTMLButtonElement>(
         'button[data-testid="data-testid TimePicker Open Button"][aria-expanded="true"]'
@@ -129,7 +130,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
     };
     window.addEventListener('pointerdown', handoff, true);
     return () => window.removeEventListener('pointerdown', handoff, true);
-  }, [toolbarStart]);
+  }, [toolbarStart, toolbarEnd]);
   // The form of a save. A new call remounts this view, which closes it.
   const [saveOpen, setSaveOpen] = useState(false);
   // save.53: only a Host that takes text messages gets the control that sends a refused save to the chat (state.20).
@@ -208,6 +209,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
           refresh={() => (host.getSnapshot().serverTools ? host.refreshViz : undefined)}
           message={() => (host.getSnapshot().messages ? host.askVizPoint : undefined)}
           toolbarStart={toolbarStart}
+          toolbarEnd={toolbarEnd}
           // GrafanaApplication remounts this view for each call, so the generation is the one of this spec.
           onState={(next) => {
             setRenderState(next.state);
@@ -245,11 +247,13 @@ export function VizApplication({ host }: { host: AppHostState }) {
                   : undefined
               }
             />
-            {/* In each final state, also with no debug (state.46). */}
-            {renderState && <DebugReport onDownload={(dataValues) => host.downloadVizReport(spec, dataValues)} />}
           </>,
           toolbarStart,
         )}
+      {controls && renderState && createPortal(
+        <DebugReport onDownload={(dataValues) => host.downloadVizReport(spec, dataValues)} />,
+        toolbarEnd,
+      )}
     </McpAppShell>
   );
 }
@@ -267,6 +271,7 @@ function RendererView({
   refresh,
   message,
   toolbarStart,
+  toolbarEnd,
   onState,
   onLog,
   logLevel,
@@ -281,6 +286,7 @@ function RendererView({
   message: () => ((spec: VizSpec, request: MessageRequest) => void) | undefined;
   /** The element that the Renderer shows at the start of its toolbar (renderer.81). */
   toolbarStart: HTMLElement;
+  toolbarEnd: HTMLElement;
   onState: (state: RenderState) => void;
   /** The log of the Renderer, and its lowest level (state.42). */
   onLog: (entry: LogEntry) => void;
@@ -310,10 +316,9 @@ function RendererView({
           const onRefresh = refresh();
           const onMessage = message();
           try {
-            // The pinned Renderer has no onLog yet; a Renderer of contract 1.31 or later reads it (state.42).
-            const log = { onLog, logLevel } as Record<string, unknown>;
             handle.current = render(el.current, latest.current, {
-              ...log,
+              onLog,
+              logLevel,
               onState,
               ...(onRefresh && {
                 onRefresh: (request: RefreshRequest) => {
@@ -325,6 +330,7 @@ function RendererView({
               // The text names the chart on screen, so it reads the last spec.
               ...(onMessage && { onMessage: (request: MessageRequest) => onMessage(latest.current, request) }),
               toolbarStart,
+              toolbarEnd,
             });
           } catch (cause) {
             fail(cause);

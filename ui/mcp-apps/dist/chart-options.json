@@ -4,7 +4,7 @@
       "pluginVersion": "0.0.1"
     },
     "grafana-echartsparttowhole-panel": {
-      "pluginVersion": "0.3.0"
+      "pluginVersion": "0.4.0"
     },
     "grafana-echartsheatmap-panel": {
       "pluginVersion": "0.0.1"
@@ -19,7 +19,7 @@
       "pluginVersion": "0.0.1"
     },
     "grafana-relations-panel": {
-      "pluginVersion": "0.3.0"
+      "pluginVersion": "0.5.0"
     },
     "grafana-echartshierarchy-panel": {
       "pluginVersion": "0.0.1"
@@ -433,6 +433,14 @@
           }
         },
         {
+          "path": "legend.enableFacetedFilter",
+          "description": "Enable filter to display series based on labels or names",
+          "tier": "default",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
           "path": "text.valueSize",
           "description": "The font size of the value text, in pixels. Empty picks a size.",
           "tier": "default",
@@ -680,6 +688,7 @@
           "tier": "default",
           "schema": {
             "enum": [
+              "constant",
               "negative-Y"
             ]
           },
@@ -735,6 +744,27 @@
           "core": {
             "root": "fieldConfig",
             "path": "custom.spanNulls"
+          }
+        },
+        {
+          "path": "custom.insertNulls",
+          "description": "Show a gap where the time between values is more than the threshold. Applies to line series.",
+          "tier": "default",
+          "default": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              }
+            ]
+          },
+          "core": {
+            "root": "fieldConfig",
+            "path": "custom.insertNulls"
           }
         },
         {
@@ -835,13 +865,14 @@
         },
         {
           "path": "custom.gradientMode",
-          "description": "The gradient of line series and of histogram bars. Empty and Scheme draw no gradient.",
+          "description": "The gradient of line series and of histogram bars. Empty draws no gradient. Scheme is for lines only.",
           "tier": "default",
           "schema": {
             "enum": [
               "none",
               "opacity",
-              "hue"
+              "hue",
+              "scheme"
             ]
           },
           "core": {
@@ -873,6 +904,28 @@
           "core": {
             "root": "fieldConfig",
             "path": "custom.showPoints"
+          }
+        },
+        {
+          "path": "custom.barWidthFactor",
+          "description": "The bar width of a bar series, as a part of the band (1 is the full band). Empty uses the panel option.",
+          "tier": "default",
+          "schema": {
+            "type": "number",
+            "minimum": 0.05,
+            "maximum": 1
+          }
+        },
+        {
+          "path": "custom.showValues",
+          "description": "On labels each point or bar of the field. Off draws no labels. The panel option sets the default.",
+          "tier": "default",
+          "schema": {
+            "type": "boolean"
+          },
+          "core": {
+            "root": "fieldConfig",
+            "path": "custom.showValues"
           }
         },
         {
@@ -1692,6 +1745,14 @@
           }
         },
         {
+          "path": "legend.enableFacetedFilter",
+          "description": "Enable filter to display series based on labels or names",
+          "tier": "default",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
           "path": "text.valueSize",
           "description": "The font size of the value text, in pixels. Empty picks a size.",
           "tier": "default",
@@ -1943,6 +2004,7 @@
           "tier": "default",
           "schema": {
             "enum": [
+              "constant",
               "negative-Y"
             ]
           }
@@ -1974,6 +2036,23 @@
         {
           "path": "custom.spanNulls",
           "description": "Draw the line across null values. Applies to line series.",
+          "tier": "default",
+          "default": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              }
+            ]
+          }
+        },
+        {
+          "path": "custom.insertNulls",
+          "description": "Show a gap where the time between values is more than the threshold. Applies to line series.",
           "tier": "default",
           "default": false,
           "schema": {
@@ -2066,13 +2145,14 @@
         },
         {
           "path": "custom.gradientMode",
-          "description": "The gradient of line series and of histogram bars. Empty and Scheme draw no gradient.",
+          "description": "The gradient of line series and of histogram bars. Empty draws no gradient. Scheme is for lines only.",
           "tier": "default",
           "schema": {
             "enum": [
               "none",
               "opacity",
-              "hue"
+              "hue",
+              "scheme"
             ]
           }
         },
@@ -2096,6 +2176,24 @@
               "always",
               "never"
             ]
+          }
+        },
+        {
+          "path": "custom.barWidthFactor",
+          "description": "The bar width of a bar series, as a part of the band (1 is the full band). Empty uses the panel option.",
+          "tier": "default",
+          "schema": {
+            "type": "number",
+            "minimum": 0.05,
+            "maximum": 1
+          }
+        },
+        {
+          "path": "custom.showValues",
+          "description": "On labels each point or bar of the field. Off draws no labels. The panel option sets the default.",
+          "tier": "default",
+          "schema": {
+            "type": "boolean"
           }
         },
         {
@@ -2808,6 +2906,14 @@
           }
         },
         {
+          "path": "legend.enableFacetedFilter",
+          "description": "Enable filter to display series based on labels or names",
+          "tier": "default",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
           "path": "animation.enabled",
           "description": "Advanced. Animate on load and update. Off by default; costly on large datasets",
           "tier": "advanced",
@@ -3012,6 +3118,7 @@
           "tier": "default",
           "schema": {
             "enum": [
+              "constant",
               "negative-Y"
             ]
           }
@@ -3043,6 +3150,23 @@
         {
           "path": "custom.spanNulls",
           "description": "Draw the line across null values. Applies to line series.",
+          "tier": "default",
+          "default": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              }
+            ]
+          }
+        },
+        {
+          "path": "custom.insertNulls",
+          "description": "Show a gap where the time between values is more than the threshold. Applies to line series.",
           "tier": "default",
           "default": false,
           "schema": {
@@ -3147,13 +3271,14 @@
         },
         {
           "path": "custom.gradientMode",
-          "description": "The gradient of line series and of histogram bars. Empty and Scheme draw no gradient.",
+          "description": "The gradient of line series and of histogram bars. Empty draws no gradient. Scheme is for lines only.",
           "tier": "default",
           "schema": {
             "enum": [
               "none",
               "opacity",
-              "hue"
+              "hue",
+              "scheme"
             ]
           },
           "core": {
@@ -3181,6 +3306,24 @@
               "always",
               "never"
             ]
+          }
+        },
+        {
+          "path": "custom.barWidthFactor",
+          "description": "The bar width of a bar series, as a part of the band (1 is the full band). Empty uses the panel option.",
+          "tier": "default",
+          "schema": {
+            "type": "number",
+            "minimum": 0.05,
+            "maximum": 1
+          }
+        },
+        {
+          "path": "custom.showValues",
+          "description": "On labels each point or bar of the field. Off draws no labels. The panel option sets the default.",
+          "tier": "default",
+          "schema": {
+            "type": "boolean"
           }
         },
         {
@@ -3976,6 +4119,14 @@
           }
         },
         {
+          "path": "legend.enableFacetedFilter",
+          "description": "Enable filter to display series based on labels or names",
+          "tier": "default",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
           "path": "text.valueSize",
           "description": "The font size of the value text, in pixels. Empty picks a size.",
           "tier": "default",
@@ -4223,6 +4374,7 @@
           "tier": "default",
           "schema": {
             "enum": [
+              "constant",
               "negative-Y"
             ]
           }
@@ -4254,6 +4406,23 @@
         {
           "path": "custom.spanNulls",
           "description": "Draw the line across null values. Applies to line series.",
+          "tier": "default",
+          "default": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              }
+            ]
+          }
+        },
+        {
+          "path": "custom.insertNulls",
+          "description": "Show a gap where the time between values is more than the threshold. Applies to line series.",
           "tier": "default",
           "default": false,
           "schema": {
@@ -4346,13 +4515,14 @@
         },
         {
           "path": "custom.gradientMode",
-          "description": "The gradient of line series and of histogram bars. Empty and Scheme draw no gradient.",
+          "description": "The gradient of line series and of histogram bars. Empty draws no gradient. Scheme is for lines only.",
           "tier": "default",
           "schema": {
             "enum": [
               "none",
               "opacity",
-              "hue"
+              "hue",
+              "scheme"
             ]
           }
         },
@@ -4376,6 +4546,24 @@
               "always",
               "never"
             ]
+          }
+        },
+        {
+          "path": "custom.barWidthFactor",
+          "description": "The bar width of a bar series, as a part of the band (1 is the full band). Empty uses the panel option.",
+          "tier": "default",
+          "schema": {
+            "type": "number",
+            "minimum": 0.05,
+            "maximum": 1
+          }
+        },
+        {
+          "path": "custom.showValues",
+          "description": "On labels each point or bar of the field. Off draws no labels. The panel option sets the default.",
+          "tier": "default",
+          "schema": {
+            "type": "boolean"
           }
         },
         {
@@ -5147,6 +5335,14 @@
           }
         },
         {
+          "path": "legend.enableFacetedFilter",
+          "description": "Enable filter to display series based on labels or names",
+          "tier": "default",
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
           "path": "text.valueSize",
           "description": "The font size of the value text, in pixels. Empty picks a size.",
           "tier": "default",
@@ -5354,6 +5550,7 @@
           "tier": "default",
           "schema": {
             "enum": [
+              "constant",
               "negative-Y"
             ]
           }
@@ -5385,6 +5582,23 @@
         {
           "path": "custom.spanNulls",
           "description": "Draw the line across null values. Applies to line series.",
+          "tier": "default",
+          "default": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              }
+            ]
+          }
+        },
+        {
+          "path": "custom.insertNulls",
+          "description": "Show a gap where the time between values is more than the threshold. Applies to line series.",
           "tier": "default",
           "default": false,
           "schema": {
@@ -5477,13 +5691,14 @@
         },
         {
           "path": "custom.gradientMode",
-          "description": "The gradient of line series and of histogram bars. Empty and Scheme draw no gradient.",
+          "description": "The gradient of line series and of histogram bars. Empty draws no gradient. Scheme is for lines only.",
           "tier": "default",
           "schema": {
             "enum": [
               "none",
               "opacity",
-              "hue"
+              "hue",
+              "scheme"
             ]
           }
         },
@@ -5507,6 +5722,24 @@
               "always",
               "never"
             ]
+          }
+        },
+        {
+          "path": "custom.barWidthFactor",
+          "description": "The bar width of a bar series, as a part of the band (1 is the full band). Empty uses the panel option.",
+          "tier": "default",
+          "schema": {
+            "type": "number",
+            "minimum": 0.05,
+            "maximum": 1
+          }
+        },
+        {
+          "path": "custom.showValues",
+          "description": "On labels each point or bar of the field. Off draws no labels. The panel option sets the default.",
+          "tier": "default",
+          "schema": {
+            "type": "boolean"
           }
         },
         {
@@ -6498,7 +6731,7 @@
       "fieldConfig": [
         {
           "path": "custom.hideFrom",
-          "description": "Series: Hide in area",
+          "description": "Viz hides a slice only when a \"Fields with name\" override names the slice. The name is the display name of the slice, or the name of its field when only one slice comes from that field. A default, or an override with another matcher, hides nothing.",
           "tier": "default",
           "default": {
             "tooltip": false,
@@ -7238,7 +7471,7 @@
       "fieldConfig": [
         {
           "path": "custom.hideFrom",
-          "description": "Series: Hide in area",
+          "description": "Viz hides a slice only when a \"Fields with name\" override names the slice. The name is the display name of the slice, or the name of its field when only one slice comes from that field. A default, or an override with another matcher, hides nothing.",
           "tier": "default",
           "default": {
             "tooltip": false,
@@ -12496,6 +12729,229 @@
     "treemap": {
       "options": [
         {
+          "path": "hierarchyLevels",
+          "description": "The fields or labels that make the levels, top level first. Empty: each text field is a level, in field order.",
+          "tier": "default",
+          "default": [],
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "path": "hierarchyLeafDepth",
+          "description": "The number of levels that the treemap shows at one time. Click a parent to see the levels below it.",
+          "tier": "default",
+          "default": 5,
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          }
+        },
+        {
+          "path": "sort",
+          "description": "Descending: the largest node is first. None: the nodes keep the order of the data on each refresh.",
+          "tier": "default",
+          "default": "desc",
+          "schema": {
+            "enum": [
+              "desc",
+              "asc",
+              "none"
+            ]
+          }
+        },
+        {
+          "path": "displayLabels",
+          "description": "The text on each node. The value has the unit of the field. The percent is the share of the total.",
+          "tier": "default",
+          "default": "name",
+          "schema": {
+            "anyOf": [
+              {
+                "enum": [
+                  "percent",
+                  "name",
+                  "value"
+                ]
+              },
+              {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "percent",
+                    "name",
+                    "value"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "path": "reduceOptions.values",
+          "description": "Calculate a single value per column or series or show each row",
+          "tier": "default",
+          "default": false,
+          "schema": {
+            "enum": [
+              false,
+              true
+            ]
+          }
+        },
+        {
+          "path": "reduceOptions.calcs",
+          "description": "Choose a reducer function / calculation",
+          "tier": "default",
+          "default": [
+            "lastNotNull"
+          ],
+          "schema": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "lastNotNull",
+                "last",
+                "firstNotNull",
+                "first",
+                "min",
+                "max",
+                "mean",
+                "median",
+                "variance",
+                "stdDev",
+                "sum",
+                "count",
+                "countAll",
+                "range",
+                "delta",
+                "step",
+                "diff",
+                "logmin",
+                "allIsZero",
+                "allIsNull",
+                "changeCount",
+                "distinctCount",
+                "diffperc",
+                "allValues",
+                "uniqueValues",
+                "p1",
+                "p2",
+                "p3",
+                "p4",
+                "p5",
+                "p6",
+                "p7",
+                "p8",
+                "p9",
+                "p10",
+                "p11",
+                "p12",
+                "p13",
+                "p14",
+                "p15",
+                "p16",
+                "p17",
+                "p18",
+                "p19",
+                "p20",
+                "p21",
+                "p22",
+                "p23",
+                "p24",
+                "p25",
+                "p26",
+                "p27",
+                "p28",
+                "p29",
+                "p30",
+                "p31",
+                "p32",
+                "p33",
+                "p34",
+                "p35",
+                "p36",
+                "p37",
+                "p38",
+                "p39",
+                "p40",
+                "p41",
+                "p42",
+                "p43",
+                "p44",
+                "p45",
+                "p46",
+                "p47",
+                "p48",
+                "p49",
+                "p50",
+                "p51",
+                "p52",
+                "p53",
+                "p54",
+                "p55",
+                "p56",
+                "p57",
+                "p58",
+                "p59",
+                "p60",
+                "p61",
+                "p62",
+                "p63",
+                "p64",
+                "p65",
+                "p66",
+                "p67",
+                "p68",
+                "p69",
+                "p70",
+                "p71",
+                "p72",
+                "p73",
+                "p74",
+                "p75",
+                "p76",
+                "p77",
+                "p78",
+                "p79",
+                "p80",
+                "p81",
+                "p82",
+                "p83",
+                "p84",
+                "p85",
+                "p86",
+                "p87",
+                "p88",
+                "p89",
+                "p90",
+                "p91",
+                "p92",
+                "p93",
+                "p94",
+                "p95",
+                "p96",
+                "p97",
+                "p98",
+                "p99"
+              ]
+            }
+          }
+        },
+        {
+          "path": "reduceOptions.fields",
+          "description": "Select the fields that should be included in the panel",
+          "tier": "default",
+          "default": "",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
           "path": "legend.showLegend",
           "description": "Show the legend.",
           "tier": "default",
@@ -13075,6 +13531,218 @@
     },
     "sunburst": {
       "options": [
+        {
+          "path": "hierarchyLevels",
+          "description": "The fields or labels that make the levels, top level first. Empty: each text field is a level, in field order.",
+          "tier": "default",
+          "default": [],
+          "schema": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "path": "sort",
+          "description": "Descending: the largest node is first. None: the nodes keep the order of the data on each refresh.",
+          "tier": "default",
+          "default": "desc",
+          "schema": {
+            "enum": [
+              "desc",
+              "asc",
+              "none"
+            ]
+          }
+        },
+        {
+          "path": "displayLabels",
+          "description": "The text on each node. The value has the unit of the field. The percent is the share of the total.",
+          "tier": "default",
+          "default": "name",
+          "schema": {
+            "anyOf": [
+              {
+                "enum": [
+                  "percent",
+                  "name",
+                  "value"
+                ]
+              },
+              {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "percent",
+                    "name",
+                    "value"
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "path": "reduceOptions.values",
+          "description": "Calculate a single value per column or series or show each row",
+          "tier": "default",
+          "default": false,
+          "schema": {
+            "enum": [
+              false,
+              true
+            ]
+          }
+        },
+        {
+          "path": "reduceOptions.calcs",
+          "description": "Choose a reducer function / calculation",
+          "tier": "default",
+          "default": [
+            "lastNotNull"
+          ],
+          "schema": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "lastNotNull",
+                "last",
+                "firstNotNull",
+                "first",
+                "min",
+                "max",
+                "mean",
+                "median",
+                "variance",
+                "stdDev",
+                "sum",
+                "count",
+                "countAll",
+                "range",
+                "delta",
+                "step",
+                "diff",
+                "logmin",
+                "allIsZero",
+                "allIsNull",
+                "changeCount",
+                "distinctCount",
+                "diffperc",
+                "allValues",
+                "uniqueValues",
+                "p1",
+                "p2",
+                "p3",
+                "p4",
+                "p5",
+                "p6",
+                "p7",
+                "p8",
+                "p9",
+                "p10",
+                "p11",
+                "p12",
+                "p13",
+                "p14",
+                "p15",
+                "p16",
+                "p17",
+                "p18",
+                "p19",
+                "p20",
+                "p21",
+                "p22",
+                "p23",
+                "p24",
+                "p25",
+                "p26",
+                "p27",
+                "p28",
+                "p29",
+                "p30",
+                "p31",
+                "p32",
+                "p33",
+                "p34",
+                "p35",
+                "p36",
+                "p37",
+                "p38",
+                "p39",
+                "p40",
+                "p41",
+                "p42",
+                "p43",
+                "p44",
+                "p45",
+                "p46",
+                "p47",
+                "p48",
+                "p49",
+                "p50",
+                "p51",
+                "p52",
+                "p53",
+                "p54",
+                "p55",
+                "p56",
+                "p57",
+                "p58",
+                "p59",
+                "p60",
+                "p61",
+                "p62",
+                "p63",
+                "p64",
+                "p65",
+                "p66",
+                "p67",
+                "p68",
+                "p69",
+                "p70",
+                "p71",
+                "p72",
+                "p73",
+                "p74",
+                "p75",
+                "p76",
+                "p77",
+                "p78",
+                "p79",
+                "p80",
+                "p81",
+                "p82",
+                "p83",
+                "p84",
+                "p85",
+                "p86",
+                "p87",
+                "p88",
+                "p89",
+                "p90",
+                "p91",
+                "p92",
+                "p93",
+                "p94",
+                "p95",
+                "p96",
+                "p97",
+                "p98",
+                "p99"
+              ]
+            }
+          }
+        },
+        {
+          "path": "reduceOptions.fields",
+          "description": "Select the fields that should be included in the panel",
+          "tier": "default",
+          "default": "",
+          "schema": {
+            "type": "string"
+          }
+        },
         {
           "path": "legend.showLegend",
           "description": "Show the legend.",
