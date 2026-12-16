@@ -83,7 +83,7 @@ The Docker image defaults to SSE, so pass `-t stdio` to override it, and `-i` to
         "--rm",
         "-i",
         "--add-host",
-        "host.docker.internal=host-gateway",
+        "host.docker.internal:host-gateway",
         "-e",
         "GRAFANA_URL",
         "-e",
@@ -101,7 +101,7 @@ The Docker image defaults to SSE, so pass `-t stdio` to override it, and `-i` to
 }
 ```
 
-Inside the container, `localhost` refers to the container itself, so the example uses `host.docker.internal` to reach Grafana on your machine. Docker Desktop resolves this hostname automatically, and `--add-host` maps it on Linux with Docker Engine. If Grafana runs elsewhere, use its URL and drop the `--add-host` arguments.
+Inside the container, `localhost` refers to the container itself, so the example uses `host.docker.internal` to reach Grafana on your machine. The `--add-host` arguments map that hostname on Linux with Docker Engine. Drop them if you use Docker Desktop or connect to a remote Grafana instance.
 
 ## Add optional environment variables
 

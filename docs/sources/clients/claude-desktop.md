@@ -107,7 +107,7 @@ To run the server in Docker, use this configuration. The `-t stdio` argument ove
         "--rm",
         "-i",
         "--add-host",
-        "host.docker.internal=host-gateway",
+        "host.docker.internal:host-gateway",
         "-e",
         "GRAFANA_URL",
         "-e",
@@ -124,6 +124,8 @@ To run the server in Docker, use this configuration. The `-t stdio` argument ove
   }
 }
 ```
+
+The `--add-host` arguments map `host.docker.internal` to your machine on Linux with Docker Engine. Drop them if you use Docker Desktop or connect to a remote Grafana instance.
 
 ## Debug mode
 
