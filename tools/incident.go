@@ -59,6 +59,7 @@ type ListIncidentsParams struct {
 	Drill               bool   `json:"drill" jsonschema:"description=Whether to include drill incidents"`
 	Status              string `json:"status" jsonschema:"description=The status of the incidents to include. Valid values: 'active'\\, 'resolved'"`
 	IncludeCustomFields bool   `json:"includeCustomFields" jsonschema:"description=Whether to include each incident's custom field values. Off by default because it costs an extra request and makes the response considerably larger"`
+	Cursor              string `json:"cursor,omitempty" jsonschema:"description=nextCursor from a previous call\\, to get the next page. Keep the other arguments the same"`
 }
 
 type incidentPreviewSummary struct {
@@ -76,6 +77,8 @@ type incidentPreviewSummary struct {
 type ListIncidentsResult struct {
 	Incidents []incidentPreviewSummary `json:"incidents"`
 	HasMore   bool                     `json:"hasMore"`
+	// NextCursor is set when HasMore is true; pass it back as cursor for the next page.
+	NextCursor string `json:"nextCursor,omitempty"`
 }
 
 // summarizeIncidentPreviews trims incident previews down to the fields worth
@@ -124,6 +127,7 @@ func listIncidents(ctx context.Context, args ListIncidentsParams) (*ListIncident
 			OrderDirection: "DESC",
 			Limit:          limit,
 		},
+		Cursor:                   incident.Cursor{NextValue: args.Cursor},
 		IncludeCustomFieldValues: args.IncludeCustomFields,
 	})
 	if err != nil {
@@ -141,15 +145,19 @@ func listIncidents(ctx context.Context, args ListIncidentsParams) (*ListIncident
 		customFieldsByUUID = indexIncidentCustomFields(fields)
 	}
 
-	return &ListIncidentsResult{
+	result := &ListIncidentsResult{
 		Incidents: summarizeIncidentPreviews(incidents.IncidentPreviews, customFieldsByUUID),
 		HasMore:   incidents.Cursor.HasMore,
-	}, nil
+	}
+	if result.HasMore {
+		result.NextCursor = incidents.Cursor.NextValue
+	}
+	return result, nil
 }
 
 var ListIncidents = mcpgrafana.MustTool(
 	"list_incidents",
-	"List Grafana incidents. Allows filtering by status ('active', 'resolved') and optionally including drill incidents. Returns a preview list with basic details, and custom field values if requested.",
+	"List Grafana incidents. Allows filtering by status ('active', 'resolved') and optionally including drill incidents. Returns a preview list with basic details, and custom field values if requested. When hasMore is true, pass nextCursor as cursor to get the next page.",
 	listIncidents,
 	mcpgrafana.WithTitleAnnotation("List incidents"),
 	mcpgrafana.WithIdempotentHintAnnotation(true),
