@@ -994,6 +994,13 @@ Forwarded headers are merged with any headers defined in `GRAFANA_EXTRA_HEADERS`
 
 Trace context headers (`traceparent`, `tracestate`, `baggage`) are the exception: the server propagates trace context itself, so a forwarded value never overrides the one it injects. See [observability](docs/sources/developer/observability-metrics-and-tracing.md#trace-context-propagation).
 
+**Example: run each call as the signed-in user.** If the proxy puts a signed user JWT in a header, forward that header and run in [per-user mode](#cli-flags-reference) so no call falls back to a shared service account. Grafana's JWT authentication then verifies the JWT and applies the user's own role. See [Run as the signed-in user behind an OAuth proxy](docs/sources/configure/command-line-flags.md#run-as-the-signed-in-user-behind-an-oauth-proxy) for the full setup:
+
+```sh
+GRAFANA_FORWARD_HEADERS=X-JWT-Assertion
+mcp-grafana -t streamable-http --require-user-credentials --user-identity-headers X-JWT-Assertion
+```
+
 2. You have several options to install `mcp-grafana`:
 
    - **uvx (recommended)**: If you have [uv](https://docs.astral.sh/uv/getting-started/installation/) installed, no extra setup is needed — `uvx` will automatically download and run the server:
