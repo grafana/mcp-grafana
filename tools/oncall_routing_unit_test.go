@@ -227,6 +227,7 @@ func TestListOnCallOutgoingWebhooksPublicAPI(t *testing.T) {
 			"http_method":          "POST",
 			"is_webhook_enabled":   true,
 			"integration_filter":   []string{"INT1", "INT2"},
+			"schedule_filter":      []string{"SCHED1"},
 			"url":                  "https://hooks.example/SECRETURLTOKEN",
 			"headers":              `{"X-Api-Key": "SECRETHEADER"}`,
 			"data":                 `{"token": "SECRETBODY"}`,
@@ -241,7 +242,7 @@ func TestListOnCallOutgoingWebhooksPublicAPI(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []*OnCallOutgoingWebhook{{
 		ID: "W1", Name: "Notify chat", TeamID: "T1", TriggerType: "escalation", Enabled: true,
-		IntegrationIDs: []string{"INT1", "INT2"},
+		IntegrationIDs: []string{"INT1", "INT2"}, ScheduleIDs: []string{"SCHED1"},
 	}}, result)
 	assertNoSecrets(t, result, "SECRETURLTOKEN", "SECRETHEADER", "SECRETBODY", "SECRETUSER", "SECRETPASSWORD", "SECRETBEARER", "SECRETTRIGGER", "hooks.example")
 }
@@ -285,12 +286,12 @@ func TestProxyListOnCallEscalationChains(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, detail, 1)
 	assert.Equal(t, []*OnCallEscalationPolicy{
-		{ID: "P1", Position: 1, Type: "wait", DurationSeconds: 300},
-		{ID: "P2", Position: 2, Type: "notify_persons", Important: true, UserIDs: []string{"U1"}},
-		{ID: "P3", Position: 3, Type: "notify_on_call_from_schedule", ScheduleID: "S1"},
-		{ID: "P4", Position: 4, Type: "trigger_webhook", WebhookID: "W1"},
-		{ID: "P5", Position: 5, Type: "notify_if_time_from_to", NotifyIfTimeFrom: "09:00:00", NotifyIfTimeTo: "17:00:00"},
-		{ID: "P6", Position: 6, Type: "step_99"},
+		{ID: "P1", Position: 0, Type: "wait", DurationSeconds: 300},
+		{ID: "P2", Position: 1, Type: "notify_persons", Important: true, UserIDs: []string{"U1"}},
+		{ID: "P3", Position: 2, Type: "notify_on_call_from_schedule", ScheduleID: "S1"},
+		{ID: "P4", Position: 3, Type: "trigger_webhook", WebhookID: "W1"},
+		{ID: "P5", Position: 4, Type: "notify_if_time_from_to", NotifyIfTimeFrom: "09:00:00", NotifyIfTimeTo: "17:00:00"},
+		{ID: "P6", Position: 5, Type: "step_99"},
 	}, detail[0].Policies)
 }
 
@@ -321,6 +322,8 @@ func TestProxyListOnCallIntegrations(t *testing.T) {
 		serveOnCallJSON(t, w, map[string]any{"results": []map[string]any{
 			{"id": "R_DEF", "alert_receive_channel": "INT1", "escalation_chain": "CH_DEF", "filtering_term": nil, "filtering_term_type": 0, "is_default": true},
 			{"id": "R1", "alert_receive_channel": "INT1", "escalation_chain": "CH1", "filtering_term": "severity=critical", "filtering_term_type": 1, "is_default": false},
+			{"id": "R2", "alert_receive_channel": "INT1", "escalation_chain": "CH1", "filtering_term": nil, "filtering_term_type": 2, "is_default": false,
+				"filtering_labels": []map[string]any{{"key": map[string]any{"id": "K1", "name": "env"}, "value": map[string]any{"id": "V1", "name": "prod"}}}},
 		}})
 	})
 	handle("GET escalation_chains/{id}/", func(w http.ResponseWriter, r *http.Request) {
@@ -341,7 +344,8 @@ func TestProxyListOnCallIntegrations(t *testing.T) {
 	assert.Equal(t, []*OnCallIntegration{{
 		ID: "INT1", Name: "Grafana Alerting", Type: "grafana_alerting",
 		Routes: []*OnCallRoute{
-			{ID: "R1", Position: 1, FilteringTerm: "severity=critical", FilteringTermType: "jinja2", EscalationChainID: "CH1", EscalationChainName: "Critical"},
+			{ID: "R1", Position: 0, FilteringTerm: "severity=critical", FilteringTermType: "jinja2", EscalationChainID: "CH1", EscalationChainName: "Critical"},
+			{ID: "R2", Position: 1, FilteringTermType: "labels", FilteringLabels: []string{"env:prod"}, EscalationChainID: "CH1", EscalationChainName: "Critical"},
 			{ID: "R_DEF", Position: 2, IsDefault: true, FilteringTermType: "regex", EscalationChainID: "CH_DEF", EscalationChainName: "Default"},
 		},
 	}}, detail)
@@ -358,7 +362,7 @@ func TestProxyListOnCallOutgoingWebhooks(t *testing.T) {
 			"name":                 "Notify chat",
 			"team":                 "T1",
 			"trigger_type":         "0",
-			"trigger_type_name":    "Escalation step",
+			"trigger_type_name":    "Manual or escalation step",
 			"is_webhook_enabled":   true,
 			"integration_filter":   []string{"INT1"},
 			"http_method":          "POST",
@@ -376,7 +380,7 @@ func TestProxyListOnCallOutgoingWebhooks(t *testing.T) {
 	result, err := proxyListOutgoingWebhooks(ctx, ListOnCallOutgoingWebhooksParams{Name: "chat"})
 	require.NoError(t, err)
 	assert.Equal(t, []*OnCallOutgoingWebhook{{
-		ID: "W1", Name: "Notify chat", TeamID: "T1", TriggerType: "Escalation step", Enabled: true,
+		ID: "W1", Name: "Notify chat", TeamID: "T1", TriggerType: "escalation", Enabled: true,
 		IntegrationIDs: []string{"INT1"},
 	}}, result)
 	assertNoSecrets(t, result, "SECRETURLTOKEN", "SECRETHEADER", "SECRETBODY", "SECRETUSER", "SECRETPASSWORD", "SECRETBEARER", "SECRETTRIGGER", "SECRETRESPONSE", "hooks.example")

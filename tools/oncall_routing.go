@@ -272,10 +272,11 @@ func proxyListEscalationChains(ctx context.Context, args ListOnCallEscalationCha
 			return nil, fmt.Errorf("listing policies of escalation chain %s: %w", args.ChainID, err)
 		}
 		// The API lists a chain's policies in escalation order but does not
-		// number them, so the position is the index in that list.
+		// number them, so the position is the index in that list, counted
+		// from 0 like the public API does.
 		policies := make([]*OnCallEscalationPolicy, 0, len(internal))
 		for i := range internal {
-			policies = append(policies, internal[i].toOnCallEscalationPolicy(i+1))
+			policies = append(policies, internal[i].toOnCallEscalationPolicy(i))
 		}
 		return []*OnCallEscalationChain{{ID: chain.ID, Name: chain.Name, TeamID: teamID(chain.Team), Policies: policies}}, nil
 	}
@@ -326,13 +327,16 @@ type OnCallIntegration struct {
 // Routes are tried in order and the default route, which has no filtering
 // term, comes last.
 type OnCallRoute struct {
-	ID                  string `json:"id"`
-	Position            int    `json:"position"`
-	IsDefault           bool   `json:"is_default,omitempty"`
-	FilteringTerm       string `json:"filtering_term,omitempty"`
-	FilteringTermType   string `json:"filtering_term_type,omitempty"`
-	EscalationChainID   string `json:"escalation_chain_id,omitempty"`
-	EscalationChainName string `json:"escalation_chain_name,omitempty"`
+	ID                string `json:"id"`
+	Position          int    `json:"position"`
+	IsDefault         bool   `json:"is_default,omitempty"`
+	FilteringTerm     string `json:"filtering_term,omitempty"`
+	FilteringTermType string `json:"filtering_term_type,omitempty"`
+	// FilteringLabels are the "key:value" labels a route of type labels
+	// matches on. Only the IRM plugin proxy reports them.
+	FilteringLabels     []string `json:"filtering_labels,omitempty"`
+	EscalationChainID   string   `json:"escalation_chain_id,omitempty"`
+	EscalationChainName string   `json:"escalation_chain_name,omitempty"`
 }
 
 func listOnCallIntegrations(ctx context.Context, args ListOnCallIntegrationsParams) ([]*OnCallIntegration, error) {
@@ -467,13 +471,17 @@ type onCallRouteInternal struct {
 	EscalationChain     string `json:"escalation_chain"`
 	FilteringTerm       string `json:"filtering_term"`
 	FilteringTermType   int    `json:"filtering_term_type"`
-	IsDefault           bool   `json:"is_default"`
+	FilteringLabels     []struct {
+		Key   struct{ Name string } `json:"key"`
+		Value struct{ Name string } `json:"value"`
+	} `json:"filtering_labels"`
+	IsDefault bool `json:"is_default"`
 }
 
 var internalFilteringTermTypes = map[int]string{0: "regex", 1: "jinja2", 2: "labels"}
 
 func (r *onCallRouteInternal) toOnCallRoute(position int) *OnCallRoute {
-	return &OnCallRoute{
+	route := &OnCallRoute{
 		ID:                r.ID,
 		Position:          position,
 		IsDefault:         r.IsDefault,
@@ -481,11 +489,16 @@ func (r *onCallRouteInternal) toOnCallRoute(position int) *OnCallRoute {
 		FilteringTermType: internalFilteringTermTypes[r.FilteringTermType],
 		EscalationChainID: r.EscalationChain,
 	}
+	for _, l := range r.FilteringLabels {
+		route.FilteringLabels = append(route.FilteringLabels, l.Key.Name+":"+l.Value.Name)
+	}
+	return route
 }
 
 // proxyListRoutes returns the routes of the given integrations. The API does
-// not number them, so positions follow the list order, with the default route
-// last because it is only used when no other route matches.
+// not number them, so positions follow the list order (counted from 0, like
+// the public API), with the default route last because it is only used when
+// no other route matches.
 func proxyListRoutes(ctx context.Context, client *oncallProxyClient, integrationIDs ...string) ([]onCallRouteInternal, error) {
 	params := url.Values{}
 	for _, id := range integrationIDs {
@@ -516,7 +529,7 @@ func proxyListIntegrations(ctx context.Context, args ListOnCallIntegrationsParam
 		}
 		routes := make([]*OnCallRoute, 0, len(internal))
 		for i := range internal {
-			routes = append(routes, internal[i].toOnCallRoute(i+1))
+			routes = append(routes, internal[i].toOnCallRoute(i))
 		}
 		// Chain names are a convenience: the IDs are enough if a name lookup fails.
 		names := map[string]string{}
@@ -591,8 +604,9 @@ type ListOnCallOutgoingWebhooksParams struct {
 }
 
 // OnCallOutgoingWebhook is an outgoing webhook, without its target URL,
-// headers, body or credentials. IntegrationIDs is empty when the webhook
-// applies to all integrations.
+// headers, body or credentials. IntegrationIDs and ScheduleIDs list what the
+// webhook is limited to, if anything. Only the public OnCall API reports
+// schedules.
 type OnCallOutgoingWebhook struct {
 	ID             string   `json:"id"`
 	Name           string   `json:"name"`
@@ -600,6 +614,7 @@ type OnCallOutgoingWebhook struct {
 	TriggerType    string   `json:"trigger_type"`
 	Enabled        bool     `json:"enabled"`
 	IntegrationIDs []string `json:"integration_ids,omitempty"`
+	ScheduleIDs    []string `json:"schedule_ids,omitempty"`
 }
 
 func listOnCallOutgoingWebhooks(ctx context.Context, args ListOnCallOutgoingWebhooksParams) ([]*OnCallOutgoingWebhook, error) {
@@ -633,6 +648,7 @@ func amixrListOutgoingWebhooks(ctx context.Context, args ListOnCallOutgoingWebho
 			TriggerType:    w.TriggerType,
 			Enabled:        w.IsWebhookEnabled,
 			IntegrationIDs: derefStrSlice(w.IntegrationFilter),
+			ScheduleIDs:    derefStrSlice(w.ScheduleFilter),
 		})
 	}
 	return result, nil
@@ -651,6 +667,13 @@ type onCallWebhookInternal struct {
 	IntegrationIDs   []string `json:"integration_filter"`
 }
 
+// internalWebhookTriggerTypes maps the internal API's trigger type numbers to
+// the names the public API uses.
+var internalWebhookTriggerTypes = []string{
+	"escalation", "alert group created", "acknowledge", "resolve", "silence",
+	"unsilence", "unresolve", "unacknowledge", "status change", "personal notification",
+}
+
 func proxyListOutgoingWebhooks(ctx context.Context, args ListOnCallOutgoingWebhooksParams) ([]*OnCallOutgoingWebhook, error) {
 	client, err := newOncallProxyClient(ctx)
 	if err != nil {
@@ -665,6 +688,9 @@ func proxyListOutgoingWebhooks(ctx context.Context, args ListOnCallOutgoingWebho
 	result := make([]*OnCallOutgoingWebhook, 0, len(internal))
 	for _, w := range internal {
 		triggerType := w.TriggerTypeName
+		if n, err := strconv.Atoi(w.TriggerType); err == nil && n >= 0 && n < len(internalWebhookTriggerTypes) {
+			triggerType = internalWebhookTriggerTypes[n]
+		}
 		if triggerType == "" {
 			triggerType = w.TriggerType
 		}
@@ -682,7 +708,7 @@ func proxyListOutgoingWebhooks(ctx context.Context, args ListOnCallOutgoingWebho
 
 var ListOnCallOutgoingWebhooks = mcpgrafana.MustTool(
 	"list_oncall_outgoing_webhooks",
-	"List Grafana OnCall outgoing webhooks, optionally filtered by name. Returns each webhook's ID, name, team ID, trigger type, whether it is enabled, and the IDs of the integrations it is limited to (empty means it applies to all integrations). Target URLs, headers and credentials are never returned. Supports pagination.",
+	"List Grafana OnCall outgoing webhooks, optionally filtered by name. Returns each webhook's ID, name, team ID, trigger type, whether it is enabled, and the IDs of the integrations and schedules it is limited to, if any. Target URLs, headers and credentials are never returned. Supports pagination.",
 	listOnCallOutgoingWebhooks,
 	mcpgrafana.WithTitleAnnotation("List OnCall outgoing webhooks"),
 	mcpgrafana.WithIdempotentHintAnnotation(true),
