@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -56,7 +57,7 @@ func newTempoBackend(ctx context.Context, datasourceUID string) (*tempoBackend, 
 }
 
 func tempoBackendForDatasource(ctx context.Context, uid string) (*tempoBackend, error) {
-	ds, err := datasource.ByUID(ctx, uid)
+	ds, err := datasource.Resolve(ctx, uid, "Tempo", func(t string) bool { return t == "tempo" })
 	if err != nil {
 		return nil, err
 	}
@@ -182,7 +183,7 @@ func tempoDefaultTimeBoundsNanos(params url.Values, start, end string) (url.Valu
 // Parameter structs for Tempo tools.
 
 type SearchTempoTracesParams struct {
-	DatasourceUID string `json:"datasourceUid" jsonschema:"required,description=UID of the tempo datasource to query"`
+	DatasourceUID string `json:"datasourceUid,omitempty" jsonschema:"description=UID of the tempo datasource to query. Omit to use the only or default Tempo datasource"`
 	Query         string `json:"query" jsonschema:"required,description=TraceQL query string"`
 	Start         string `json:"start,omitempty" jsonschema:"description=Start time for the search (RFC3339 format). If not provided will search the past 1 hour. If provided\\, must be before end."`
 	End           string `json:"end,omitempty" jsonschema:"description=End time for the search (RFC3339 format). If not provided will search the past 1 hour. If provided\\, must be after start."`
@@ -191,23 +192,24 @@ type SearchTempoTracesParams struct {
 }
 
 type QueryTempoMetricsParams struct {
-	DatasourceUID string `json:"datasourceUid" jsonschema:"required,description=UID of the tempo datasource to query"`
+	DatasourceUID string `json:"datasourceUid,omitempty" jsonschema:"description=UID of the tempo datasource to query. Omit to use the only or default Tempo datasource"`
 	Query         string `json:"query" jsonschema:"required,description=TraceQL metrics query of the form '{ <selector> } | <aggregation> [by (<attribute>)]'. Example: '{ } | quantile_over_time(span:duration\\, .99) by (span.name)'."`
 	Type          string `json:"type,omitempty" jsonschema:"enum=instant,enum=range,default=range,description=Query type: 'instant' returns a single value at the end of the time range; 'range' returns a time series. Default is 'range'."`
 	Start         string `json:"start,omitempty" jsonschema:"description=Start time (RFC3339 format). If not provided will search the past 1 hour."`
 	End           string `json:"end,omitempty" jsonschema:"description=End time (RFC3339 format). If not provided will search the past 1 hour."`
+	Step          string `json:"step,omitempty" jsonschema:"description=Range query resolution as a duration (e.g. '5m'). Defaults to 1/60 of the time range."`
 }
 
 type GetTempoTraceParams struct {
 	FocusSpanID   *string `json:"focus_span_id,omitempty" jsonschema:"description=Optional 16-character hexadecimal span ID to select initially. The full trace remains available."`
-	DatasourceUID string  `json:"datasourceUid" jsonschema:"required,description=UID of the tempo datasource to query"`
+	DatasourceUID string  `json:"datasourceUid,omitempty" jsonschema:"description=UID of the tempo datasource to query. Omit to use the only or default Tempo datasource"`
 	TraceID       string  `json:"trace_id" jsonschema:"required,description=Trace ID to retrieve"`
 	Start         string  `json:"start,omitempty" jsonschema:"description=Optional start of the trace search range in RFC3339 format. Must be provided with end. Narrowing the range makes the lookup much cheaper."`
 	End           string  `json:"end,omitempty" jsonschema:"description=Optional end of the trace search range in RFC3339 format. Must be provided with start."`
 }
 
 type DiffTempoTracesParams struct {
-	DatasourceUID  string `json:"datasourceUid" jsonschema:"required,description=UID of the tempo datasource to query"`
+	DatasourceUID  string `json:"datasourceUid,omitempty" jsonschema:"description=UID of the tempo datasource to query. Omit to use the only or default Tempo datasource"`
 	BaseTraceID    string `json:"base_trace_id" jsonschema:"required,description=Trace ID for the baseline trace"`
 	CompareTraceID string `json:"compare_trace_id" jsonschema:"required,description=Trace ID for the comparison trace"`
 	BaseStart      string `json:"base_start,omitempty" jsonschema:"description=Optional start of the baseline trace search range in RFC3339 format. Must be provided with base_end."`
@@ -218,14 +220,14 @@ type DiffTempoTracesParams struct {
 }
 
 type ListTempoAttributeNamesParams struct {
-	DatasourceUID string `json:"datasourceUid" jsonschema:"required,description=UID of the tempo datasource to query"`
+	DatasourceUID string `json:"datasourceUid,omitempty" jsonschema:"description=UID of the tempo datasource to query. Omit to use the only or default Tempo datasource"`
 	Scope         string `json:"scope,omitempty" jsonschema:"description=Scope to filter attributes by (span\\, resource\\, event\\, link\\, instrumentation). Strongly recommended — omitting scope returns all attributes across all scopes which can be very large (100K+ chars)."`
 	Start         string `json:"start,omitempty" jsonschema:"description=Start time for the search (RFC3339 format). If not provided will search the past 1 hour. If provided\\, must be before end."`
 	End           string `json:"end,omitempty" jsonschema:"description=End time for the search (RFC3339 format). If not provided will search the past 1 hour. If provided\\, must be after start."`
 }
 
 type ListTempoAttributeValuesParams struct {
-	DatasourceUID string `json:"datasourceUid" jsonschema:"required,description=UID of the tempo datasource to query"`
+	DatasourceUID string `json:"datasourceUid,omitempty" jsonschema:"description=UID of the tempo datasource to query. Omit to use the only or default Tempo datasource"`
 	Name          string `json:"name" jsonschema:"required,description=The attribute name to get values for (e.g. 'span.http.method'\\, 'resource.service.name')"`
 	FilterQuery   string `json:"filter-query,omitempty" jsonschema:"description=Filter query to apply to the attribute values. It can only have one spanset and only &&'ed conditions like { <cond> && <cond> && ... }. This is useful for filtering the values to a specific set of values."`
 	Start         string `json:"start,omitempty" jsonschema:"description=Start time for the search (RFC3339 format). If not provided will search the past 1 hour. If provided\\, must be before end."`
@@ -262,7 +264,7 @@ func searchTempoTraces(ctx context.Context, args SearchTempoTracesParams) (*mcp.
 		}
 		frames, err := backend.dsQuery(ctx, from, to, query)
 		if err != nil {
-			return mcpgrafana.NewToolResultError(err.Error()), nil
+			return mcpgrafana.NewToolResultError(annotateTempoRangeError(err.Error())), nil
 		}
 		traces, ok, err := tempoSearchFromFrames(frames)
 		if err != nil {
@@ -277,7 +279,7 @@ func searchTempoTraces(ctx context.Context, args SearchTempoTracesParams) (*mcp.
 		if err != nil {
 			return mcpgrafana.NewToolResultError(err.Error()), nil
 		}
-		return tempoToolResult(string(out), "search-results", "json"), nil
+		return tempoToolResult(tempoDefaultWindowNote(string(out), "traces", args.Start), "search-results", "json"), nil
 	}
 
 	params := url.Values{}
@@ -294,10 +296,71 @@ func searchTempoTraces(ctx context.Context, args SearchTempoTracesParams) (*mcp.
 
 	body, err := backend.doGet(ctx, "/api/search", params)
 	if err != nil {
-		return mcpgrafana.NewToolResultError(err.Error()), nil
+		return mcpgrafana.NewToolResultError(annotateTempoRangeError(err.Error())), nil
 	}
 
-	return tempoToolResult(tidyTempoSearchResults(body, limit), "search-results", "json"), nil
+	return tempoToolResult(tempoDefaultWindowNote(tidyTempoSearchResults(body, limit), "traces", args.Start), "search-results", "json"), nil
+}
+
+// annotateTempoRangeError explains Tempo's limit on the length of one search,
+// which it reports only as "range specified by start and end exceeds 168h0m0s".
+func annotateTempoRangeError(msg string) string {
+	if !strings.Contains(msg, "range specified by start and end exceeds") {
+		return msg
+	}
+	return msg + "\n\nTempo limits how long a time range one search may cover (its max_duration, 168h by default). Narrow start and end, or split the range into several searches."
+}
+
+// setTempoNote adds note to a JSON object body, after any note already there.
+// Bodies that are not JSON objects are returned unchanged.
+func setTempoNote(body, note string) string {
+	var resp map[string]any
+	if err := unmarshalTempoJSON(json.RawMessage(body), &resp); err != nil || resp == nil {
+		return body
+	}
+	if prev, ok := resp["note"].(string); ok && prev != "" {
+		note = prev + " " + note
+	}
+	resp["note"] = note
+	out, err := json.Marshal(resp)
+	if err != nil {
+		return body
+	}
+	return string(out)
+}
+
+// tempoResultEmpty reports whether the JSON object body has no entries under
+// key, which may hold an array or, in Tempo's LLM format, an object such as
+// {"string": [...]}. Bodies it cannot parse count as not empty.
+func tempoResultEmpty(body, key string) bool {
+	var resp map[string]any
+	if err := json.Unmarshal([]byte(body), &resp); err != nil || resp == nil {
+		return false
+	}
+	switch v := resp[key].(type) {
+	case nil:
+		return true
+	case []any:
+		return len(v) == 0
+	case map[string]any:
+		for _, entries := range v {
+			if list, ok := entries.([]any); !ok || len(list) > 0 {
+				return false
+			}
+		}
+		return true
+	default:
+		return false
+	}
+}
+
+// tempoDefaultWindowNote adds defaultWindowNote to body when key holds no
+// entries and the call left start unset, so searched only the last hour.
+func tempoDefaultWindowNote(body, key, start string) string {
+	if start != "" || !tempoResultEmpty(body, key) {
+		return body
+	}
+	return setTempoNote(body, defaultWindowNote("start"))
 }
 
 // tempoDefaultSearchLimit matches Tempo's own default search limit.
@@ -348,6 +411,17 @@ func queryTempoMetrics(ctx context.Context, args QueryTempoMetricsParams) (*mcp.
 	if queryType == "" {
 		queryType = "range"
 	}
+	if args.Step != "" {
+		if d, err := time.ParseDuration(args.Step); err != nil || d <= 0 {
+			return mcpgrafana.NewToolResultError(fmt.Sprintf("invalid step %q: must be a positive duration such as '30s', '5m' or '24h'", args.Step)), nil
+		}
+	} else if queryType == "range" {
+		from, to, err := tempoTimeRange(args.Start, args.End)
+		if err != nil {
+			return mcpgrafana.NewToolResultError(err.Error()), nil
+		}
+		args.Step = tempoDefaultStep(from, to)
+	}
 
 	since := tempoDSQueryMetricsSince
 	if queryType == "instant" {
@@ -363,7 +437,11 @@ func queryTempoMetrics(ctx context.Context, args QueryTempoMetricsParams) (*mcp.
 		}
 		// Grafana runs the query as a search unless it recognises a metrics
 		// function; tableType keeps that search from failing on a nil table type.
-		frames, err := backend.dsQuery(ctx, from, to, map[string]any{"queryType": "traceql", "query": args.Query, "metricsQueryType": queryType, "tableType": "traces"})
+		query := map[string]any{"queryType": "traceql", "query": args.Query, "metricsQueryType": queryType, "tableType": "traces"}
+		if args.Step != "" {
+			query["step"] = args.Step
+		}
+		frames, err := backend.dsQuery(ctx, from, to, query)
 		if err != nil {
 			return mcpgrafana.NewToolResultError(annotateTraceQLParseError(err.Error())), nil
 		}
@@ -374,11 +452,14 @@ func queryTempoMetrics(ctx context.Context, args QueryTempoMetricsParams) (*mcp.
 		if err != nil {
 			return mcpgrafana.NewToolResultError(err.Error()), nil
 		}
-		return tempoToolResult(string(out), "metrics-"+queryType, "json"), nil
+		return tempoToolResult(tempoMetricsNotes(string(out), args), "metrics-"+queryType, "json"), nil
 	}
 
 	params := url.Values{}
 	params.Set("q", args.Query)
+	if args.Step != "" {
+		params.Set("step", args.Step)
+	}
 
 	params, err = tempoDefaultTimeBoundsNanos(params, args.Start, args.End)
 	if err != nil {
@@ -403,7 +484,36 @@ func queryTempoMetrics(ctx context.Context, args QueryTempoMetricsParams) (*mcp.
 		return mcpgrafana.NewToolResultError(annotateTraceQLParseError(err.Error())), nil
 	}
 
-	return tempoToolResult(body, resultType, "json"), nil
+	return tempoToolResult(tempoMetricsNotes(body, args), resultType, "json"), nil
+}
+
+// tempoDefaultStepPoints is how many points a range query returns per series
+// when the caller gives no step. Tempo's own default is much finer (a 5s step
+// for half an hour), which makes results hundreds of kilobytes.
+const tempoDefaultStepPoints = 60
+
+// tempoDefaultStep returns a step that splits the range into about
+// tempoDefaultStepPoints points, in whole seconds and at least one second.
+func tempoDefaultStep(from, to time.Time) string {
+	return fmt.Sprintf("%ds", max(int64(to.Sub(from)/time.Second)/tempoDefaultStepPoints, 1))
+}
+
+// tempoHistogramFuncPattern matches the TraceQL metrics functions that bucket
+// values into a histogram.
+var tempoHistogramFuncPattern = regexp.MustCompile(`\b(quantile|histogram)_over_time\s*\(`)
+
+// tempoMetricsNotes explains an empty metrics result. Tempo builds
+// quantile_over_time and histogram_over_time from integer histograms, and
+// returns no series at all when the attribute holds floating-point values
+// (seen on Tempo 2.10), while avg_over_time over the same spans works.
+func tempoMetricsNotes(body string, args QueryTempoMetricsParams) string {
+	if !tempoResultEmpty(body, "series") {
+		return body
+	}
+	if tempoHistogramFuncPattern.MatchString(args.Query) {
+		body = setTempoNote(body, "If no spans matched, check the selector and time range. If the attribute holds floating-point values, Tempo returns no series for quantile_over_time and histogram_over_time over it, while avg_over_time, min_over_time and max_over_time work.")
+	}
+	return tempoDefaultWindowNote(body, "series", args.Start)
 }
 
 // annotateTraceQLParseError appends a worked example to a Tempo parse error.
@@ -435,6 +545,7 @@ func getTempoTrace(ctx context.Context, args GetTempoTraceParams) (*mcp.CallTool
 	if err != nil {
 		return mcpgrafana.NewToolResultError(err.Error()), nil
 	}
+	args.DatasourceUID = backend.dsUID
 
 	start, end, err := parseOptionalTimeRange(args.Start, args.End, "start", "end")
 	if err != nil {
@@ -625,7 +736,12 @@ func listTempoAttributeValues(ctx context.Context, args ListTempoAttributeValues
 		return mcpgrafana.NewToolResultError(err.Error()), nil
 	}
 
-	return tempoToolResult(body, "attribute-values", "json"), nil
+	if (args.Start != "" || args.End != "") && !tempoResultEmpty(body, "tagValues") {
+		// Tempo picks whole blocks that overlap the range and returns every
+		// value in them, so values from just outside it show up too.
+		body = setTempoNote(body, fmt.Sprintf("Values come from whole storage blocks overlapping the time range, so some may only occur shortly outside it. To confirm which occur within it exactly, run query_tempo_metrics with '{ } | count_over_time() by (%s)' over the same range.", args.Name))
+	}
+	return tempoToolResult(tempoDefaultWindowNote(body, "tagValues", args.Start), "attribute-values", "json"), nil
 }
 
 // traceQLDocs holds the static TraceQL reference documentation, keyed by topic.

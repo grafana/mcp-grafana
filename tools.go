@@ -265,8 +265,12 @@ func isIntegerKind(kind reflect.Kind) bool {
 	return false
 }
 
+var jsonUnmarshalerType = reflect.TypeFor[json.Unmarshaler]()
+
 // collectStringSliceFieldNames returns the set of JSON field names that map to
-// []string (or pointer-to-[]string) types.
+// []string (or pointer-to-[]string) types, or to slices of a type that decodes
+// itself from JSON (such as a selector that accepts a string), so that a lone
+// value sent for a list can be wrapped in one.
 func collectStringSliceFieldNames(structType reflect.Type) map[string]bool {
 	fields := make(map[string]bool)
 	for _, f := range reflect.VisibleFields(structType) {
@@ -277,7 +281,7 @@ func collectStringSliceFieldNames(structType reflect.Type) map[string]bool {
 		if ft.Kind() == reflect.Pointer {
 			ft = ft.Elem()
 		}
-		if ft.Kind() == reflect.Slice && ft.Elem().Kind() == reflect.String {
+		if ft.Kind() == reflect.Slice && (ft.Elem().Kind() == reflect.String || reflect.PointerTo(ft.Elem()).Implements(jsonUnmarshalerType)) {
 			name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 			if name == "-" {
 				continue
@@ -365,6 +369,15 @@ func ConvertTool[T any, R any](name, description string, toolHandler ToolHandler
 
 		if config.IncludeArgumentsInSpans {
 			span.SetAttributes(attribute.String("gen_ai.tool.call.arguments", string(argBytes)))
+		}
+
+		// Rename guessed argument names, such as traceId for trace_id, to the
+		// property they stand for before the unknown-key check rejects them.
+		var rawArgs map[string]json.RawMessage
+		if json.Unmarshal(argBytes, &rawArgs) == nil && resolveArgumentAliases(rawArgs, properties) {
+			if b, err := json.Marshal(rawArgs); err == nil {
+				argBytes = b
+			}
 		}
 
 		// Unmarshal arguments to a map for unknown-key validation.
