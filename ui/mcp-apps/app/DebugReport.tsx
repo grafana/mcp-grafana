@@ -196,3 +196,19 @@ export function DebugReport({ onDownload }: { onDownload: (dataValues: boolean) 
     </div>
   );
 }
+
+const placeholderClass = css({ visibility: 'hidden' });
+
+/**
+ * The space of the Download debug report button before the first final state (state.46), so Save does not move when
+ * the button comes. It has the markup of the button, but no one sees, reads, focuses or clicks it.
+ */
+export function DebugReportPlaceholder() {
+  return (
+    <div aria-hidden="true" inert className={placeholderClass} data-testid="debug-report-placeholder">
+      <Button type="button" variant="secondary" size="xs" className={getPickerStyles().trigger} tabIndex={-1}>
+        <Bug size={12} aria-hidden="true" />
+      </Button>
+    </div>
+  );
+}

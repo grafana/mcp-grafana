@@ -24,9 +24,11 @@ afterEach(() => {
 
 type Call = { name: string; arguments: Record<string, unknown> };
 type Options = {
-  toolbarStart: HTMLElement; toolbarEnd: HTMLElement;
+  toolbarStart: HTMLElement;
+  toolbarEnd: HTMLElement;
   onRefresh: (request: { id: string; cause: 'refresh' }) => void;
   onMessage: (request: unknown) => void;
+  onState: (state: unknown) => void;
 };
 
 const lineArgs = readVizFixture('prometheus-line', 'args.json');
@@ -123,10 +125,36 @@ const targetHits = (target: { dashboardUid?: string; folderUid?: string }) => [
 ];
 
 describe('Save control (save.58, fixtures.37)', () => {
-  it('shows at the end of the toolbar for a result whose save is available, with the chart picker at the start', async () => {
+  it('shows at the end of the toolbar for a result whose save is available, the picker at the start', async () => {
     const { options } = await view(tools(), withSave(true));
     expect(within(options.toolbarStart).getAllByRole('button').map((b) => b.textContent)).toEqual(['Time series']);
-    expect(within(options.toolbarEnd).getAllByRole('button')[0].textContent).toBe('Save');
+    expect(within(options.toolbarEnd).getAllByRole('button').map((b) => b.textContent)).toEqual(['Save']);
+  });
+
+  it('keeps its place when Download debug report comes: the space of the button is there from the start', async () => {
+    const { options } = await view(tools(), withSave(true));
+    const slot = options.toolbarEnd;
+    // Before the first final state: Save, then a space that no one sees, reads or focuses (state.46).
+    const placeholder = within(options.toolbarEnd).getByTestId('debug-report-placeholder');
+    expect(slot.childElementCount).toBe(2);
+    expect(slot.lastElementChild).toBe(placeholder);
+    expect(placeholder.getAttribute('aria-hidden')).toBe('true');
+    expect(placeholder.hasAttribute('inert')).toBe(true);
+    expect(within(options.toolbarEnd).getAllByRole('button').map((b) => b.textContent)).toEqual(['Save']);
+
+    act(() => options.onState({ state: 'ready', notices: [] }));
+    expect(slot.childElementCount).toBe(2);
+    expect(within(options.toolbarEnd).queryByTestId('debug-report-placeholder')).toBeNull();
+    expect(slot.firstElementChild!.contains(saveButton())).toBe(true);
+  });
+
+  it('comes before Download debug report, which ends the toolbar (renderer.113)', async () => {
+    const { options } = await view(tools(), withSave(true));
+    act(() => options.onState({ state: 'ready', notices: [] }));
+    const names = within(options.toolbarEnd)
+      .getAllByRole('button')
+      .map((b) => b.getAttribute('aria-label') ?? b.textContent);
+    expect(names).toEqual(['Save', 'Download debug report']);
   });
 
   it.each([

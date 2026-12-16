@@ -69,7 +69,11 @@ async function view({
   });
   render(<GrafanaApplication host={host} />);
   await waitFor(() => expect(renderer.render).toHaveBeenCalledTimes(1));
-  const options = renderer.render.mock.calls[0][2] as { toolbarStart: HTMLElement; toolbarEnd: HTMLElement; onState: (s: unknown) => void };
+  const options = renderer.render.mock.calls[0][2] as {
+    toolbarStart: HTMLElement;
+    toolbarEnd: HTMLElement;
+    onState: (s: unknown) => void;
+  };
   document.body.append(options.toolbarStart, options.toolbarEnd);
   onTestFinished(() => {
     options.toolbarStart.remove();

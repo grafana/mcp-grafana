@@ -9,7 +9,7 @@ import { QueryBlock, type QueryBlockQuery } from '../src/QueryBlock';
 import '../styles.css';
 import type { AppHostState } from './appHostState';
 import { ChartPicker } from './ChartPicker';
-import { DebugReport } from './DebugReport';
+import { DebugReport, DebugReportPlaceholder } from './DebugReport';
 import { SaveChart } from './SaveChart';
 import { VizMessageError } from './VizMessageError';
 import { vizQueryMessageText } from './vizMessage';
@@ -111,9 +111,9 @@ export function VizApplication({ host }: { host: AppHostState }) {
         };
   // A failed load of the Renderer. GrafanaApplication remounts this view for each new result, which clears it.
   const [loadFailure, setLoadFailure] = useState<string>();
-  // The Renderer toolbar (renderer.81): the picker at the start, Save then Debug at the end, on the row of the time
-  // controls. It goes with each render, also with no control: a refresh can bring one, and an empty slot takes no
-  // height (renderer.82).
+  // The ends of the Renderer toolbar (renderer.81, renderer.113): the picker at the start; Save, then debug at the very
+  // end, after the time controls. They go with each render, also with no control: a refresh can bring one, and an
+  // empty slot takes no height (renderer.82).
   const [toolbarStart] = useState(() => Object.assign(document.createElement('div'), { className: toolbarClass }));
   const [toolbarEnd] = useState(() => Object.assign(document.createElement('div'), { className: toolbarClass }));
   // Grafana's time picker consumes outside interactions. Close it before a pointer
@@ -251,7 +251,12 @@ export function VizApplication({ host }: { host: AppHostState }) {
                   : undefined
               }
             />
-            {renderState && <DebugReport onDownload={(dataValues) => host.downloadVizReport(spec, dataValues)} />}
+            {/* In each final state, also with no debug (state.46). Before it, its space, so Save does not move. */}
+            {renderState ? (
+              <DebugReport onDownload={(dataValues) => host.downloadVizReport(spec, dataValues)} />
+            ) : (
+              <DebugReportPlaceholder />
+            )}
           </>,
           toolbarEnd,
         )}
