@@ -150,6 +150,7 @@ type promCardinalityEntry struct {
 	expires time.Time
 	stats   map[string]uint64
 	err     error
+	retry   bool // The caller running the refresh was canceled.
 }
 
 type promCardinalityCache struct {
@@ -199,29 +200,43 @@ func (c *promCardinalityCache) get(ctx context.Context, key [32]byte, ttl time.D
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, promCardinalityTimeout)
 	defer cancel()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	c.mu.Lock()
-	if e := c.entries[key]; cacheable && e != nil && (e.expires.IsZero() || time.Now().Before(e.expires)) {
+	// If the caller fetching the snapshot leaves, active waiters can share
+	// another attempt within their original metadata timeout.
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		c.mu.Lock()
+		e := c.entries[key]
+		if !cacheable || e == nil || (!e.expires.IsZero() && !time.Now().Before(e.expires)) {
+			break
+		}
 		c.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-e.ready:
-			return e.stats, e.err
+			if !e.retry {
+				return e.stats, e.err
+			}
 		}
 	}
 	// Local saturation is transient. Reserve a slot before changing the cache
 	// so the next request can retry as soon as capacity is available.
+	var entry *promCardinalityEntry
 	select {
 	case c.slots <- struct{}{}:
-		defer func() { <-c.slots }()
+		defer func() {
+			// Release capacity before waking waiters that may need to retry.
+			<-c.slots
+			if entry != nil {
+				close(entry.ready)
+			}
+		}()
 	default:
 		c.mu.Unlock()
 		return nil, errPromCardinalityFetchSlotsSaturated
 	}
-	var entry *promCardinalityEntry
 	if cacheable {
 		// Evict the earliest completed entry. Never evict in-flight entries: that
 		// would allow duplicate refreshes for the same identity.
@@ -252,9 +267,13 @@ func (c *promCardinalityCache) get(ctx context.Context, key [32]byte, ttl time.D
 			ttl = min(ttl, promCardinalityFailureTTL)
 		}
 		entry.expires = time.Now().Add(ttl)
-		close(entry.ready)
-		if parent.Err() != nil {
-			delete(c.entries, key)
+		if parentErr := parent.Err(); parentErr != nil {
+			// A backend failure can race with cancellation. Keep its failure
+			// TTL unless the fetch returned the cancellation or its cause.
+			entry.retry = errors.Is(err, parentErr) || errors.Is(err, context.Cause(parent))
+			if entry.retry || err == nil {
+				delete(c.entries, key)
+			}
 		}
 		c.mu.Unlock()
 	}
