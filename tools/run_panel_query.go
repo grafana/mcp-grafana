@@ -1116,6 +1116,10 @@ var grafanaTemporalMacroRE = regexp.MustCompile(`\$(?:\{__\w+\}|__\w+\b)`)
 func substituteGrafanaMacros(query string, start, end time.Time, options intervalOptions) string {
 	duration := end.Sub(start)
 	interval := macroInterval(start, end, options)
+	// $__rate_interval is derived from the calculateInterval value, not from
+	// the execution step substituted for $__interval below: changing it is
+	// #1523's decision, so this substitution leaves it exactly as it was.
+	rateBase := interval
 	intervalStr := grafanaSecondsToHms(interval.Seconds())
 	if options.executionStep > 0 {
 		interval = options.executionStep
@@ -1140,11 +1144,11 @@ func substituteGrafanaMacros(query string, start, end time.Time, options interva
 	rateInterval := time.Minute
 	if scrape := options.scrapeInterval; scrape > 0 {
 		if options.minStep == "$__interval" || options.minStep == "${__interval}" {
-			scrape = interval
+			scrape = rateBase
 		}
 		// The Prometheus data source's calculateRateInterval: at least four scrapes, and
 		// one scrape more than the interval.
-		rateInterval = max(interval+scrape, 4*scrape)
+		rateInterval = max(rateBase+scrape, 4*scrape)
 	}
 	values := map[string]string{
 		"__range_ms":         fmt.Sprintf("%d", duration.Milliseconds()),
