@@ -24,6 +24,13 @@ type vizChart struct {
 	Fits        []map[string]any `json:"fits"`
 	Description string           `json:"description"`
 	DataShape   string           `json:"dataShape"`
+	// QueryFormat is the format that the queries of the chart need when its condition matches the frames (tool.86).
+	QueryFormat *vizQueryFormat `json:"queryFormat,omitempty"`
+}
+
+type vizQueryFormat struct {
+	When   map[string]any `json:"when"`
+	Format string         `json:"format"`
 }
 
 type vizPickRule struct {

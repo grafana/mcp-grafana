@@ -131,8 +131,10 @@ type QueryDatasourceResult struct {
 	Chart        string          `json:"chart"`
 	Panel        dsPanel         `json:"panel"`
 	Alternatives []dsAlternative `json:"alternatives"`
-	Data         dsData          `json:"data"`
-	GrafanaURL   string          `json:"grafanaUrl,omitempty"`
+	// Queries are the queries of the arguments with the format that the chart needs (tool.86).
+	Queries    []map[string]any `json:"queries,omitempty"`
+	Data       dsData           `json:"data"`
+	GrafanaURL string           `json:"grafanaUrl,omitempty"`
 	// DatasourceName is the display name of the data source, for the App to show in place of its UID.
 	DatasourceName string              `json:"datasourceName,omitempty"`
 	Suggestions    map[string][]string `json:"suggestions,omitempty"`
@@ -158,6 +160,10 @@ func (r *QueryDatasourceResult) AppChartLine() string {
 	}
 	if r.listed.dashboard || r.listed.notebook {
 		line += " save_chart saves it to a dashboard."
+		// The model does not read the structured content, so the line gives the format of the queries (save.29).
+		if len(r.Queries) > 0 {
+			line += fmt.Sprintf(" Save it with format %v on each query.", r.Queries[0]["format"])
+		}
 	}
 	return line
 }
@@ -275,8 +281,28 @@ func (panel dsPanel) withChartOptions(args QueryDatasourceParams, options, defau
 }
 
 type dsAlternative struct {
-	Chart string  `json:"chart"`
-	Panel dsPanel `json:"panel"`
+	Chart   string           `json:"chart"`
+	Panel   dsPanel          `json:"panel"`
+	Queries []map[string]any `json:"queries,omitempty"`
+}
+
+// dsChartQueries gives the queries of the arguments, each with the format of the queryFormat of the chart, when
+// that format matches the frames. Else it gives nil (tool.86).
+func dsChartQueries(chart string, summary map[string]any, queries []map[string]any) []map[string]any {
+	c := vizChartByName(vizCharts, chart)
+	if c == nil || c.QueryFormat == nil || !vizMatches(summary, c.QueryFormat.When) {
+		return nil
+	}
+	out := make([]map[string]any, len(queries))
+	for i, q := range queries {
+		copied := make(map[string]any, len(q)+1)
+		for k, v := range q {
+			copied[k] = v
+		}
+		copied["format"] = c.QueryFormat.Format
+		out[i] = copied
+	}
+	return out
 }
 
 type dsData struct {
@@ -351,8 +377,12 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 	if mismatch != "" {
 		return dsToolError(code, mismatch), nil
 	}
+	for i := range alternatives {
+		alternatives[i].Queries = dsChartQueries(alternatives[i].Chart, summary, args.Queries)
+	}
 	result := &QueryDatasourceResult{
 		Chart:        chart.Name,
+		Queries:      dsChartQueries(chart.Name, summary, args.Queries),
 		Panel:        dsPanelOf(*chart, args.Unit, args.Title.text()).withChartOptions(args, options, defaults),
 		Alternatives: alternatives,
 		Data: dsData{
