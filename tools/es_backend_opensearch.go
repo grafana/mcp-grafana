@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"path"
 	"strconv"
 	"strings"
@@ -18,6 +19,8 @@ import (
 // openSearchBackend handles queries to an OpenSearch datasource via the
 // Grafana /api/ds/query endpoint, which routes through the OpenSearch
 // plugin backend. This ensures proper authentication (including AWS SigV4).
+// Query DSL, which that query model can't express, goes through the plugin's
+// _msearch resource handler instead; see searchViaResource.
 type openSearchBackend struct {
 	httpClient      *http.Client
 	baseURL         string
@@ -94,6 +97,10 @@ func (b *openSearchBackend) Search(ctx context.Context, index, query string, sta
 		return nil, fmt.Errorf("the requested index %q is not compatible with this datasource's configured index pattern %q; use an index that matches the pattern or choose a different datasource", index, b.configuredIndex)
 	}
 
+	if isQueryDSL(query) {
+		return b.searchViaResource(ctx, index, query, startTime, endTime, limit)
+	}
+
 	// Determine time range
 	from := time.Now().Add(-10 * 365 * 24 * time.Hour) // Default: 10 years ago
 	if !startTime.IsZero() {
@@ -149,6 +156,44 @@ func (b *openSearchBackend) Search(ctx context.Context, index, query string, sta
 	}
 
 	return framesToDocuments(queryResult.Frames, b.timeField, false)
+}
+
+// searchViaResource runs Query DSL through the plugin's _msearch resource
+// handler, which forwards the request to OpenSearch with the datasource's
+// own authentication. The plugin's /api/ds/query query model has no raw DSL
+// mode, so this is the one OpenSearch path that doesn't go through Grafana's
+// query service.
+//
+// Unlike /api/ds/query, which always searches the configured index, the
+// handler forwards the requested index as is, so a comma-separated list,
+// which indexMatchesPattern accepts for a wildcard pattern, would reach
+// indices outside the configured pattern. The time range and sort follow the
+// plugin's own requests.
+func (b *openSearchBackend) searchViaResource(ctx context.Context, index, query string, startTime, endTime time.Time, limit int) ([]ElasticsearchDocument, error) {
+	if strings.Contains(index, ",") {
+		return nil, fmt.Errorf("the index %q is a list; Query DSL searches a single index or index pattern", index)
+	}
+
+	body := esSearchQuery{
+		query:            query,
+		startTime:        startTime,
+		endTime:          endTime,
+		size:             limit,
+		timeField:        b.timeField,
+		sortUnmappedType: "boolean",
+		rangeEpochMillis: true,
+	}.build()
+	docs, err := executeMSearch(ctx, b.httpClient, b.baseURL+"/api/datasources/uid/"+url.PathEscape(b.datasourceUID)+"/resources/_msearch", index, body, b.timeField)
+	if err != nil {
+		return nil, fmt.Errorf("querying OpenSearch: %w", err)
+	}
+	for i := range docs {
+		if docs[i].Timestamp == "" {
+			// The time field is a nested path or holds an array of values.
+			docs[i].Timestamp = sourceTimestamp(docs[i].Source, b.timeField)
+		}
+	}
+	return docs, nil
 }
 
 // rawDocumentResponseLimit caps /api/ds/query responses holding raw_document
