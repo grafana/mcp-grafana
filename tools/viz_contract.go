@@ -59,6 +59,30 @@ var vizLabelPairs = func() [][2]string {
 	}
 	return pairs
 }()
+// vizLabelNames are the names of the hasLabelName keys that the registry conditions use. The summary reads only these
+// labels, so its work does not grow with the number of labels of a field.
+var vizLabelNames = vizConditionLabelNames()
+
+func vizConditionLabelNames() []string {
+	var names []string
+	add := func(condition map[string]any) {
+		for key := range condition {
+			if name, ok := strings.CutPrefix(key, "hasLabelName."); ok {
+				names = append(names, name)
+			}
+		}
+	}
+	for _, rule := range vizPickRules {
+		add(rule.When)
+	}
+	for _, chart := range vizCharts {
+		for _, condition := range chart.Fits {
+			add(condition)
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
 
 func mustLoadVizRegistry() ([]vizChart, []vizPickRule) {
 	var charts struct {
@@ -169,6 +193,9 @@ func vizSummary(results map[string]vizResult) map[string]any {
 						}
 					}
 				}
+				if typ == "number" {
+					vizSummaryLabels(s, field.Labels)
+				}
 				if typ != "time" {
 					continue
 				}
@@ -199,6 +226,23 @@ func vizSummary(results map[string]vizResult) map[string]any {
 		s["hasFieldType."+t] = counts[t] > 0
 	}
 	return s
+}
+
+// vizSummaryLabels sets hasLabelName.<name> for each name of vizLabelNames that the labels of a number field give
+// with a value.
+func vizSummaryLabels(s map[string]any, raw json.RawMessage) {
+	if len(vizLabelNames) == 0 || len(raw) == 0 {
+		return
+	}
+	var labels map[string]string
+	if json.Unmarshal(raw, &labels) != nil {
+		return
+	}
+	for _, name := range vizLabelNames {
+		if labels[name] != "" {
+			s["hasLabelName."+name] = true
+		}
+	}
 }
 
 // vizResult is the part of an entry of the results object that the summary, the notes and the data lines read. The columns stay raw,

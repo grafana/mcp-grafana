@@ -62,6 +62,22 @@ func TestIsInstant(t *testing.T) {
 }
 
 // The Go constants are those of registry/constants.json of the pinned contract.
+func TestSummaryHasLabelName(t *testing.T) {
+	saved := vizLabelNames
+	vizLabelNames = []string{"le"}
+	t.Cleanup(func() { vizLabelNames = saved })
+	frame := func(typ, labels string) map[string]vizResult {
+		var r vizResult
+		require.NoError(t, json.Unmarshal([]byte(`{"frames":[{"schema":{"fields":[{"name":"Time","type":"time"},{"name":"Value","type":"`+typ+`","labels":`+labels+`}]},"data":{"values":[[1,2],[3,4]]}}]}`), &r))
+		return map[string]vizResult{"A": r}
+	}
+	assert.Equal(t, true, vizSummary(frame("number", `{"le":"0.5"}`))["hasLabelName.le"])
+	assert.Nil(t, vizSummary(frame("number", `{"le":""}`))["hasLabelName.le"])
+	assert.Nil(t, vizSummary(frame("number", `{"LE":"0.5"}`))["hasLabelName.le"])
+	assert.Nil(t, vizSummary(frame("string", `{"le":"0.5"}`))["hasLabelName.le"])
+	assert.Nil(t, vizSummary(frame("number", `null`))["hasLabelName.le"])
+}
+
 func TestVizContractConstants(t *testing.T) {
 	data, err := fs.ReadFile(vizcontract.Registry(), "constants.json")
 	require.NoError(t, err)
