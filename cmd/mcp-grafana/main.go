@@ -929,10 +929,8 @@ func (dt *disabledTools) restrictedDatasourceQueries() bool {
 	return dt.write && !slices.Contains(dt.flagAllow(), "query_datasource") && !slices.Contains(dt.fileAllow, "query_datasource")
 }
 
-// keepPrometheusEnforcement turns dsquery off when --prometheus-enforced-matchers is set and the operator did not
-// name the categories: query_datasource sends PromQL unfiltered, and dsquery is in the default set. An operator who
-// names dsquery in --enabled-tools or in the config file keeps it, with the warning of
-// warnPrometheusEnforcementBypasses.
+// keepPrometheusEnforcement disables unrestricted dsquery by default when matchers are set.
+// Restricted datasource queries enforce the matchers and remain available.
 func (dt *disabledTools) keepPrometheusEnforcement(matchers string, categoriesSet bool) {
 	if matchers == "" || categoriesSet || dt.dsquery || dt.restrictedDatasourceQueries() {
 		return

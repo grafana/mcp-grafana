@@ -593,12 +593,19 @@ func TestRestrictedPrometheusBatch(t *testing.T) {
 	matchers, err := ParseEnforcedMatchers(`tenant="example"`)
 	require.NoError(t, err)
 	for _, tool := range []mcpgrafana.Tool{newQueryDatasource(restricted), newDatasourceValues(restricted)} {
+		result, posted, err := runDatasourceTool(t, tool, `{"datasourceUid":"prom","queries":[{"refId":"A","expr":"up"}]}`, dsQueryResponse)
+		require.NoError(t, err)
+		require.False(t, result.IsError)
+		target := posted["queries"].([]any)[0].(map[string]any)
+		require.Equal(t, false, target["instant"])
+		require.Equal(t, true, target["range"])
+		require.Equal(t, map[string]any{"uid": "prom", "type": "prometheus"}, target["datasource"])
 		for _, uid := range []string{"sql", "custom", "unknown"} {
 			result, posted, err := runDatasourceTool(t, tool, fmt.Sprintf(`{"datasourceUid":%q,"queries":[{"refId":"A","expr":"up"}]}`, uid), dsQueryResponse)
 			require.True(t, err != nil || result.IsError)
 			require.Nil(t, posted)
 		}
-		result, posted, err := runDatasourceTool(t, tool,
+		result, posted, err = runDatasourceTool(t, tool,
 			`{"datasourceUid":"prom","queries":[{"refId":"A","expr":"up"},{"refId":"B","expr":"up("}]}`,
 			dsQueryResponse, mcpgrafana.GrafanaConfig{PrometheusGuardrailMode: "off"})
 		require.True(t, err != nil || result.IsError)

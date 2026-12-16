@@ -561,6 +561,7 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 
 // prepareReadOnlyPromTarget accepts only fields used for ordinary PromQL queries.
 func prepareReadOnlyPromTarget(q map[string]any, uid string) error {
+	var unsupported []string
 	for k, v := range q {
 		valid := false
 		switch k {
@@ -578,8 +579,12 @@ func prepareReadOnlyPromTarget(q map[string]any, uid string) error {
 			}
 		}
 		if !valid {
-			return fmt.Errorf("unsupported read-only Prometheus query field %q", k)
+			unsupported = append(unsupported, k)
 		}
+	}
+	if len(unsupported) > 0 {
+		slices.Sort(unsupported)
+		return fmt.Errorf("unsupported read-only Prometheus query field(s): %s. Supported: datasource, expr, refId, interval, intervalMs, intervalFactor, maxDataPoints, legendFormat, format, instant, range", strings.Join(unsupported, ", "))
 	}
 	if expr, _ := q["expr"].(string); strings.TrimSpace(expr) == "" {
 		return fmt.Errorf("missing Prometheus expression")
@@ -828,15 +833,19 @@ var QueryDatasource = newQueryDatasource(saveListing{})
 
 // newQueryDatasource makes query_datasource. Its results say if the user can save to the listed targets (tool.51).
 func newQueryDatasource(listed saveListing) mcpgrafana.Tool {
+	description := "Query any Grafana data source with /api/ds/query queries and return the frames for the Grafana App."
+	if listed.restricted {
+		description = "Run instant and range queries against data sources of type prometheus and return the frames for the Grafana App."
+	}
 	tool := withOptionsNeedType(mcpgrafana.MustTool(
 		"query_datasource",
-		"Query any Grafana data source with /api/ds/query queries and return the frames for the Grafana App.",
+		description,
 		func(ctx context.Context, args QueryDatasourceParams) (*mcp.CallToolResult, error) {
 			return queryDatasourceWith(ctx, args, listed)
 		},
 		mcpgrafana.WithTitleAnnotation("Query a data source"),
 		mcpgrafana.WithIdempotentHintAnnotation(true),
-		// The queries pass to the data source unfiltered, so they can mutate data (tool.2).
+		// Unrestricted queries pass to the data source unfiltered, so they can mutate data (tool.2).
 		mcpgrafana.WithReadOnlyHintAnnotation(listed.restricted),
 		mcpgrafana.WithDestructiveHintAnnotation(!listed.restricted),
 		mcpgrafana.WithOpenWorldHintAnnotation(false),

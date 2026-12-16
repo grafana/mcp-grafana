@@ -649,7 +649,7 @@ For a selected URL, the server does not use `GRAFANA_SERVICE_ACCOUNT_TOKEN`, `GR
 - `--disable-datasource`: Disable datasource tools
 - `--disable-incident`: Disable incident tools
 - `--disable-prometheus`: Disable prometheus tools
-- `--disable-write`: Disable write tools (create/update operations). Direct and charted `query_datasource` calls support only instant and range queries against Grafana’s built-in Prometheus datasource.
+- `--disable-write`: Disable write tools (create/update operations). Direct and charted `query_datasource` calls support only instant and range queries against datasources with plugin type `prometheus`. Amazon and Azure Managed Prometheus plugins are excluded.
 - `--disable-query`: Disable query tools (tools that execute a query against a datasource); metadata and discovery tools stay available
 - `--enable-query`: Under `--disable-write`, restore unrestricted `query_datasource` execution and the raw-SQL tools (`query_sql`, `query_influxdb`). `--disable-query` takes precedence.
 - `--enable-write-tools`: Comma separated list of individual tool names to keep registered even under `--disable-write`, for tools whose write behavior is scoped enough to opt back in independently. It works for every tool `--disable-write` removes, and for a tool with a read-only variant it keeps the full one. Has no effect on a tool whose whole category is disabled, and `--disable-query` still removes query tools. For example, `--enable-write-tools=generate_deeplink` keeps URL shortening (`shorten=true`) working under `--disable-write`, and `--enable-write-tools=alerting_rules_write` allows alert rule changes without enabling other write tools.
@@ -1626,7 +1626,7 @@ How it works:
 > `--enable-write-tools` names `ask_assistant`), and Database Observability
 > tools with `--disable-dbo11y`. In particular,
 > `render_grafana_app` can send unfiltered Prometheus queries through its
-> `query_datasource` source. `--disable-dsquery` closes that source, but does not
+> unrestricted `query_datasource` source. In read-only mode the restricted source stays enabled and applies the matchers. `--disable-dsquery` closes that source, but does not
 > disable server-side panel rendering. Existing dashboard snapshots can also
 > contain unrestricted data; use `--disable-snapshot` when that matters.
 

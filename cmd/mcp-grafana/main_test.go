@@ -2826,6 +2826,13 @@ func TestPrometheusCardinalityFlagsAndEnv(t *testing.T) {
 	}
 }
 
+func TestRestrictedDatasourceWithEnforcedMatchers(t *testing.T) {
+	flags := disabledTools{write: true}
+	flags.keepPrometheusEnforcement(`tenant="example"`, false)
+	require.False(t, flags.dsquery)
+	require.NotNil(t, listAllCategoryTools(t, flags)["query_datasource"])
+}
+
 func TestRestrictedDatasourceRegistration(t *testing.T) {
 	for _, tc := range []struct {
 		flags               disabledTools
