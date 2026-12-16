@@ -62,20 +62,36 @@ func TestIsInstant(t *testing.T) {
 }
 
 // The Go constants are those of registry/constants.json of the pinned contract.
-func TestSummaryHasLabelName(t *testing.T) {
-	saved := vizLabelNames
-	vizLabelNames = []string{"le"}
-	t.Cleanup(func() { vizLabelNames = saved })
-	frame := func(typ, labels string) map[string]vizResult {
-		var r vizResult
-		require.NoError(t, json.Unmarshal([]byte(`{"frames":[{"schema":{"fields":[{"name":"Time","type":"time"},{"name":"Value","type":"`+typ+`","labels":`+labels+`}]},"data":{"values":[[1,2],[3,4]]}}]}`), &r))
-		return map[string]vizResult{"A": r}
+func TestIsClassicHistogram(t *testing.T) {
+	bucket := func(le, labels string) string {
+		return `{"schema":{"meta":{"type":"timeseries-multi"},"fields":[{"name":"Time","type":"time"},{"name":"Value","type":"number","labels":{` + labels + `"le":"` + le + `"}}]},"data":{"values":[[1],[1]]}}`
 	}
-	assert.Equal(t, true, vizSummary(frame("number", `{"le":"0.5"}`))["hasLabelName.le"])
-	assert.Nil(t, vizSummary(frame("number", `{"le":""}`))["hasLabelName.le"])
-	assert.Nil(t, vizSummary(frame("number", `{"LE":"0.5"}`))["hasLabelName.le"])
-	assert.Nil(t, vizSummary(frame("string", `{"le":"0.5"}`))["hasLabelName.le"])
-	assert.Nil(t, vizSummary(frame("number", `null`))["hasLabelName.le"])
+	results := func(entries ...string) map[string]vizResult {
+		r := map[string]vizResult{}
+		for i, frames := range entries {
+			var e vizResult
+			require.NoError(t, json.Unmarshal([]byte(`{"frames":[`+frames+`]}`), &e))
+			r[string(rune('A'+i))] = e
+		}
+		return r
+	}
+	one := bucket("0.1", "") + "," + bucket("+Inf", "")
+	assert.True(t, vizIsClassicHistogram(results(one)))
+	for name, r := range map[string]map[string]vizResult{
+		"no +Inf":           results(bucket("0.1", "") + "," + bucket("0.5", "")),
+		"only +Inf":         results(bucket("+Inf", "")),
+		"a bound two times": results(bucket("0.1", "") + "," + one),
+		"not a number":      results(bucket("x", "") + "," + bucket("+Inf", "")),
+		"a hex bound":       results(bucket("0x10", "") + "," + bucket("+Inf", "")),
+		"a space":           results(bucket(" 0.1", "") + "," + bucket("+Inf", "")),
+		"two groups":        results(bucket("0.1", `"job":"a",`) + "," + bucket("+Inf", `"job":"a",`) + "," + bucket("0.1", `"job":"b",`) + "," + bucket("+Inf", `"job":"b",`)),
+		"two entries":       results(one, one),
+		"no le":             results(one + `,{"schema":{"meta":{"type":"timeseries-multi"},"fields":[{"name":"Time","type":"time"},{"name":"Value","type":"number"}]}}`),
+		"not multi":         results(bucket("0.1", "") + `,{"schema":{"meta":{"type":"timeseries-wide"},"fields":[{"name":"Time","type":"time"},{"name":"Value","type":"number","labels":{"le":"+Inf"}}]}}`),
+		"no frames":         results(""),
+	} {
+		assert.False(t, vizIsClassicHistogram(r), name)
+	}
 }
 
 func TestVizContractConstants(t *testing.T) {

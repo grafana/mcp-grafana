@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -59,30 +60,6 @@ var vizLabelPairs = func() [][2]string {
 	}
 	return pairs
 }()
-// vizLabelNames are the names of the hasLabelName keys that the registry conditions use. When this list is not empty, the
-// summary decodes all labels of each number field, then looks up only these names.
-var vizLabelNames = vizConditionLabelNames()
-
-func vizConditionLabelNames() []string {
-	var names []string
-	add := func(condition map[string]any) {
-		for key := range condition {
-			if name, ok := strings.CutPrefix(key, "hasLabelName."); ok {
-				names = append(names, name)
-			}
-		}
-	}
-	for _, rule := range vizPickRules {
-		add(rule.When)
-	}
-	for _, chart := range vizCharts {
-		for _, condition := range chart.Fits {
-			add(condition)
-		}
-	}
-	slices.Sort(names)
-	return slices.Compact(names)
-}
 
 func mustLoadVizRegistry() ([]vizChart, []vizPickRule) {
 	var charts struct {
@@ -193,9 +170,6 @@ func vizSummary(results map[string]vizResult) map[string]any {
 						}
 					}
 				}
-				if typ == "number" {
-					vizSummaryLabels(s, field.Labels)
-				}
 				if typ != "time" {
 					continue
 				}
@@ -221,6 +195,7 @@ func vizSummary(results map[string]vizResult) map[string]any {
 		}
 	}
 	s["isInstant"] = hasTime && first != nil && instant
+	s["isClassicHistogram"] = vizIsClassicHistogram(results)
 	for _, t := range vizFieldTypes {
 		s["fieldCountByType."+t] = counts[t]
 		s["hasFieldType."+t] = counts[t] > 0
@@ -228,21 +203,61 @@ func vizSummary(results map[string]vizResult) map[string]any {
 	return s
 }
 
-// vizSummaryLabels sets hasLabelName.<name> for each name of vizLabelNames that the labels of a number field give
-// with a value.
-func vizSummaryLabels(s map[string]any, raw json.RawMessage) {
-	if len(vizLabelNames) == 0 || len(raw) == 0 {
-		return
-	}
-	var labels map[string]string
-	if json.Unmarshal(raw, &labels) != nil {
-		return
-	}
-	for _, name := range vizLabelNames {
-		if labels[name] != "" {
-			s["hasLabelName."+name] = true
+// vizIsClassicHistogram reports whether the frames are the buckets of one classic histogram, in the shape that
+// renderer.116 converts: the frames of one entry, each a timeseries-multi frame with one time field and one number
+// field. The number fields have the same labels except le. The le values are distinct, at least one is a decimal
+// number, and one is +Inf.
+var vizFiniteBound = regexp.MustCompile(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
+
+func vizIsClassicHistogram(results map[string]vizResult) bool {
+	entries := 0
+	var others string
+	bounds := map[string]bool{}
+	for _, r := range results {
+		frames := 0
+		for _, f := range r.Frames {
+			if f.Schema.Meta.DataTopic == "annotations" {
+				continue
+			}
+			frames++
+			fields := f.Schema.Fields
+			if f.Schema.Meta.Type != "timeseries-multi" || len(fields) != 2 {
+				return false
+			}
+			number := slices.IndexFunc(fields, func(x vizField) bool { return x.Type == "number" })
+			if number < 0 || fields[1-number].Type != "time" {
+				return false
+			}
+			var labels map[string]string
+			if json.Unmarshal(fields[number].Labels, &labels) != nil {
+				return false
+			}
+			le := labels["le"]
+			delete(labels, "le")
+			key, _ := json.Marshal(labels) // sorts the keys
+			if le == "" || bounds[le] || (len(bounds) > 0 && string(key) != others) {
+				return false
+			}
+			if le != "+Inf" && !vizFiniteBound.MatchString(le) {
+				return false
+			}
+			others, bounds[le] = string(key), true
+		}
+		if frames > 0 {
+			entries++
 		}
 	}
+	return entries == 1 && bounds["+Inf"] && len(bounds) > 1
+}
+
+type vizField struct {
+	Name   string          `json:"name"`
+	Type   string          `json:"type"`
+	Labels json.RawMessage `json:"labels"`
+	Config struct {
+		DisplayName       string `json:"displayName"`
+		DisplayNameFromDS string `json:"displayNameFromDS"`
+	} `json:"config"`
 }
 
 // vizResult is the part of an entry of the results object that the summary, the notes and the data lines read. The columns stay raw,
@@ -257,15 +272,7 @@ type vizResult struct {
 				PreferredVisualisationType string `json:"preferredVisualisationType"`
 				DataTopic                  string `json:"dataTopic"`
 			} `json:"meta"`
-			Fields []struct {
-				Name   string          `json:"name"`
-				Type   string          `json:"type"`
-				Labels json.RawMessage `json:"labels"`
-				Config struct {
-					DisplayName       string `json:"displayName"`
-					DisplayNameFromDS string `json:"displayNameFromDS"`
-				} `json:"config"`
-			} `json:"fields"`
+			Fields []vizField `json:"fields"`
 		} `json:"schema"`
 		Data struct {
 			Values []json.RawMessage `json:"values"`
