@@ -52,6 +52,15 @@ describe('keepRoomForOverlays', () => {
     expect(document.body.style.minHeight).toBe('');
   });
 
+  it('ignores the time picker while reserving room for another portal', async () => {
+    const picker = overlay('100 500');
+    picker.firstElementChild!.id = 'TimeRangeSelector';
+    container.append(picker, overlay('100 300'));
+    await Promise.resolve();
+    nextFrame();
+    expect(document.body.style.minHeight).toBe('308px');
+  });
+
   it('gives a backdrop that covers the viewport no room', async () => {
     container.append(overlay('0 500'));
     await Promise.resolve();
@@ -74,7 +83,7 @@ describe('keepRoomForOverlays', () => {
   });
 
   it('grows the page for the overlay next to a backdrop', async () => {
-    // The time picker below sm: a backdrop and a centered menu in one portal.
+    // A modal: a backdrop and a centered menu in one portal.
     const open = overlay('0 500');
     const menu = document.createElement('section');
     menu.setAttribute('data-rect', '-50 550');
