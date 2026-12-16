@@ -403,3 +403,47 @@ func TestPromCardinalityResponseBounds(t *testing.T) {
 		})
 	}
 }
+
+func TestPromCardinalityRetryDeadlineIsNotCached(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := newPromCardinalityCache()
+		var key [32]byte
+		var calls atomic.Int32
+		// Every fetch but the third one runs until its caller's budget ends.
+		fetch := func(ctx context.Context) (map[string]uint64, error) {
+			if calls.Add(1) == 3 {
+				return map[string]uint64{"hot": 7}, nil
+			}
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}
+		owner, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		go func() { _, _ = c.get(owner, key, time.Minute, true, fetch) }()
+		synctest.Wait()
+		early := make(chan error, 1)
+		go func() {
+			_, err := c.get(t.Context(), key, time.Minute, true, fetch)
+			early <- err
+		}()
+		synctest.Wait()
+		time.Sleep(promCardinalityTimeout / 2)
+		// The early waiter retries with half of its budget left.
+		cancel()
+		synctest.Wait()
+		time.Sleep(promCardinalityTimeout / 4)
+		late := make(chan error, 1)
+		go func() {
+			stats, err := c.get(t.Context(), key, time.Minute, true, fetch)
+			assert.Equal(t, uint64(7), stats["hot"])
+			late <- err
+		}()
+		require.ErrorIs(t, <-early, context.DeadlineExceeded)
+		// The early waiter's deadline must not end the late waiter's budget.
+		require.NoError(t, <-late)
+		assert.Equal(t, int32(3), calls.Load())
+		stats, err := c.get(t.Context(), key, time.Minute, true, fetch)
+		require.NoError(t, err)
+		assert.Equal(t, uint64(7), stats["hot"])
+	})
+}
