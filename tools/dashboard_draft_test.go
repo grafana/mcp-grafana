@@ -406,7 +406,7 @@ func TestSaveV1_LegacyWhenNoDraftIsInvolved(t *testing.T) {
 
 // TestSaveV1_ReplaceDraft checks that a full-JSON save of a stored draft keeps
 // it a draft whatever the setting says, and doesn't read the setting. With no
-// folderUid it moves the draft to the root, as the legacy save does.
+// folderUid the draft stays in its folder.
 func TestSaveV1_ReplaceDraft(t *testing.T) {
 	for name, settings := range map[string]lifecycleSettings{
 		"draft mode on":      draftModeOn,
@@ -432,8 +432,8 @@ func TestSaveV1_ReplaceDraft(t *testing.T) {
 			metadata := safeObject(write.body, "metadata")
 			assert.Equal(t, draftLabels, metadata["labels"])
 			assert.Equal(t, "17", metadata["resourceVersion"])
-			assert.Empty(t, metadata["annotations"],
-				"no folderUid moves the draft to the root, and the earlier message is dropped")
+			assert.Equal(t, map[string]interface{}{annoKeyFolder: "f1"}, metadata["annotations"],
+				"no folderUid keeps the draft in its folder, and the earlier message is dropped")
 			assert.Equal(t, "New", safeObject(write.body, "spec")["title"])
 			assert.Equal(t, "u1", *res.UID)
 		})
@@ -492,9 +492,9 @@ func TestSaveV1_MoveAndMessageOnDraft(t *testing.T) {
 		safeObject(g.k8sWrites[0].body, "metadata")["annotations"])
 }
 
-// TestSaveV1_NoFolderMovesToRoot checks that a full-JSON save with no folderUid
-// moves a dashboard in a folder to the root, draft or not.
-func TestSaveV1_NoFolderMovesToRoot(t *testing.T) {
+// TestSaveV1_NoFolderKeepsFolder checks that a full-JSON save with no folderUid
+// keeps a dashboard in its folder, draft or not, as a patch does.
+func TestSaveV1_NoFolderKeepsFolder(t *testing.T) {
 	body := func() map[string]interface{} {
 		return map[string]interface{}{"uid": "u1", "title": "New", "panels": []interface{}{}}
 	}
@@ -506,7 +506,7 @@ func TestSaveV1_NoFolderMovesToRoot(t *testing.T) {
 		_, err := updateDashboardContent(ctx, UpdateDashboardParams{Dashboard: body(), Overwrite: true})
 		require.NoError(t, err)
 		require.Len(t, g.legacySaves, 1)
-		assert.Empty(t, g.legacySaves[0]["folderUid"], "the legacy save reads an empty folderUid as the root")
+		assert.Equal(t, "f1", g.legacySaves[0]["folderUid"], "an empty folderUid would move it to the root")
 	})
 
 	t.Run("draft", func(t *testing.T) {
@@ -517,8 +517,8 @@ func TestSaveV1_NoFolderMovesToRoot(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, g.k8sWrites, 1)
 		annotations, _ := safeObject(g.k8sWrites[0].body, "metadata")["annotations"].(map[string]interface{})
-		assert.NotContains(t, annotations, annoKeyFolder)
-		assert.Empty(t, res.FolderUID)
+		assert.Equal(t, "f1", annotations[annoKeyFolder])
+		assert.Equal(t, "f1", res.FolderUID)
 	})
 }
 

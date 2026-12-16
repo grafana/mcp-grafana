@@ -109,7 +109,8 @@ func grantDefaultPermissions(obj map[string]interface{}, folderUID string) {
 var v1FieldValidation = mcpgrafana.WithFieldValidation("Ignore")
 
 // saveV1FullJSON saves a classic v1 full-JSON body. stored is the dashboard
-// its uid names, from rejectV1BodyOverV2Stored, or nil. It uses the legacy save
+// its uid names, from rejectV1BodyOverV2Stored, or nil. With no folderUid, a
+// stored dashboard keeps its folder, as with patches. It uses the legacy save
 // unless that would make a published dashboard where there should be a draft:
 //   - a stored draft is replaced through the Kubernetes API, keeping its labels.
 //   - a new dashboard, while draft mode is on, is created there as a draft.
@@ -120,6 +121,9 @@ func saveV1FullJSON(ctx context.Context, args UpdateDashboardParams, stored *das
 	id, _ := args.Dashboard["id"].(float64)
 	switch {
 	case stored != nil:
+		if args.FolderUID == "" && stored.Meta != nil {
+			args.FolderUID = stored.Meta.FolderUID
+		}
 		if stored.Object != nil && isDraft(stored.Object) {
 			return replaceV1Draft(ctx, uid, stored, args)
 		}
@@ -167,20 +171,12 @@ func createV1Draft(ctx context.Context, uid string, args UpdateDashboardParams) 
 
 // replaceV1Draft replaces a stored v1 draft with a full-JSON body, as the
 // legacy save would: without overwrite, the body's version must be the stored
-// one, and an empty folderUid moves the draft to the root.
+// one.
 func replaceV1Draft(ctx context.Context, uid string, stored *dashboardResult, args UpdateDashboardParams) (*models.PostDashboardOKBody, error) {
 	if !args.Overwrite {
 		version, ok := jsonInt64(args.Dashboard["version"])
 		if !ok || stored.Meta == nil || version != stored.Meta.Version {
 			return nil, fmt.Errorf("%s", errMsgVersionConflict)
-		}
-	}
-	// The root folder's uid is empty, so the legacy save reads an empty
-	// folderUid as a move to the root. A dashboard at the root has no folder
-	// annotation.
-	if args.FolderUID == "" {
-		if annotations, ok := safeObject(stored.Object, "metadata")["annotations"].(map[string]interface{}); ok {
-			delete(annotations, annoKeyFolder)
 		}
 	}
 	spec := maps.Clone(args.Dashboard)
