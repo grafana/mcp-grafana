@@ -142,10 +142,11 @@ var catalog = []category{
 	},
 	{
 		name:               "oncall",
-		description:        "OnCall: View and manage on-call schedules, shifts, teams, and users.",
-		reducedDescription: "OnCall: View on-call schedules, shifts, teams, users, and alert groups.",
+		description:        "OnCall: View and manage on-call schedules, shifts, teams, and users. View escalation chains, integrations with routes, and outgoing webhooks.",
+		reducedDescription: "OnCall: View on-call schedules, shifts, teams, users, alert groups, escalation chains, integrations with routes, and outgoing webhooks.",
 		tools: []toolSpec{
 			read(ListOnCallSchedules), read(GetOnCallShift), read(GetCurrentOnCallUsers), read(ListOnCallTeams), read(ListOnCallUsers), read(ListAlertGroups), read(GetAlertGroup),
+			read(ListOnCallEscalationChains), read(ListOnCallIntegrations), read(ListOnCallOutgoingWebhooks),
 			write(UpdateAlertGroup),
 		},
 	},
