@@ -547,6 +547,39 @@ func applyLogByteBudget(entries []LogEntry, budget int) ([]LogEntry, int, bool) 
 	return entries, clipped, false
 }
 
+// lokiBudgetHints explains a clipped or budget-cut query_loki_logs result and how to narrow it,
+// in the syntax of the backend that ran the query.
+func lokiBudgetHints(budget, kept, clipped int, overBudget, victoria bool, direction string) *EmptyResultHints {
+	h := &EmptyResultHints{
+		Summary:        fmt.Sprintf("%d log lines longer than %d bytes were clipped.", clipped, maxLokiLineBytes),
+		PossibleCauses: []string{fmt.Sprintf("Some log lines are longer than %d bytes.", maxLokiLineBytes)},
+	}
+	if overBudget {
+		h.Summary = fmt.Sprintf("The result was cut to fit the %d-byte response budget: %d lines returned, %d long lines clipped.",
+			budget, kept, clipped)
+		h.PossibleCauses = []string{"The query matched more log text than fits in one response."}
+	}
+	h.SuggestedActions = []string{"Narrow the time range with startRfc3339 and endRfc3339."}
+	if victoria {
+		h.SuggestedActions = append(h.SuggestedActions,
+			"Use a more selective stream filter or add word or field filters to the LogsQL query.",
+			"Return only the fields you need (e.g. | fields _time, _msg).")
+	} else {
+		h.SuggestedActions = append(h.SuggestedActions,
+			"Use a more selective stream selector or add line filters (|= \"...\").",
+			"Return only the fields you need with a parser and line_format (e.g. | json | line_format \"{{.msg}}\").")
+	}
+	if overBudget {
+		bound := "endRfc3339"
+		if direction == "forward" {
+			bound = "startRfc3339"
+		}
+		h.SuggestedActions = append(h.SuggestedActions, fmt.Sprintf(
+			"Lower limit, or get the next page by setting %s to the last returned line's timestamp (Unix nanoseconds, convert to RFC3339).", bound))
+	}
+	return h
+}
+
 // queryLokiLogs queries logs from a Loki-compatible datasource. The actual
 // transport (native Loki vs VictoriaLogs) is selected by the backend
 // dispatch; this function owns parameter normalization, truncation
@@ -877,21 +910,8 @@ func queryLokiLogs(ctx context.Context, args QueryLokiLogsParams) (*QueryLokiLog
 	}
 
 	if overBudget || clipped > 0 {
-		summary := fmt.Sprintf("%d log lines longer than %d bytes were clipped.", clipped, maxLokiLineBytes)
-		if overBudget {
-			summary = fmt.Sprintf("The result was cut to fit the %d-byte response budget: %d lines returned, %d long lines clipped.",
-				args.byteBudget, len(entries), clipped)
-		}
-		out.Hints = &EmptyResultHints{
-			Summary:        summary,
-			PossibleCauses: []string{"The query matched more log text than fits in one response."},
-			SuggestedActions: []string{
-				"Narrow the time range with startRfc3339 and endRfc3339.",
-				"Use a more selective stream selector or add line filters (|= \"...\").",
-				"Return only the fields you need with a parser and line_format (e.g. | json | line_format \"{{.msg}}\").",
-				"Lower limit, or page through results using the timestamp of the last returned line.",
-			},
-		}
+		_, victoria := backend.(*victoriaLogsBackend)
+		out.Hints = lokiBudgetHints(args.byteBudget, len(entries), clipped, overBudget, victoria, direction)
 	}
 
 	if usedDefaultTimeRange && out.Hints == nil {
