@@ -1,4 +1,3 @@
-import { instantResult, bucketResult, toolResult } from './metricsFixtures';
 import type { AppBridge } from '@modelcontextprotocol/ext-apps/app-bridge';
 import args from '@grafana/viz-contract/fixtures/prometheus-line/args.json';
 import result from '@grafana/viz-contract/fixtures/prometheus-line/result.json';
@@ -16,9 +15,7 @@ const smokeSpecs = import.meta.glob('../node_modules/@grafana/viz-contract/fixtu
 
 export const chartNames = Object.keys(smokeSpecs).map(path => path.split('/smoke-')[1].split('/')[0]).sort();
 
-let refreshes = 0;
-export function refreshResult(name: string) {
-  if (name === 'query_prometheus') return toolResult(++refreshes);
+export function refreshResult() {
   return { content: [], structuredContent: { ...result, panel: { ...result.panel, title: 'Refreshed request rate' } } };
 }
 
@@ -87,18 +84,6 @@ if (scenario === 'go') {
   } };
   await bridge.sendToolInput({ arguments: arguments_ });
   await bridge.sendToolResult(await callGo({ name: 'render_grafana_app', arguments: arguments_ }));
-} else if (scenario === 'metrics') {
-  const fixture = params.get('fixture');
-  const expressions: Record<string, string> = {
-    bounded1: 'node_memory_utilisation_ratio', boundedN: 'node_filesystem_used_ratio',
-    instantN: 'topk(3, http_requests_total)', single: 'go_goroutines',
-    buckets: 'rate(http_request_duration_seconds_bucket[5m])',
-  };
-  await bridge.sendToolInput({ arguments: { toolName: 'query_prometheus', arguments: {
-    expr: fixture ? (expressions[fixture] ?? fixture) : 'node_load1',
-    datasourceUid: 'grafanacloud-prom', queryType: fixture && fixture !== 'buckets' ? 'instant' : 'range',
-  } } });
-  await bridge.sendToolResult(fixture === 'buckets' ? bucketResult() : fixture ? instantResult(fixture) : toolResult());
 } else if (scenario.startsWith('panel')) {
   await bridge.sendToolResult(scenario === 'panel-error' ? {
     content: [{ type: 'text', text: 'Panel rendering failed: fixture error' }], isError: true,

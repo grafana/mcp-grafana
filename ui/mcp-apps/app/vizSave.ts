@@ -2,7 +2,7 @@ import constants from '@grafana/viz-contract/registry/constants.json';
 import registry from '@grafana/viz-contract/registry/messages.json';
 import type { App } from '@modelcontextprotocol/ext-apps';
 
-import { extractToolPayload } from './parsePrometheusResult';
+import { extractToolPayload } from './toolPayload';
 import { forChart, toolError } from './vizRefresh';
 import type { VizArgs, VizResult } from './vizSpec';
 

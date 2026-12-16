@@ -94,7 +94,7 @@ var catalog = []category{
 		reducedDescription: "Prometheus: Retrieve metric metadata and explore metric names and label names/values. Query execution is disabled.",
 		tools: []toolSpec{
 			read(ListPrometheusMetricMetadata), read(ListPrometheusMetricNames), read(ListPrometheusLabelNames), read(ListPrometheusLabelValues),
-			asAppSource(query(QueryPrometheus)), query(QueryPrometheusHistogram),
+			query(QueryPrometheus), query(QueryPrometheusHistogram),
 		},
 	},
 	{

@@ -143,8 +143,8 @@ test('the schema answer of a query_datasource call with no arguments is not a fa
   await expect(app.getByText(/The query failed/)).toHaveCount(0);
 });
 
-test('interactive preview switches between metrics and trace using shared host', async ({ page }) => {
-  await page.goto('/?scenario=metrics');
+test('interactive preview switches between Beyond and trace using shared host', async ({ page }) => {
+  await page.goto('/?scenario=viz');
   const app = page.frameLocator('#app').frameLocator('iframe');
   await expect(app.locator('canvas').first()).toBeVisible();
   await page.getByLabel('Scenario').selectOption('trace');

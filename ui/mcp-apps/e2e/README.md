@@ -247,7 +247,7 @@ to make tests pass.
 The host implementation lives in `../harness/`, outside the test directory.
 `pnpm run dev` starts the same host and upstream sandbox that Playwright uses.
 `host.ts` owns bridge lifecycle and interactive controls; `scenarios.ts` owns
-fixture delivery; `metricsFixtures.ts` retains the legacy Prometheus examples.
+fixture delivery.
 E2E only owns specs and baselines.
 
 Upstream's host-side helpers currently hardcode sandbox port 8081 and couple to

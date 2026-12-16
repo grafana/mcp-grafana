@@ -38,7 +38,8 @@ func clientSession(t *testing.T, ctx context.Context, caps *mcp.ClientCapabiliti
 	t.Cleanup(cancel)
 	s := mcp.NewServer(&mcp.Implementation{Name: "app-test", Version: "1"}, nil)
 	if len(sources) == 0 {
-		sources = []mcpgrafana.Tool{QueryPrometheus, GetTempoTraceTool}
+		QueryPrometheus.Register(s)
+		sources = []mcpgrafana.Tool{GetTempoTraceTool}
 	}
 	for _, source := range sources {
 		source.Register(s)
@@ -77,7 +78,7 @@ func TestAppProtocolDiscovery(t *testing.T) {
 	body, err := json.Marshal(chart.InputSchema)
 	require.NoError(t, err)
 	require.NoError(t, json.Unmarshal(body, &schema))
-	names := []string{"query_prometheus", "get_tempo_trace"}
+	names := []string{"get_tempo_trace"}
 	assert.Equal(t, names, schema.Properties["toolName"].Enum)
 	assert.NotEmpty(t, schema.Properties["toolName"].Description)
 	assert.NotEmpty(t, schema.Properties["arguments"].Description)
@@ -103,7 +104,7 @@ func TestAppProtocolDiscovery(t *testing.T) {
 	assert.Contains(t, resource.Contents[0].Text, "<!doctype html>")
 }
 
-func TestPrometheusQueryAndChartProtocolResults(t *testing.T) {
+func TestPrometheusQueryProtocolResults(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -158,13 +159,10 @@ func TestPrometheusQueryAndChartProtocolResults(t *testing.T) {
 			}
 			query, err := c.CallTool(t.Context(), &mcp.CallToolParams{Name: "query_prometheus", Arguments: args})
 			require.NoError(t, err)
-			chart, err := c.CallTool(t.Context(), &mcp.CallToolParams{Name: "render_grafana_app", Arguments: map[string]any{"toolName": "query_prometheus", "arguments": args}})
-			require.NoError(t, err)
 			assert.Equal(t, tc.wantError, query.IsError)
-			if tc.wantError {
-				assert.Equal(t, query, chart)
-			} else {
-				assertAppDisplayResult(t, "query_prometheus", query, chart)
+			if !tc.wantError {
+				assert.NotEmpty(t, query.Content)
+				assert.NotNil(t, query.StructuredContent)
 			}
 		})
 	}

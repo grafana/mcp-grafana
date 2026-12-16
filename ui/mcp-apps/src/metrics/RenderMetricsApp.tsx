@@ -1,10 +1,4 @@
-/**
- * Renders a `query_prometheus` result inside the shared shell.
- *
- * Takes an already-parsed result, so it can be driven by fixtures in the preview
- * harness and by `app.ontoolresult` in the app. MCP wiring lives in
- * `app/MetricsApplication.tsx`.
- */
+/** Standalone metrics view exported by the experimental charts package. */
 
 import { useEffect, useState } from 'react';
 import { RefreshCw, SquareDashedMousePointer } from 'lucide-react';
