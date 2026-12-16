@@ -509,24 +509,21 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 		}
 	}
 	queryStart := time.Now()
-	status, body, err := doDSQueryRaw(ctx, client, baseURL, map[string]any{
-		"queries": queries,
-		"from":    string(cmp.Or(fromExpr, defaultDSFrom)),
-		"to":      string(cmp.Or(toExpr, defaultDSTo)),
-	}, int64(limit))
+	response, err := executeDatasourceBatch(ctx, client, baseURL,
+		string(cmp.Or(fromExpr, defaultDSFrom)), string(cmp.Or(toExpr, defaultDSTo)), queries, int64(limit))
 	if err != nil {
 		return nil, fmt.Errorf("querying data source %s: %w", uid, err)
 	}
 	batch := &grafanaBatchResult{capturedAt: dsNow().UnixMilli()}
-	batch.results, batch.raw, err = decodeDSResults(body)
+	batch.results, batch.raw, err = decodeDSResults(response.body)
 	frames := 0
 	for _, r := range batch.results {
 		frames += len(r.Frames)
 	}
-	vizDebugLogFrom(ctx).add("info", "queried", "queries", strconv.Itoa(len(queries)), "status", strconv.Itoa(status),
+	vizDebugLogFrom(ctx).add("info", "queried", "queries", strconv.Itoa(len(queries)), "status", strconv.Itoa(response.status),
 		"took", fmt.Sprintf("%dms", time.Since(queryStart).Milliseconds()), "results", strconv.Itoa(len(batch.results)), "frames", strconv.Itoa(frames))
-	if status != http.StatusOK && (err != nil || len(batch.results) == 0) {
-		return nil, fmt.Errorf("querying data source %s: %w", uid, dsQueryStatusError(status, body))
+	if response.status != http.StatusOK && (err != nil || len(batch.results) == 0) {
+		return nil, fmt.Errorf("querying data source %s: %w", uid, dsQueryStatusError(response.status, response.body))
 	}
 	if err != nil {
 		return nil, fmt.Errorf("reading the response of data source %s: %w", uid, err)

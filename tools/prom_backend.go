@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -223,7 +224,13 @@ func (b *prometheusBackend) Query(ctx context.Context, expr string, queryType st
 		"maxDataPoints": prometheusMaxPointsPerSeries,
 	}
 
-	resp, err := doDSQuery(ctx, b.httpClient, b.baseURL, dsQueryPayload(start, end, query))
+	batch, err := executeDatasourceBatch(ctx, b.httpClient, b.baseURL,
+		strconv.FormatInt(start.UnixMilli(), 10), strconv.FormatInt(end.UnixMilli(), 10),
+		[]map[string]any{query}, defaultResponseLimitBytes)
+	if err != nil {
+		return nil, nil, fmt.Errorf("querying Prometheus %s: %w", queryType, err)
+	}
+	resp, err := batch.sdkResponse()
 	if err != nil {
 		return nil, nil, fmt.Errorf("querying Prometheus %s: %w", queryType, err)
 	}

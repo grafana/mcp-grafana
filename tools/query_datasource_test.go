@@ -38,6 +38,10 @@ func runDatasourceTool(t *testing.T, tool mcpgrafana.Tool, arguments, response s
 		// Only data source prom has a name; other lookups, and the frontend settings, are not found.
 		switch r.URL.Path {
 		case "/api/ds/query":
+		case "/api/datasources/uid/cloud":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"uid":"cloud","type":"stackdriver","jsonData":{"defaultProject":"configured"}}`))
+			return
 		case "/api/datasources/uid/prom":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"uid":"prom","name":"Prometheus","type":"prometheus"}`))
@@ -579,5 +583,55 @@ func TestDatasourcePrometheusTiming(t *testing.T) {
 		result, posted, err := runDatasourceTool(t, QueryDatasource, args, dsQueryResponse, policy)
 		require.Equal(t, tc.blocked, err != nil || result.IsError)
 		require.Equal(t, tc.blocked, posted == nil)
+	}
+}
+func TestLegacyPrometheusRangeKeepsEverySample(t *testing.T) {
+	const start = int64(1700000000000)
+	var times, values []int64
+	for i := int64(0); i < 61; i++ {
+		times = append(times, start+i*30000)
+		values = append(values, i)
+	}
+	columns, err := json.Marshal([][]int64{times, values})
+	require.NoError(t, err)
+	response := fmt.Sprintf(`{"results":{"A":{"frames":[{"schema":{"refId":"A","fields":[{"name":"time","type":"time","typeInfo":{"frame":"time.Time"}},{"name":"value","type":"number","labels":{"job":"probe"},"typeInfo":{"frame":"float64"}}]},"data":{"values":%s}}]}}}`, columns)
+	result, posted, err := runDatasourceTool(t, QueryPrometheus,
+		`{"datasourceUid":"prom","expr":"up","queryType":"range","startTime":"1700000000000","endTime":"1700001800000","stepSeconds":30}`, response)
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	target := posted["queries"].([]any)[0].(map[string]any)
+	require.EqualValues(t, 30000, target["intervalMs"])
+	direct, directPost, err := runDatasourceTool(t, queryDatasourceValues,
+		`{"datasourceUid":"prom","from":"1700000000000","to":"1700001800000","queries":[{"refId":"A","datasource":{"uid":"prom","type":"prometheus"},"expr":"up","range":true,"instant":false,"interval":"30s","intervalMs":30000,"maxDataPoints":11000}]}`, response)
+	require.NoError(t, err)
+	require.False(t, direct.IsError)
+	require.Equal(t, posted, directPost)
+	require.JSONEq(t, response, direct.Content[0].(*mcp.TextContent).Text)
+	var decoded struct {
+		Data []struct {
+			Metric map[string]string
+			Values [][]any
+		}
+	}
+	require.NoError(t, json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &decoded))
+	require.Len(t, decoded.Data, 1)
+	require.Equal(t, "probe", decoded.Data[0].Metric["job"])
+	require.Len(t, decoded.Data[0].Values, len(times))
+	for i, sample := range decoded.Data[0].Values {
+		require.Equal(t, []any{float64(times[i]) / 1000, fmt.Sprint(values[i])}, sample)
+	}
+}
+
+func TestLegacyPrometheusCloudMonitoringProject(t *testing.T) {
+	for _, tc := range []struct{ override, want string }{{"", "configured"}, {"other", "other"}} {
+		t.Run(tc.want, func(t *testing.T) {
+			result, posted, err := runDatasourceTool(t, QueryPrometheus, fmt.Sprintf(
+				`{"datasourceUid":"cloud","expr":"up","queryType":"instant","endTime":"1700000000000","projectName":%q}`, tc.override), dsQueryResponse)
+			require.NoError(t, err)
+			require.False(t, result.IsError)
+			target := posted["queries"].([]any)[0].(map[string]any)
+			require.Equal(t, tc.want, target["promQLQuery"].(map[string]any)["projectName"])
+			require.Equal(t, tc.want, target["timeSeriesList"].(map[string]any)["projectName"])
+		})
 	}
 }

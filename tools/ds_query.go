@@ -236,6 +236,22 @@ func defaultTargetIsLogDatasource(ctx context.Context, uid string) (isLog bool, 
 	return false, resolvable, nil
 }
 
+// datasourceBatchResponse keeps Grafana's HTTP status alongside its frames. The
+// generic tool accepts partial batches, while Prometheus callers require success.
+type datasourceBatchResponse struct {
+	status int
+	body   []byte
+}
+
+func executeDatasourceBatch(ctx context.Context, client *http.Client, baseURL, from, to string, queries []map[string]any, limit int64) (datasourceBatchResponse, error) {
+	status, body, err := doDSQueryRaw(ctx, client, baseURL, map[string]any{
+		"queries": queries,
+		"from":    from,
+		"to":      to,
+	}, limit)
+	return datasourceBatchResponse{status: status, body: body}, err
+}
+
 // doDSQuery posts a payload to Grafana's /api/ds/query endpoint and decodes
 // the response into the SDK's QueryDataResponse type.
 func doDSQuery(ctx context.Context, client *http.Client, baseURL string, payload map[string]interface{}) (*backend.QueryDataResponse, error) {
@@ -248,12 +264,16 @@ func doDSQueryWithLimit(ctx context.Context, client *http.Client, baseURL string
 	if err != nil {
 		return nil, err
 	}
-	if status != http.StatusOK {
-		return nil, dsQueryFailure(status, body)
+	return (datasourceBatchResponse{status: status, body: body}).sdkResponse()
+}
+
+func (r datasourceBatchResponse) sdkResponse() (*backend.QueryDataResponse, error) {
+	if r.status != http.StatusOK {
+		return nil, dsQueryFailure(r.status, r.body)
 	}
 
 	var queryResp backend.QueryDataResponse
-	if err := json.Unmarshal(body, &queryResp); err != nil {
+	if err := json.Unmarshal(r.body, &queryResp); err != nil {
 		return nil, fmt.Errorf("unmarshaling response: %w", err)
 	}
 
