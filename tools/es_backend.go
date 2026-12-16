@@ -453,6 +453,12 @@ func esTimestamp(v interface{}) string {
 // executeMSearch runs an Elasticsearch-compatible _msearch request and converts hits to documents.
 func executeMSearch(ctx context.Context, client *http.Client, url string, index string,
 	searchQuery map[string]interface{}, timeField string) ([]ElasticsearchDocument, error) {
+	return executeMSearchWithLimit(ctx, client, url, index, searchQuery, timeField, defaultResponseLimitBytes)
+}
+
+// executeMSearchWithLimit is like executeMSearch but allows overriding the response size limit.
+func executeMSearchWithLimit(ctx context.Context, client *http.Client, url string, index string,
+	searchQuery map[string]interface{}, timeField string, responseLimit int64) ([]ElasticsearchDocument, error) {
 	header := map[string]interface{}{
 		"index":              index,
 		"ignore_unavailable": true,
@@ -491,7 +497,7 @@ func executeMSearch(ctx context.Context, client *http.Client, url string, index 
 		return nil, fmt.Errorf("elasticsearch API returned status code %d: %s", resp.StatusCode, string(bodyBytes))
 	}
 
-	bodyBytes, err := readResponseBody(resp.Body, defaultResponseLimitBytes)
+	bodyBytes, err := readResponseBody(resp.Body, responseLimit)
 	if err != nil {
 		return nil, fmt.Errorf("reading response body: %w", err)
 	}

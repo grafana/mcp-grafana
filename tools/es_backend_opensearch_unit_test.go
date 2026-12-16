@@ -136,14 +136,65 @@ func TestOpenSearchBackendQueryDSL(t *testing.T) {
 		}`, lines[1])
 	})
 
-	t.Run("a list of indices is rejected before any request", func(t *testing.T) {
+	// indexMatchesPattern only checks that the requested index is compatible
+	// with the configured one, so it accepts each of these. None of them may
+	// reach _msearch, which forwards the index it is given.
+	headerIndex := func() string {
+		var header struct {
+			Index string `json:"index"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(strings.SplitN(*msearchBody, "\n", 2)[0]), &header))
+		return header.Index
+	}
+	pinned := func(t *testing.T, b *openSearchBackend, configured string, requested ...string) {
+		t.Helper()
+		for _, index := range requested {
+			require.True(t, indexMatchesPattern(configured, index), index)
+			*routes = nil
+			_, err := b.Search(ctx, index, dsl, start, end, 5)
+			require.NoError(t, err, index)
+			assert.Equal(t, []string{"resources/_msearch"}, *routes, index)
+			assert.Equal(t, configured, headerIndex(), index)
+		}
+	}
+
+	t.Run("a wildcard pattern is searched whole, whatever the request", func(t *testing.T) {
+		pinned(t, b, "logs-*", "logs-2024*", "logs-a,other-b", "logs-*:*", "logs-app:other")
+	})
+
+	t.Run("an exact index is not widened", func(t *testing.T) {
+		exact, err := newOpenSearchBackend(ctx, &models.DataSource{
+			UID: "os", Type: openSearchDatasourceType, JSONData: map[string]interface{}{"database": "payments"},
+		})
+		require.NoError(t, err)
+		pinned(t, exact, "payments", "payments*", "payments-private", "payments?")
+	})
+
+	t.Run("a datasource without a configured index searches the requested one", func(t *testing.T) {
+		open, err := newOpenSearchBackend(ctx, &models.DataSource{UID: "os", Type: openSearchDatasourceType})
+		require.NoError(t, err)
+		_, err = open.Search(ctx, "logs-2024*", dsl, start, end, 5)
+		require.NoError(t, err)
+		assert.Equal(t, "logs-2024*", headerIndex())
+	})
+
+	t.Run("a time-based index pattern is rejected before any request", func(t *testing.T) {
+		const pattern = "[logstash-]YYYY.MM.DD"
+		daily, err := newOpenSearchBackend(ctx, &models.DataSource{
+			UID: "os", Type: openSearchDatasourceType, JSONData: map[string]interface{}{"database": pattern, "interval": "Daily"},
+		})
+		require.NoError(t, err)
 		*routes = nil
-		// indexMatchesPattern accepts the list, as it matches the wildcard.
-		require.True(t, indexMatchesPattern("logs-*", "logs-a,other-b"))
-		_, err := b.Search(ctx, "logs-a,other-b", dsl, start, end, 5)
+		_, err = daily.Search(ctx, pattern, dsl, start, end, 5)
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "single index or index pattern")
+		assert.Contains(t, err.Error(), "time-based index pattern")
+		assert.Contains(t, err.Error(), "Lucene")
 		assert.Empty(t, *routes)
+
+		// Lucene is expanded by the plugin, so it still goes to /api/ds/query.
+		_, err = daily.Search(ctx, pattern, "level:error", start, end, 5)
+		require.NoError(t, err)
+		assert.Equal(t, []string{"ds/query"}, *routes)
 	})
 
 	t.Run("an index outside the configured pattern is rejected before any request", func(t *testing.T) {
@@ -153,6 +204,28 @@ func TestOpenSearchBackendQueryDSL(t *testing.T) {
 		assert.Contains(t, err.Error(), "not compatible")
 		assert.Empty(t, *routes)
 	})
+}
+
+// Results of a DSL search hold whole documents, so they may be larger than
+// the default response limit, as on /api/ds/query.
+func TestOpenSearchBackendQueryDSLLargeResponse(t *testing.T) {
+	big := strings.Repeat("a", int(defaultResponseLimitBytes)+1024)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"responses":[{"hits":{"hits":[{"_id":"1","_index":"logs-1","_source":{"message":"`+big+`"}}]}}]}`)
+	}))
+	t.Cleanup(srv.Close)
+	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: srv.URL})
+	b, err := newOpenSearchBackend(ctx, &models.DataSource{UID: "os", Type: openSearchDatasourceType})
+	require.NoError(t, err)
+
+	docs, err := b.Search(ctx, "logs-*", `{"match_all":{}}`, time.Time{}, time.Time{}, 5)
+	require.NoError(t, err)
+	require.Len(t, docs, 1)
+	assert.Len(t, docs[0].Source["message"], len(big))
+
+	// The other users of executeMSearch keep the default limit.
+	_, err = executeMSearch(ctx, http.DefaultClient, srv.URL, "logs-*", map[string]interface{}{}, defaultTimeField)
+	require.ErrorIs(t, err, errResponseBodyTooLarge)
 }
 
 func TestOpenSearchBackendQueryDSLError(t *testing.T) {

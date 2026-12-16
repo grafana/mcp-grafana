@@ -3,6 +3,7 @@
 package tools
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -364,15 +365,22 @@ func TestOpenSearchViaElasticsearchTools(t *testing.T) {
 		assert.Empty(t, result)
 	})
 
-	t.Run("query opensearch with query DSL rejects a list of indices", func(t *testing.T) {
+	t.Run("query opensearch with query DSL stays within the configured index", func(t *testing.T) {
 		ctx := newTestContext()
-		_, err := queryElasticsearch(ctx, QueryElasticsearchParams{
+		// The _msearch resource handler forwards the index it is given, so a
+		// list that indexMatchesPattern accepts must not reach the other
+		// seeded index, custom-time-logs-*.
+		result, err := queryElasticsearch(ctx, QueryElasticsearchParams{
 			DatasourceUID: "opensearch",
 			Index:         "test-logs-*,custom-time-logs-*",
 			Query:         `{"match_all":{}}`,
+			Limit:         MaxSearchLimit,
 		})
-		require.Error(t, err)
-		assert.Contains(t, err.Error(), "single index or index pattern")
+		require.NoError(t, err)
+		require.NotEmpty(t, result)
+		for _, doc := range result {
+			assert.True(t, strings.HasPrefix(doc.Index, "test-logs-"), "unexpected index %q", doc.Index)
+		}
 	})
 
 	t.Run("query opensearch with service filter", func(t *testing.T) {
