@@ -38,7 +38,7 @@ The deprecated `GRAFANA_API_KEY` is still supported but will be removed in a fut
 
 Set `GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE` to a file path that contains the token instead of passing the value inline. The file is read fresh on every request, so a rotated token is picked up automatically without restarting the server.
 
-This is useful in Kubernetes, where a Secret mounted as a volume is updated in place when the underlying Secret changes. Because the server's client cache is keyed on the token value, a rotated token transparently produces a new client with no pod restart:
+This is useful in Kubernetes, where a Secret mounted as a volume is updated in place when the underlying Secret changes, so a rotated token takes effect without a pod restart:
 
 ```yaml
 env:
@@ -58,7 +58,7 @@ Both the HTTP transports and stdio re-read the file on every request, so a rotat
 
 Surrounding whitespace (including a trailing newline) is trimmed from the file contents. If both `GRAFANA_SERVICE_ACCOUNT_TOKEN` and `GRAFANA_SERVICE_ACCOUNT_TOKEN_FILE` are set, the inline token takes precedence.
 
-For HTTP deployments that [select a Grafana URL per request](../command-line-flags/#select-a-grafana-url-per-request), each request must supply a token for its selected instance. The server does not reuse `GRAFANA_SERVICE_ACCOUNT_TOKEN` or the token file for that request.
+For HTTP deployments that [select a Grafana URL per request](../command-line-flags/#select-a-grafana-url-per-request), each request must supply a token for its selected instance. The server doesn't reuse `GRAFANA_SERVICE_ACCOUNT_TOKEN` or the token file for that request.
 
 ## Use username and password
 

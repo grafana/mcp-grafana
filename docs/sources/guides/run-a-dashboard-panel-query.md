@@ -18,13 +18,13 @@ Use the Grafana MCP server to run a dashboard panel’s query (the same query th
 
 ## What you'll achieve
 
-You point the assistant at a dashboard and panel; the assistant uses the server’s run-panel-query tool to execute that panel’s query and return the result (or an error if the query or datasource is invalid).
+You point the assistant at a dashboard and panel; the assistant uses the server’s run-panel-query tool to execute that panel’s query and return the result (or an error if the query or data source is invalid).
 
 ## Before you begin
 
 - The server [set up](../../set-up/) and [configured](../../configure/authentication/) with access to Grafana.
 - The run-panel-query tool must be enabled (it’s disabled by default). Add **runpanelquery** to [Enable and disable tools](../../configure/enable-and-disable-tools/).
-- The service account must have `dashboards:read` and `datasources:query` with scope for the dashboard and the datasource the panel uses.
+- The service account must have `dashboards:read` and `datasources:query` with scope for the dashboard and the data source the panel uses.
 
 ## Run the panel query
 
@@ -33,4 +33,4 @@ Ask the assistant to run the query for a specific panel on a dashboard. Provide 
 ## Next steps
 
 - [Query metrics with Prometheus](../query-metrics-with-prometheus/) or [Query logs with Loki](../query-logs-with-loki/) to run custom PromQL or LogQL.
-- [Search and inspect dashboards](../search-and-inspect-dashboards/) to find panel IDs and datasources.
+- [Search and inspect dashboards](../search-and-inspect-dashboards/) to find panel IDs and data sources.

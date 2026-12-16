@@ -17,7 +17,7 @@ aliases:
 
 The Grafana MCP server can report limited usage statistics about itself to Grafana Labs. Grafana Labs uses this data to improve tools and investigate failures.
 
-To preserve anonymity, the emitted data describes the *shape* of usage only. Things like tool arguments, resource names, dashboards, queries, log lines, error messages and credentials are never sent, and neither is the Grafana instance's URL, hostname, stack slug, organisation name or organisation ID.
+To preserve anonymity, the emitted data describes the *shape* of usage only. Things like tool arguments, resource names, dashboards, queries, log lines, error messages and credentials are never sent, and neither is the Grafana instance's URL, hostname, stack slug, organization name or organization ID.
 
 Nothing an MCP client reports about itself - things like name and version - is collected. Any other value that comes from outside the binary is reduced to a fixed vocabulary before being emitted, so we don't emit a potentially-identifying value.
 
@@ -48,7 +48,7 @@ Every event carries the following data:
 | `report_seq` | This process's reports numbered from 1. A gap in the sequence for a `process_id` is a report that was built and never arrived. | `3` |
 | `tools_called` | Comma-separated names of the tools called since the previous event. | `list_datasources,query_prometheus` |
 | `tool_calls` | A nested object keyed by tool name, each holding `calls` and `errors`. | `{"query_prometheus":{"calls":4,"errors":1}}` |
-| `grafana_version` | The version the Grafana instance reported. This is read from a response the server had already fetched for its own reasons, and truncated to 64 bytes. Absent whenever that version is not already known. | `12.1.0` |
+| `grafana_version` | | `12.1.0` |
 | `target_kind` | `cloud` for Grafana Cloud or `self_hosted` for other hostnames. Grafana Cloud instances reached through custom domains report `self_hosted`. | `cloud` |
 | `auth_method` | The credential category the connection resolved, from a fixed vocabulary. | `service_account_token` |
 | `transport` | The transport the server is running: `stdio`, `sse` or `streamable-http`. | `stdio` |
@@ -58,7 +58,7 @@ Every event carries the following data:
 | `disabled_tools` | The tool category names a `--disable-<category>` flag turned off. | `oncall` |
 | `tls_enabled` | Whether the server is serving HTTPS (only the `streamable-http` transport does). | `false` |
 | `metrics_enabled` | Whether the Prometheus `/metrics` endpoint is served. | `true` |
-| `dynamic_multi_org` | Whether per-call organisation selection is enabled. | `false` |
+| `dynamic_multi_org` | Whether per-call organization selection is enabled. | `false` |
 | `proxied_enabled` | Whether proxied tools from external MCP servers are enabled. | `true` |
 
 
@@ -67,7 +67,7 @@ Every event carries the following data:
 Reports are received by Grafana's usage-stats service, the same service that receives usage reports from Grafana, Loki, Mimir and Tempo. On receipt, the service adds two pieces of information derived from the connection rather than from the event:
 
 - A coarse **geographic region**, for example, a country or subdivision, taken from headers added by the CDN edge.
-- The **network organisation name** from a whois lookup of the connecting IP address, which typically resolves to your ISP, your cloud provider or your employer's network.
+- The **network organization name** from a whois lookup of the connecting IP address, which typically resolves to your ISP, your cloud provider or your employer's network.
 
 ## Inspect what would be sent
 
@@ -93,7 +93,7 @@ Under the `stdio` transport, stderr goes wherever your MCP client sends the serv
 
 Because a failed report is never retried, and the counters reset when a report is built rather than when it arrives, a total summed across a `process_id` is a floor rather than an exact count. `report_seq` is how a missing report is identified.
 
-To send reports somewhere else, set `GRAFANA_USAGE_STATS_ENDPOINT` to another URL. This changes the destination only; it is not an opt-out.
+To send reports somewhere else, set `GRAFANA_USAGE_STATS_ENDPOINT` to another URL. This changes the destination only; it's not an opt-out.
 
 ## Opt out
 
