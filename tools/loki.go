@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/grafana/grafana-openapi-client-go/models"
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
@@ -25,6 +26,12 @@ const (
 
 	// MaxLokiLogLimit is the maximum number of log lines that can be requested
 	MaxLokiLogLimit = 100
+
+	// MaxLokiResponseBytes is the default byte budget for the log entries of one query_loki_logs result.
+	MaxLokiResponseBytes = 16 << 10
+
+	// maxLokiLineBytes is the longest log line kept before it is clipped.
+	maxLokiLineBytes = 2 << 10
 )
 
 type Client struct {
@@ -388,6 +395,8 @@ type QueryLokiLogsParams struct {
 
 	// step overrides StepSeconds for run_panel_query, whose $__auto can be sub-second.
 	step time.Duration
+	// byteBudget caps the size of the returned log entries; 0 means no cap.
+	byteBudget int
 }
 
 // QueryMetadata provides context about the query results for AI agents
@@ -395,6 +404,7 @@ type QueryMetadata struct {
 	LinesReturned     int    `json:"linesReturned"`
 	MaxLinesAllowed   int    `json:"maxLinesAllowed"`
 	ResultsTruncated  bool   `json:"resultsTruncated"`
+	LinesClipped      int    `json:"linesClipped,omitempty"`
 	TotalLinesScanned *int   `json:"totalLinesScanned"` // nil if stats unavailable, 0 if actually zero lines scanned
 	StartTime         string `json:"startTime,omitempty"`
 	EndTime           string `json:"endTime,omitempty"`
@@ -490,6 +500,51 @@ func enforceLogLimit(ctx context.Context, requestedLimit int) int {
 		return maxLimit
 	}
 	return requestedLimit
+}
+
+// lokiResponseBudget returns the configured byte budget for query_loki_logs results.
+func lokiResponseBudget(ctx context.Context) int {
+	if n := mcpgrafana.GrafanaConfigFromContext(ctx).MaxLokiResponseBytes; n > 0 {
+		return n
+	}
+	return MaxLokiResponseBytes
+}
+
+// clipLogLine shortens line to at most maxBytes plus a marker, without splitting a rune.
+func clipLogLine(line string, maxBytes int) (string, bool) {
+	if len(line) <= maxBytes {
+		return line, false
+	}
+	cut := maxBytes
+	for cut > 0 && !utf8.RuneStart(line[cut]) {
+		cut--
+	}
+	return fmt.Sprintf("%s...[clipped %d bytes]", line[:cut], len(line)-cut), true
+}
+
+// applyLogByteBudget clips long lines and keeps entries until their JSON size reaches budget.
+// The first entry is always kept. It returns the kept entries, the clipped line count and
+// whether entries were dropped.
+func applyLogByteBudget(entries []LogEntry, budget int) ([]LogEntry, int, bool) {
+	clipped, used := 0, 0
+	for i := range entries {
+		e := entries[i]
+		var cut bool
+		e.Line, cut = clipLogLine(e.Line, maxLokiLineBytes)
+		size := len(e.Line)
+		if b, err := json.Marshal(e); err == nil {
+			size = len(b)
+		}
+		if i > 0 && used+size > budget {
+			return entries[:i], clipped, true
+		}
+		if cut {
+			entries[i].Line = e.Line
+			clipped++
+		}
+		used += size
+	}
+	return entries, clipped, false
 }
 
 // queryLokiLogs queries logs from a Loki-compatible datasource. The actual
@@ -786,11 +841,15 @@ func queryLokiLogs(ctx context.Context, args QueryLokiLogsParams) (*QueryLokiLog
 	// Truncation only applies to log (streams) queries — metric responses
 	// don't carry a row limit on Loki and VictoriaLogs returns metric
 	// shapes only for stats queries we don't route here.
-	truncated := false
+	truncated, clipped, overBudget := false, 0, false
 	if result.ResultType == "streams" {
 		truncated = len(entries) > limit
 		if truncated {
 			entries = entries[:limit]
+		}
+		if args.byteBudget > 0 {
+			entries, clipped, overBudget = applyLogByteBudget(entries, args.byteBudget)
+			truncated = truncated || overBudget
 		}
 	}
 
@@ -800,6 +859,7 @@ func queryLokiLogs(ctx context.Context, args QueryLokiLogsParams) (*QueryLokiLog
 			LinesReturned:     len(entries),
 			MaxLinesAllowed:   limit,
 			ResultsTruncated:  truncated,
+			LinesClipped:      clipped,
 			TotalLinesScanned: result.TotalLinesScanned,
 			StartTime:         startTimeStr,
 			EndTime:           endTimeStr,
@@ -816,12 +876,29 @@ func queryLokiLogs(ctx context.Context, args QueryLokiLogsParams) (*QueryLokiLog
 		})
 	}
 
+	if overBudget || clipped > 0 {
+		out.Hints = &EmptyResultHints{
+			Summary: fmt.Sprintf("The result was cut to fit the %d-byte response budget: %d lines returned, %d long lines clipped.",
+				args.byteBudget, len(entries), clipped),
+			PossibleCauses: []string{"The query matched more log text than fits in one response."},
+			SuggestedActions: []string{
+				"Narrow the time range with startRfc3339 and endRfc3339.",
+				"Use a more selective stream selector or add line filters (|= \"...\").",
+				"Return only the fields you need with a parser and line_format (e.g. | json | line_format \"{{.msg}}\").",
+				"Lower limit, or page through results using the timestamp of the last returned line.",
+			},
+		}
+	}
+
 	if usedDefaultTimeRange && out.Hints == nil {
 		out.Hints = &EmptyResultHints{
 			Summary:          "This query used the default 1-hour lookback window because startRfc3339 and endRfc3339 were not provided.",
 			PossibleCauses:   []string{},
 			SuggestedActions: []string{"If results seem incomplete or you need data from a wider time range, provide explicit startRfc3339 and endRfc3339 parameters."},
 		}
+	} else if usedDefaultTimeRange && (overBudget || clipped > 0) {
+		out.Hints.SuggestedActions = append(out.Hints.SuggestedActions,
+			"This query used the default 1-hour lookback window; a shorter explicit window returns less.")
 	}
 
 	if format == "loki" {
@@ -851,6 +928,7 @@ func queryLokiLogs(ctx context.Context, args QueryLokiLogsParams) (*QueryLokiLog
 
 // queryLokiLogsTool returns Loki's native shape when format=loki, else the usual result.
 func queryLokiLogsTool(ctx context.Context, args QueryLokiLogsParams) (any, error) {
+	args.byteBudget = lokiResponseBudget(ctx)
 	out, err := queryLokiLogs(ctx, args)
 	if err != nil {
 		return nil, err
