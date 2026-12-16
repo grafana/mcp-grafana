@@ -1132,6 +1132,23 @@ func TestSubstituteGrafanaMacrosExecutionStepRespectsMinInterval(t *testing.T) {
 	assert.Equal(t, "sum(rate(http_requests_total[5m])) 300000 5m15s", got)
 }
 
+// A query Min step above the execution step must floor $__interval too:
+// Grafana treats the Min step as an absolute lower limit for the variable,
+// and the Min step is the scrape cadence $__rate_interval derives from, so
+// the executor's 1m step over an hour would leave a rate() window holding
+// at most one sample per 5m scrape — the same silent no-data failure.
+func TestSubstituteGrafanaMacrosExecutionStepRespectsMinStep(t *testing.T) {
+	start := time.Date(2024, 1, 15, 0, 0, 0, 0, time.UTC)
+	ctx := context.Background()
+	options := intervalOptions{minStep: "5m"}.
+		withLowerLimit(newVariableInterpolator(nil, nil), "prometheus", nil).
+		withExecutionStep(ctx, start, start.Add(time.Hour))
+	got := substituteGrafanaMacros("sum(rate(http_requests_total[$__interval])) ${__interval_ms} $__rate_interval", start, start.Add(time.Hour), options)
+	// $__rate_interval is unaffected: max(30s calculateInterval + 5m scrape,
+	// four 5m scrapes) = 20m.
+	assert.Equal(t, "sum(rate(http_requests_total[5m])) 300000 20m", got)
+}
+
 // Precedence follows SceneQueryRunner.prepareRequests: the panel's min interval,
 // else the datasource's (Prometheus timeInterval or 15s, SQL timeInterval or 1m).
 func TestIntervalOptionsLowerLimit(t *testing.T) {

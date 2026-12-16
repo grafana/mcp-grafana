@@ -1160,6 +1160,14 @@ func substituteGrafanaMacros(query string, start, end time.Time, options interva
 		if safe := time.Duration(grafanaIntervalMs(duration, prometheusMaxPointsPerSeries, options.minInterval)) * time.Millisecond; safe > interval {
 			interval = safe
 		}
+		// The query's Min step is a lower limit for $__interval too, and it
+		// is the scrape cadence $__rate_interval derives from: a Min step
+		// above the step would leave the substituted window below that
+		// cadence, holding at most one sample. A Min step of $__interval
+		// does not parse here; it is the interval itself, not a floor.
+		if minStep, err := gtime.ParseIntervalStringToTimeDuration(options.minStep); err == nil && minStep > interval {
+			interval = minStep
+		}
 		// The step is a raw range/max-points division, not a roundInterval
 		// value, so grafanaSecondsToHms would truncate it to its largest
 		// whole unit (236s -> "3m") while $__interval_ms carries the exact
