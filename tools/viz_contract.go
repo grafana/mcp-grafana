@@ -203,12 +203,12 @@ func vizSummary(results map[string]vizResult) map[string]any {
 	return s
 }
 
+var vizFiniteBound = regexp.MustCompile(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
+
 // vizIsClassicHistogram reports whether the frames are the buckets of one classic histogram, in the shape that
 // renderer.116 converts: the frames of one entry, each a timeseries-multi frame with one time field and one number
 // field. The number fields have the same labels except le. The le values are distinct, at least one is a decimal
 // number, and one is +Inf.
-var vizFiniteBound = regexp.MustCompile(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
-
 func vizIsClassicHistogram(results map[string]vizResult) bool {
 	entries := 0
 	var others string
