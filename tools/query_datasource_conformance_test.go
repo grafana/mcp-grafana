@@ -11,9 +11,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path"
+	"regexp"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 	vizcontract "github.com/grafana/viz-contract"
@@ -99,18 +102,110 @@ func adjustExpectedAlternatives(t *testing.T, args json.RawMessage, want map[str
 	want["alternatives"] = alternatives
 }
 
-// hasDataLines reports a set that asks for dataLines, an argument the Source does not have yet.
-func hasDataLines(t *testing.T, args json.RawMessage) bool {
+// checkDataLines checks the data lines of a set against data-lines.json. A set with no file gets none (fixtures.42).
+func checkDataLines(t *testing.T, dir string, got *mcp.CallToolResult) {
 	t.Helper()
-	var a struct{ DataLines json.RawMessage }
-	require.NoError(t, json.Unmarshal(args, &a))
-	return a.DataLines != nil
+	var want []string
+	readFixtureJSON(t, dir, "data-lines.json", &want)
+	var lines []string
+	if result, ok := got.StructuredContent.(*QueryDatasourceResult); ok {
+		lines = result.AppDataLines()
+	}
+	if len(want) == 0 {
+		assert.Empty(t, lines, "a set with no data lines gets none")
+		return
+	}
+	assert.Equal(t, want, lines)
+}
+
+// Fixture sets of contract rules that query_datasource does not follow yet, with the issue that adds them.
+var vizPendingFixtures = map[string]string{
+	// tool.81 to tool.84, save.83: the preset argument.
+	"options":               "https://github.com/grafana/mcp-grafana/issues/1919",
+	"options-invalid":       "https://github.com/grafana/mcp-grafana/issues/1919",
+	"options-list":          "https://github.com/grafana/mcp-grafana/issues/1919",
+	"options-list-advanced": "https://github.com/grafana/mcp-grafana/issues/1919",
+	"options-stale":         "https://github.com/grafana/mcp-grafana/issues/1919",
+	"save-invalid-options":  "https://github.com/grafana/mcp-grafana/issues/1919",
+}
+
+// skipPendingFixture skips a test of a set of vizPendingFixtures.
+func skipPendingFixture(t *testing.T, set string) {
+	t.Helper()
+	if issue, ok := vizPendingFixtures[set]; ok {
+		t.Skip(issue)
+	}
+}
+
+// debugLinePrefix is the start of a debug line of the Source: the four keys of tool.61, in order.
+var debugLinePrefix = regexp.MustCompile(`^ts=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z level=(debug|info|warn|error) part=source msg=`)
+
+// numberValues gives each value of a number field of the frames of a response, as JSON.stringify writes it.
+func numberValues(t *testing.T, body json.RawMessage) []string {
+	t.Helper()
+	var response struct {
+		Results map[string]vizResult `json:"results"`
+	}
+	require.NoError(t, json.Unmarshal(body, &response))
+	var values []string
+	for _, r := range response.Results {
+		for _, f := range r.Frames {
+			var frame struct {
+				Schema struct {
+					Fields []struct{ Type string } `json:"fields"`
+				} `json:"schema"`
+				Data struct {
+					Values [][]any `json:"values"`
+				} `json:"data"`
+			}
+			raw, err := json.Marshal(f)
+			require.NoError(t, err)
+			require.NoError(t, json.Unmarshal(raw, &frame))
+			for i, field := range frame.Schema.Fields {
+				if field.Type != "number" || i >= len(frame.Data.Values) {
+					continue
+				}
+				for _, v := range frame.Data.Values[i] {
+					if n, ok := v.(float64); ok {
+						values = append(values, strconv.FormatFloat(n, 'f', -1, 64))
+					}
+				}
+			}
+		}
+	}
+	return values
+}
+
+// checkDebugLines checks the debug lines of a set (fixtures.43).
+func checkDebugLines(t *testing.T, dir string, args, responseBody json.RawMessage, lines []string) {
+	t.Helper()
+	if !wantsVizDebug(args) {
+		assert.Empty(t, lines, "a call with no debug gets no debug lines")
+		return
+	}
+	require.NotEmpty(t, lines)
+	assert.LessOrEqual(t, len(lines), maxDebugLines)
+	values := numberValues(t, responseBody)
+	for _, line := range lines {
+		assert.Regexp(t, debugLinePrefix, line)
+		assert.LessOrEqual(t, utf8.RuneCountInString(line), maxDebugLineChars)
+		assert.NotContains(t, line, "\n")
+		if dir == "debug" {
+			for _, v := range values {
+				assert.NotContains(t, line, v, "tool.62: a debug line has no value of the data")
+			}
+		}
+	}
+	if dir == "debug" {
+		require.NotEmpty(t, values, "the set has number values to look for")
+	}
 }
 
 func TestQueryDatasourceConformance(t *testing.T) {
 	useFixtureChartOptions(t)
 	for _, dir := range vizSourceFixtures(t) {
 		t.Run(dir, func(t *testing.T) {
+			skipPendingFixture(t, dir)
 			var args json.RawMessage
 			var meta struct{ Now, CapturedAt int64 }
 			var response struct {
@@ -129,9 +224,6 @@ func TestQueryDatasourceConformance(t *testing.T) {
 			require.True(t, readFixtureJSON(t, dir, "result.json", &want))
 			if chart, _ := wantResult["chart"].(string); vizHeldCharts[chart] {
 				t.Skipf("the pinned Renderer does not draw %s", chart)
-			}
-			if hasDataLines(t, args) {
-				t.Skip("query_datasource has no dataLines argument yet")
 			}
 			var wantRequest map[string]any
 			hasRequest := readFixtureJSON(t, dir, "request.json", &wantRequest)
@@ -154,6 +246,7 @@ func TestQueryDatasourceConformance(t *testing.T) {
 			}))
 			t.Cleanup(grafana.Close)
 			ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: grafana.URL})
+			ctx, log := withVizDebugLog(ctx)
 			got, err := QueryDatasource.Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
 				Name: "query_datasource", Arguments: args,
 			}})
@@ -165,6 +258,8 @@ func TestQueryDatasourceConformance(t *testing.T) {
 				roundExpectedIntervals(t, args, wantRequest)
 				assert.Equal(t, wantRequest, posted, "the request body")
 			}
+			checkDebugLines(t, dir, args, response.Body, log.lines())
+			checkDataLines(t, dir, got)
 			if want.IsError {
 				require.True(t, got.IsError)
 				require.Len(t, got.Content, 1)

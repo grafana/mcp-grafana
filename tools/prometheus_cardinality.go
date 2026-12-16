@@ -106,6 +106,9 @@ func assessPromCardinality(ctx context.Context, expr, queryType string, start, e
 		}
 		return promGuardDecision{}
 	}
+	// Count once per query before backend resolution, including cache hits,
+	// shared refreshes and lookups that fail before an HTTP request.
+	promGuardrailInstrumentsFor(cfg.MeterProviderOrDefault()).recordCardinalityMetadataRequired(ctx)
 	b, err := backend()
 	if err != nil {
 		return cardinalityUnknown(promCardinalityMetadataUnavailable)
@@ -150,6 +153,7 @@ type promCardinalityEntry struct {
 	expires time.Time
 	stats   map[string]uint64
 	err     error
+	retry   bool // The refresh ended with its caller's cancellation or shortened budget.
 }
 
 type promCardinalityCache struct {
@@ -199,29 +203,45 @@ func (c *promCardinalityCache) get(ctx context.Context, key [32]byte, ttl time.D
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, promCardinalityTimeout)
 	defer cancel()
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	c.mu.Lock()
-	if e := c.entries[key]; cacheable && e != nil && (e.expires.IsZero() || time.Now().Before(e.expires)) {
+	// If the caller fetching the snapshot leaves, active waiters can share
+	// another attempt within their original metadata timeout.
+	waited := false
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		c.mu.Lock()
+		e := c.entries[key]
+		if !cacheable || e == nil || (!e.expires.IsZero() && !time.Now().Before(e.expires)) {
+			break
+		}
 		c.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-e.ready:
-			return e.stats, e.err
+			waited = true
+			if !e.retry {
+				return e.stats, e.err
+			}
 		}
 	}
 	// Local saturation is transient. Reserve a slot before changing the cache
 	// so the next request can retry as soon as capacity is available.
+	var entry *promCardinalityEntry
 	select {
 	case c.slots <- struct{}{}:
-		defer func() { <-c.slots }()
+		defer func() {
+			// Release capacity before waking waiters that may need to retry.
+			<-c.slots
+			if entry != nil {
+				close(entry.ready)
+			}
+		}()
 	default:
 		c.mu.Unlock()
 		return nil, errPromCardinalityFetchSlotsSaturated
 	}
-	var entry *promCardinalityEntry
 	if cacheable {
 		// Evict the earliest completed entry. Never evict in-flight entries: that
 		// would allow duplicate refreshes for the same identity.
@@ -252,9 +272,16 @@ func (c *promCardinalityCache) get(ctx context.Context, key [32]byte, ttl time.D
 			ttl = min(ttl, promCardinalityFailureTTL)
 		}
 		entry.expires = time.Now().Add(ttl)
-		close(entry.ready)
-		if parent.Err() != nil {
-			delete(c.entries, key)
+		// The budget belongs to this caller when it was canceled, or when an
+		// earlier wait left less than a full timeout. Others retry with their
+		// own budgets instead of sharing its timeout. A backend failure can
+		// race with that, so keep its failure TTL unless the fetch returned
+		// the context's error or cause.
+		if ctxErr := ctx.Err(); ctxErr != nil && (parent.Err() != nil || waited) {
+			entry.retry = errors.Is(err, ctxErr) || errors.Is(err, context.Cause(ctx))
+			if entry.retry || (err == nil && parent.Err() != nil) {
+				delete(c.entries, key)
+			}
 		}
 		c.mu.Unlock()
 	}

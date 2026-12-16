@@ -17,7 +17,7 @@ aliases:
 Use the table to confirm minimum Grafana RBAC permissions and scopes for each MCP tool. The sections after the table summarize RBAC patterns, optional categories, and a few operational notes.
 
 {{< admonition type="note" >}}
-The tool list and behavior reflect the current server release. This page is not a roadmap or a commitment to future features.
+The tool list and behavior reflect the current server release. This page isn't a roadmap or a commitment to future features.
 {{< /admonition >}}
 
 ## What you'll achieve
@@ -50,17 +50,18 @@ The following table lists MCP tools, required RBAC permissions, and typical scop
 | `get_dashboard_by_uid`            | Dashboard      | Get a dashboard by uid, optionally a saved version                                                        | `dashboards:read`                                      | `dashboards:uid:abc123`                             |
 | `list_dashboard_versions`         | Dashboard      | List saved versions of a dashboard (version, author, time, message)                                     | `dashboards:read`                                      | `dashboards:uid:abc123`                             |
 | `update_dashboard`                | Dashboard      | Update or create a new dashboard                                                                             | `dashboards:create`, `dashboards:write`                | `dashboards:*`, `folders:*` or `folders:uid:xyz789` |
-| `get_dashboard_panel_queries`     | Dashboard      | Get panel title, queries, datasource UID and type from a dashboard                                           | `dashboards:read`                                      | `dashboards:uid:abc123`                             |
+| `get_dashboard_panel_queries`     | Dashboard      | Get panel title, queries, data source UID and type from a dashboard                                          | `dashboards:read`                                      | `dashboards:uid:abc123`                             |
 | `run_panel_query`                 | RunPanelQuery* | Execute one or more dashboard panel queries                                                                  | `dashboards:read`, `datasources:query`                 | `dashboards:uid:*`, `datasources:uid:*`             |
 | `get_dashboard_property`          | Dashboard      | Extract specific parts of a dashboard using JSONPath expressions                                             | `dashboards:read`                                      | `dashboards:uid:abc123`                             |
 | `get_dashboard_summary`           | Dashboard      | Get a compact summary of a dashboard without full JSON                                                       | `dashboards:read`                                      | `dashboards:uid:abc123`                             |
 | `create_folder`                   | Folder         | Create a Grafana folder with a title and optional UID                                                        | `folders:create`                                       | `folders:*`                                         |
-| `list_datasources`                | Datasources    | List datasources                                                                                             | `datasources:read`                                     | `datasources:*`                                     |
-| `get_datasource`                  | Datasources    | Get a datasource by UID or name                                                                              | `datasources:read`                                     | `datasources:uid:prometheus-uid`                    |
-| `check_datasources_health`        | Datasources    | Check the health of one or more datasources                                                                  | `datasources:query`, `datasources:read`                | `datasources:uid:*`                                 |
-| `create_datasource`               | Datasources    | Create a datasource                                                                                          | `datasources:create`, `datasources:read`               | `datasources:*`                                     |
-| `update_datasource`               | Datasources    | Update a datasource                                                                                          | `datasources:read`, `datasources:write`                | `datasources:*` or `datasources:uid:abc123`         |
-| `get_query_examples`              | Examples*      | Get example queries for a datasource type                                                                    | `datasources:read`                                     | `datasources:*`                                     |
+| `list_datasources`                | Data sources   | List data sources                                                                                            | `datasources:read`                                     | `datasources:*`                                     |
+| `get_datasource`                  | Data sources   | Get a data source by UID or name                                                                             | `datasources:read`                                     | `datasources:uid:prometheus-uid`                    |
+| `check_datasources_health`        | Data sources   | Check the health of one or more data sources                                                                 | `datasources:query`, `datasources:read`                | `datasources:uid:*`                                 |
+| `create_datasource`               | Data sources   | Create a data source                                                                                         | `datasources:create`, `datasources:read`               | `datasources:*`                                     |
+| `update_datasource`               | Data sources   | Update a data source                                                                                         | `datasources:read`, `datasources:write`                | `datasources:*` or `datasources:uid:abc123`         |
+| `get_query_schema`                | Examples       | Describe the query object of a data source                                                                   | `datasources:read`                                     | `datasources:*`                                     |
+| `query_datasource` | Data source queries | Return data source values without opening a chart | `datasources:query`, `datasources:read` | `datasources:uid:prometheus-uid` |
 | `query_prometheus`                | Prometheus     | Query metrics using PromQL without opening a chart                                                           | `datasources:query`                                    | `datasources:uid:prometheus-uid`                    |
 | `render_grafana_app`              | Rendering      | Run an enabled query tool and display its result in the interactive Grafana App                              | `datasources:query`, `datasources:read`                | `datasources:*` or `datasources:uid:<uid>`          |
 | `save_chart`                      | Rendering      | Save a chart of the Grafana App to a dashboard as a new panel                                                | `dashboards:create`, `dashboards:read`, `dashboards:write` | `dashboards:*`, `folders:*` or `folders:uid:xyz789` |
@@ -88,8 +89,8 @@ The following table lists MCP tools, required RBAC permissions, and typical scop
 | `list_graphite_metrics`           | Graphite*      | List Graphite metrics                                                                                        | `datasources:query`, `datasources:read`                | `datasources:uid:graphite-uid`                      |
 | `list_graphite_tags`              | Graphite*      | List Graphite tags                                                                                           | `datasources:query`, `datasources:read`                | `datasources:uid:graphite-uid`                      |
 | `query_graphite_density`          | Graphite*      | Query Graphite metric density                                                                                | `datasources:query`, `datasources:read`                | `datasources:uid:graphite-uid`                      |
-| `list_sql_databases`              | SQL*           | List databases, schemas, or catalogs from a SQL datasource                                                   | `datasources:query`                                    | `datasources:uid:*`                                 |
-| `list_sql_tables`                 | SQL*           | List tables in a SQL datasource                                                                              | `datasources:query`                                    | `datasources:uid:*`                                 |
+| `list_sql_databases`              | SQL*           | List databases, schemas, or catalogs from a SQL data source                                                  | `datasources:query`                                    | `datasources:uid:*`                                 |
+| `list_sql_tables`                 | SQL*           | List tables in a SQL data source                                                                             | `datasources:query`                                    | `datasources:uid:*`                                 |
 | `describe_sql_table`              | SQL*           | Get column schema for a table                                                                                | `datasources:query`                                    | `datasources:uid:*`                                 |
 | `query_sql`                       | SQL*           | Execute SQL queries with macro substitution                                                                  | `datasources:query`                                    | `datasources:uid:*`                                 |
 | `list_cloudwatch_namespaces`      | CloudWatch*    | List available AWS CloudWatch namespaces                                                                     | `datasources:query`                                    | `datasources:uid:*`                                 |
@@ -102,7 +103,7 @@ The following table lists MCP tools, required RBAC permissions, and typical scop
 | `query_cloudwatch_logs`           | CloudWatch*    | Execute CloudWatch Logs Insights queries                                                                     | `datasources:query`                                    | `datasources:uid:*`                                 |
 | `search_xray_traces`              | X-Ray*         | Search X-Ray traces with a filter expression                                                                 | `datasources:query`                                    | `datasources:uid:*`                                 |
 | `get_xray_trace`                  | X-Ray*         | Get an X-Ray trace as a tree of segments                                                                     | `datasources:query`                                    | `datasources:uid:*`                                 |
-| `list_cloud_logging_projects`     | Cloud Logging* | List GCP projects readable by a Google Cloud Logging datasource                                              | `datasources:query`                                    | `datasources:uid:*`                                 |
+| `list_cloud_logging_projects`     | Cloud Logging* | List GCP projects readable by a Google Cloud Logging data source                                             | `datasources:query`                                    | `datasources:uid:*`                                 |
 | `list_cloud_logging_buckets`      | Cloud Logging* | List log buckets in a GCP project                                                                            | `datasources:query`                                    | `datasources:uid:*`                                 |
 | `list_cloud_logging_views`        | Cloud Logging* | List log views in a log bucket                                                                               | `datasources:query`                                    | `datasources:uid:*`                                 |
 | `query_cloud_logging`             | Cloud Logging* | Query logs with the Cloud Logging query language                                                             | `datasources:query`                                    | `datasources:uid:*`                                 |
@@ -112,10 +113,10 @@ The following table lists MCP tools, required RBAC permissions, and typical scop
 | `query_elasticsearch`             | Elasticsearch* | Query Elasticsearch using Lucene syntax or Query DSL                                                         | `datasources:query`                                    | `datasources:uid:elasticsearch-uid`                 |
 | `query_quickwit`                  | Quickwit*      | Query Quickwit using Lucene syntax or Query DSL                                                              | `datasources:query`                                    | `datasources:uid:quickwit-uid`                      |
 | `alerting_rules_read`             | Alerting       | List and inspect alert rules (list, get, versions)                                                           | `alert.rules:read`                                     | `folders:*` or `folders:uid:alerts-folder`          |
-| `alerting_rules_write`              | Alerting                  | Create, update and delete Grafana-managed rules, or explicitly create datasource-managed rules                                                                | `alert.provisioning.provenance:write`, `alert.rules.external:read`, `alert.rules.external:write`, `alert.rules:create`, `alert.rules:delete`, `alert.rules:read`, `alert.rules:write`, `datasources:read`, `folders:read` | `folders:*`, or `datasources:uid:<uid>` for external creation |
+| `alerting_rules_write`              | Alerting                  | Create, update and delete Grafana-managed rules, or explicitly create data source-managed rules                                                               | `alert.provisioning.provenance:write`, `alert.rules.external:read`, `alert.rules.external:write`, `alert.rules:create`, `alert.rules:delete`, `alert.rules:read`, `alert.rules:write`, `datasources:read`, `folders:read` | `folders:*`, or `datasources:uid:<uid>` for external creation |
 | `alerting_manage_routing`         | Alerting       | Manage notification policies, contact points, and time intervals                                             | `alert.notifications:read`, or the fine-grained `alert.notifications.receivers:read`, `alert.notifications.time-intervals:read`, and `notifications.alerting.grafana.app/routingtrees:get` (or `alert.notifications.routes:read`) | Global scope                                        |
 | `alerting_routing_write`            | Alerting                  | Create Grafana-managed contact points by default, or explicitly create external Alertmanager receivers                                                        | `alert.notifications.external:read`, `alert.notifications.external:write`, `alert.notifications.receivers:create`, `alert.provisioning.provenance:write`, `datasources:read`                                              | Global, or `datasources:uid:<uid>` for external creation      |
-| `alerting_silences_read`          | Alerting       | List and inspect alerting silences (list, get)                                                               | `alert.instances:read`                                 | Global scope                                        |
+| `alerting_silences_read`          | Alerting       | List and inspect alerting silences and notification groups (list_notification_groups, list, get)               | `alert.instances:read` + `alert.silences:read`         | Global scope                                        |
 | `alerting_silences_write`         | Alerting       | Create, update, and expire alerting silences                                                                 | `alert.instances:read` + `alert.instances:write`       | Global scope                                        |
 | `list_oncall_schedules`           | OnCall         | List schedules from Grafana OnCall                                                                           | `grafana-oncall-app.schedules:read`                    | Plugin-specific scopes                              |
 | `get_oncall_shift`                | OnCall         | Get details for a specific OnCall shift                                                                      | `grafana-oncall-app.schedules:read`                    | Plugin-specific scopes                              |
@@ -172,14 +173,14 @@ The following table lists MCP tools, required RBAC permissions, and typical scop
 | `get_notebook_by_uid`             | Notebook*      | Get a notebook resource, including its spec                                                                  | `dashboard.grafana.app/notebooks:get`, `notebooks:read` | `notebooks:*`                                       |
 | `render_notebook_pdf`             | Notebook*      | Export a notebook as a PDF through Grafana's image renderer (needs the renderer service)                      | `dashboard.grafana.app/notebooks:get`, `notebooks:read` | `notebooks:*`                                       |
 | `create_notebook`                 | Notebook*      | Create a notebook with Markdown and code cells                                                     | `dashboard.grafana.app/notebooks:create`, `notebooks:create` | `notebooks:*`                                       |
-| `update_notebook`                 | Notebook*      | Replace a notebook's spec, preserving its labels and annotations, with optional conflict detection                                             | `dashboard.grafana.app/notebooks:get`, `dashboard.grafana.app/notebooks:update`, `notebooks:read`, `notebooks:write` (reads before it writes) | `notebooks:*`                                       |
+| `update_notebook`                 | Notebook*      | Update a notebook, by replacing its spec or with patch operations, preserving its labels and annotations, with optional conflict detection     | `dashboard.grafana.app/notebooks:get`, `dashboard.grafana.app/notebooks:update`, `notebooks:read`, `notebooks:write` (reads before it writes) | `notebooks:*`                                       |
 | `delete_notebook`                 | Notebook*      | Delete a notebook by UID                                                                                     | `dashboard.grafana.app/notebooks:delete`, `notebooks:delete` | `notebooks:*`                                       |
 | `list_snapshots`                  | Snapshot       | List dashboard snapshots with optional query and limit filters                                               | `dashboards:read`                                      | `dashboards:*` or `dashboards:uid:abc123`           |
 | `get_snapshot`                    | Snapshot       | Get snapshot metadata and dashboard payload by snapshot key                                                  | `dashboards:read`                                      | `dashboards:*` or `dashboards:uid:abc123`           |
 | `create_snapshot`                 | Snapshot       | Create a dashboard snapshot from a full dashboard payload                                                    | `dashboards:write`                                     | `dashboards:*` or `dashboards:uid:abc123`           |
 | `delete_snapshot`                 | Snapshot       | Delete a dashboard snapshot by snapshot key                                                                  | `dashboards:write`                                     | `dashboards:*` or `dashboards:uid:abc123`           |
 | `get_panel_image`                 | Rendering      | Render a stored dashboard or panel, a provisioning preview, or an ad-hoc Explore view as a PNG image | `dashboards:read`                                      | `dashboards:uid:abc123`                             |
-| `list_provisioning_repositories`  | Provisioning   | List provisioning repositories (e.g. git-sync sources) with their source URL, branch, sync state, and health | `provisioning.repositories:read`                       | N/A                                                 |
+| `list_provisioning_repositories`  | Provisioning   | List provisioning repositories, for example, git-sync sources, with their source URL, branch, sync state, and health | `provisioning.repositories:read`                       | N/A                                                 |
 | `validate_provisioning_file`      | Provisioning   | Dry-run-apply a file from a provisioning repository and report admission validation errors                   | `provisioning.repositories:read`                       | N/A                                                 |
 | `search_docs`                     | Docs           | Search Grafana documentation or list product groups (omit query to list products)                            | None (public grafana.com/docs)                         | N/A                                                 |
 | `get_doc`                         | Docs           | Fetch a documentation page; set outline_only for headings, or section for bounded retrieval                  | None (public grafana.com/docs)                         | N/A                                                 |
@@ -192,7 +193,7 @@ _* Categories marked with `*` are off until you add them to `--enabled-tools`._
 
 ## Dashboard tools and context window
 
-`update_dashboard` supports full JSON replacement and patch-style updates (`uid` plus `operations`). Prefer patches for small changes so you do not send large dashboard JSON to the model.
+`update_dashboard` supports full JSON replacement and patch-style updates (`uid` plus `operations`). Prefer patches for small changes so you don't send large dashboard JSON to the model.
 
 To limit context use when working with dashboards ([issue #101](https://github.com/grafana/mcp-grafana/issues/101)):
 
@@ -202,14 +203,14 @@ To limit context use when working with dashboards ([issue #101](https://github.c
 
 ## RBAC permissions
 
-Each tool requires specific RBAC permissions. When you create a service account for the MCP server, grant the minimum actions for the tools you enable. You often need matching scopes as well (for example `datasources:*`, `dashboards:*`, `folders:*`).
+Each tool requires specific RBAC permissions. When you create a service account for the MCP server, grant the minimum actions for the tools you enable. You often need matching scopes as well (for example, `datasources:*`, `dashboards:*`, `folders:*`).
 
-Tip: If you want a faster setup instead of tuning many scopes, assign a built-in role such as **Editor** to the service account. **Editor** grants broad read and write access for most MCP operations; it is less granular than least privilege.
+For a faster setup without tuning scopes, assign a built-in role such as Editor to the service account. Editor grants broad read and write access for most MCP operations, so it's less granular than least privilege.
 
 Grafana Incident tools use basic Grafana roles instead of fine-grained RBAC permissions:
 
-- **Viewer:** read-only operations (for example list incidents, get investigations).
-- **Editor:** write operations (for example create incidents, run analyses that modify state).
+- **Viewer:** read-only operations (for example, list incidents, get investigations).
+- **Editor:** write operations (for example, create incidents, run analyses that modify state).
 
 Refer to [Grafana RBAC](https://grafana.com/docs/grafana/latest/administration/roles-and-permissions/access-control/) for full detail.
 
@@ -244,7 +245,7 @@ teams:* (teams:read)
 global.users:* (users:read)
 ```
 
-Limited datasource access (only specific Prometheus and Loki instances):
+Limited data source access (only specific Prometheus and Loki instances):
 
 ```
 datasources:uid:prometheus-prod (datasources:query)
@@ -276,7 +277,7 @@ When dimensions or scale are omitted, defaults depend on the view:
 
 Panel and dashboard defaults also apply to provisioning previews. Each explicit `width`, `height`, or `scale` overrides its view default. Scale is clamped to 1-3. Positive viewport dimensions are capped so each dimension multiplied by scale is at most 3000 pixels. Width must be positive. Height must be positive or `-1` for full-page rendering, whose final height depends on the dashboard. Image responses larger than 10 MiB are rejected.
 
-The renderer applies its own configured viewport limits. Its default minimum width is 1000 CSS pixels, which the default panel width respects. These are requested viewport dimensions, not guaranteed PNG dimensions. See the [image rendering flags](https://grafana.com/docs/grafana/latest/setup-grafana/image-rendering/flags/).
+The renderer applies its own configured viewport limits. Its default minimum width is 1000 CSS pixels, which the default panel width respects. These are requested viewport dimensions, not guaranteed PNG dimensions. Refer to the [image rendering flags](https://grafana.com/docs/grafana/latest/setup-grafana/image-rendering/flags/).
 
 ## Next steps
 

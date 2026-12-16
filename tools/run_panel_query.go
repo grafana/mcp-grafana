@@ -251,6 +251,7 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 	}
 
 	var datasourceJSONData interface{}
+	var nativePrometheus bool
 	// Resolve the datasource type authoritatively from its UID whenever the
 	// caller overrode the datasource, when we don't yet have a type, or when
 	// Prometheus enforcement requires verifying the panel's declared type. The
@@ -274,6 +275,7 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 			// The datasource's real type wins over any caller-supplied type.
 			datasourceType = ds.Type
 			datasourceJSONData = ds.JSONData
+			nativePrometheus = ds.Type == "prometheus"
 		case datasourceType == "":
 			// Cannot resolve the type and the caller gave nothing to fall back
 			// on.
@@ -307,6 +309,7 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 		// limit when the panel sets none.
 		if ds, err := datasource.ByUID(ctx, datasourceUID); err == nil && strings.EqualFold(ds.Type, datasourceType) {
 			datasourceJSONData = ds.JSONData
+			nativePrometheus = ds.Type == "prometheus"
 		}
 	}
 	panelData.Interval = panelData.Interval.withLowerLimit(interp, datasourceType, datasourceJSONData)
@@ -315,10 +318,14 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 	}
 	// Executors receive the expression with frontend macros and variables substituted.
 	options := panelData.Interval
-	if normalizeDatasourceType(datasourceType) == "prometheus" {
+	options.delegatePrometheusInterval = nativePrometheus &&
+		delegatePrometheusPanelInterval(ctx, interp, startTime, endTime, panelData.Interval)
+	if normalizeDatasourceType(datasourceType) == "prometheus" && !options.delegatePrometheusInterval {
 		// The Prometheus executor runs at panelPrometheusStep, so $__interval
 		// is substituted with that step rather than the calculateInterval
-		// value the panel options produce.
+		// value the panel options produce. Delegated panels are the
+		// exception: Grafana expands their interval macros itself, so they
+		// get no local substitution.
 		options = options.withExecutionStep(ctx, startTime, endTime)
 	}
 	query := preparePanelExpression(interp, panelData.Query, datasourceType, startTime, endTime, options)
@@ -470,9 +477,10 @@ func extractPanelInfo(panel map[string]interface{}, queryIndex int) (*panelInfo,
 
 // resolveAutoIntervalVariables gives interval variables set to "auto" the value
 // Grafana computes for the query's time range. Grafana stores the selection as
-// "$__auto_interval_<name>" and fills it in from the range, the variable's step
-// count and its minimum interval; left as is, the placeholder reaches the
-// datasource as an invalid duration. The legacy $__auto_interval_<name> and
+// "$__auto_interval_<name>", or "$__auto" when saved from the scenes UI, and
+// fills it in from the range, the variable's step count and its minimum
+// interval; left as is, the placeholder reaches the datasource as an invalid
+// duration. The legacy $__auto_interval_<name> and
 // $__auto_interval references resolve to the same value.
 func resolveAutoIntervalVariables(db map[string]interface{}, values templateVariableValues, start, end string) {
 	from, err := parseTime(start)
@@ -501,8 +509,7 @@ func resolveAutoIntervalVariables(db map[string]interface{}, values templateVari
 			minimum = m
 		}
 		interval := grafanaCalculateInterval(to.Sub(from), steps, minimum)
-		placeholder := "$__auto_interval_" + name
-		if current := values[name]; len(current) == 1 && current[0] == placeholder {
+		if current := values[name]; len(current) == 1 && (current[0] == "$__auto_interval_"+name || current[0] == "$__auto") {
 			values[name] = []string{interval}
 		}
 		values["__auto_interval_"+name] = []string{interval}
@@ -589,6 +596,8 @@ func executePrometheusQuery(ctx context.Context, datasourceUID, query, start, en
 	})
 }
 
+const defaultPanelPrometheusStepSeconds = 60
+
 // panelPrometheusStep is a 1-minute step, widened for long ranges to stay
 // within Prometheus' per-series limit, as Grafana would, or within a lower
 // enforced guardrail points cap. The tool has no step parameter, so a points
@@ -600,7 +609,22 @@ func panelPrometheusStep(ctx context.Context, window time.Duration) int {
 	if mode := config.PrometheusGuardrailMode; mode != "" && mode != mcpgrafana.PrometheusGuardrailOff && mode != mcpgrafana.PrometheusGuardrailShadow && config.PrometheusGuardrailMaxPoints > 0 {
 		limit = min(limit, config.PrometheusGuardrailMaxPoints)
 	}
-	return int(max(60, promMinStepSeconds(max(window, 0), limit)))
+	return int(max(defaultPanelPrometheusStepSeconds, promMinStepSeconds(max(window, 0), limit)))
+}
+
+// Grafana rounds the safe interval again when it widens long-range queries.
+// Keep local interpolation for policy checks and for panels whose own interval
+// is larger than the requested execution step.
+func delegatePrometheusPanelInterval(ctx context.Context, interp *variableInterpolator, start, end time.Time, options intervalOptions) bool {
+	mode := mcpgrafana.GrafanaConfigFromContext(ctx).PrometheusGuardrailMode
+	if len(prometheusEnforcedMatchers(ctx)) > 0 || (mode != "" && mode != mcpgrafana.PrometheusGuardrailOff) {
+		return false
+	}
+	_, intervalVariable := interp.values["__interval"]
+	_, intervalMsVariable := interp.values["__interval_ms"]
+	step := panelPrometheusStep(ctx, end.Sub(start))
+	return !intervalVariable && !intervalMsVariable && step > defaultPanelPrometheusStepSeconds &&
+		macroInterval(start, end, options) <= time.Duration(step)*time.Second
 }
 
 // executeLokiQuery runs a Loki query using the existing queryLokiLogs function
@@ -1021,6 +1045,8 @@ type intervalOptions struct {
 	// query at; substituteGrafanaMacros then uses it for $__interval instead
 	// of the calculateInterval value.
 	executionStep time.Duration
+	// The native Prometheus backend can expand $__interval and $__interval_ms.
+	delegatePrometheusInterval bool
 }
 
 // defaultMaxDataPoints stands in for the panel width in pixels, which Grafana
@@ -1161,8 +1187,12 @@ func substituteGrafanaMacros(query string, start, end time.Time, options interva
 		"__auto":             intervalStr,
 	}
 	return grafanaTemporalMacroRE.ReplaceAllStringFunc(query, func(match string) string {
+		name := strings.Trim(match, "${}")
+		if options.delegatePrometheusInterval && (name == "__interval" || name == "__interval_ms") {
+			return match
+		}
 		// Match whole names so a variable such as $__interval_env survives.
-		if value, ok := values[strings.Trim(match, "${}")]; ok {
+		if value, ok := values[name]; ok {
 			return value
 		}
 		return match

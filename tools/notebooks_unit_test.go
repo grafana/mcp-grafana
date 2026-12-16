@@ -5,6 +5,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -23,11 +24,23 @@ import (
 
 const testNotebooksCollectionPath = "/apis/dashboard.grafana.app/v2beta1/namespaces/default/notebooks"
 
-// notebooksTestServer serves /api/frontend/settings (so the namespace resolves)
-// and delegates every other request to h.
+// notebooksTestServer serves /api/frontend/settings (so the namespace resolves),
+// answers update_notebook's dry-run PUT by echoing the notebook back, as
+// Grafana does when it would store every field, and delegates every other
+// request to h.
 func notebooksTestServer(t *testing.T, h http.HandlerFunc) *httptest.Server {
 	t.Helper()
-	ts := httptest.NewServer(withFrontendSettings("default", h))
+	ts := httptest.NewServer(withFrontendSettings("default", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && r.URL.Query().Get("dryRun") == "All" {
+			body, err := io.ReadAll(r.Body)
+			assert.NoError(t, err)
+			w.Header().Set("Content-Type", "application/json")
+			_, err = w.Write(body)
+			assert.NoError(t, err)
+			return
+		}
+		h(w, r)
+	}))
 	t.Cleanup(ts.Close)
 	return ts
 }
@@ -564,9 +577,468 @@ func TestUpdateNotebook_AcceptsMatchingResourceVersion(t *testing.T) {
 	assert.Equal(t, "New title", nb["spec"].(map[string]any)["title"])
 }
 
-func TestUpdateNotebook_RequiresSpec(t *testing.T) {
+func TestUpdateNotebook_RequiresSpecOrOperations(t *testing.T) {
 	_, err := updateNotebook(context.Background(), UpdateNotebookParams{UID: "nb-1"})
-	require.ErrorContains(t, err, "spec is required")
+	require.ErrorContains(t, err, "spec or operations is required")
+}
+
+func TestUpdateNotebook_RejectsSpecAndOperations(t *testing.T) {
+	_, err := updateNotebook(context.Background(), UpdateNotebookParams{
+		UID:        "nb-1",
+		Spec:       validNotebookSpec("New title"),
+		Operations: []NotebookPatchOperation{{Op: "replace", Path: "$.title", Value: "Other"}},
+	})
+	require.ErrorContains(t, err, "either spec or operations, not both")
+}
+
+// Patch mode applies the operations to the notebook's current spec and writes
+// the result back with the metadata it read, so a small edit does not need
+// the caller to send the whole spec.
+func TestUpdateNotebook_PatchOperations(t *testing.T) {
+	panel := map[string]any{
+		"kind": "Panel",
+		"spec": map[string]any{"id": float64(1), "title": "CPU"},
+	}
+
+	var requests int
+	ts := notebooksTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		assert.Equal(t, testNotebooksCollectionPath+"/nb-1", r.URL.Path)
+
+		w.Header().Set("Content-Type", "application/json")
+		switch requests {
+		case 1:
+			assert.Equal(t, http.MethodGet, r.Method)
+			// Elements "markdown" and "markdown-b", referenced by two cells.
+			require.NoError(t, json.NewEncoder(w).Encode(notebooksTestResource("nb-1", "Old title", []string{"sre"}, 2)))
+		case 2:
+			assert.Equal(t, http.MethodPut, r.Method)
+
+			var body map[string]any
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			metadata := body["metadata"].(map[string]any)
+			assert.Equal(t, "42", metadata["resourceVersion"])
+			assert.Equal(t, map[string]any{"grafana.app/createdBy": "user:1"}, metadata["annotations"])
+
+			spec := body["spec"].(map[string]any)
+			assert.Equal(t, "New title", spec["title"])
+			assert.Equal(t, []any{"sre"}, spec["tags"], "fields no operation touched are kept")
+
+			elements := spec["elements"].(map[string]any)
+			assert.Len(t, elements, 2)
+			assert.Equal(t, "Edited text", elements["markdown"].(map[string]any)["spec"].(map[string]any)["content"].(map[string]any)["spec"].(map[string]any)["text"])
+			assert.NotContains(t, elements, "markdown-b")
+			assert.Equal(t, panel, elements["visualization-1"])
+
+			layout := spec["layout"].(map[string]any)
+			assert.Equal(t, notebookLayoutKind, layout["kind"])
+			cells := layout["spec"].(map[string]any)["cells"].([]any)
+			require.Len(t, cells, 2)
+			var names []string
+			for _, c := range cells {
+				names = append(names, c.(map[string]any)["spec"].(map[string]any)["element"].(map[string]any)["name"].(string))
+			}
+			assert.Equal(t, []string{"markdown", "visualization-1"}, names)
+
+			require.NoError(t, json.NewEncoder(w).Encode(notebooksTestResource("nb-1", "New title", nil, 1)))
+		default:
+			t.Fatalf("unexpected request %d", requests)
+		}
+	})
+
+	_, err := updateNotebook(notebooksTestContext(ts), UpdateNotebookParams{
+		UID: "nb-1",
+		Operations: []NotebookPatchOperation{
+			{Op: "replace", Path: "$.title", Value: "New title"},
+			{Op: "replace", Path: "$.elements.markdown.spec.content.spec.text", Value: "Edited text"},
+			{Op: "remove", Path: "$.elements.markdown-b"},
+			{Op: "remove", Path: "$.layout.spec.cells[1]"},
+			{Op: "add", Path: "$.elements.visualization-1", Value: panel},
+			{Op: "add", Path: "$.layout.spec.cells/-", Value: map[string]any{
+				"kind": "NotebookLayoutItem",
+				"spec": map[string]any{
+					"element": map[string]any{"kind": "ElementReference", "name": "visualization-1"},
+					"source":  "user",
+				},
+			}},
+		},
+		ExpectedResourceVersion: "42",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 2, requests)
+}
+
+// A patch replaces the whole resource just like a full spec does, so a patch
+// that leaves the spec without a NotebookLayout is rejected before the PUT.
+func TestUpdateNotebook_PatchedSpecIsValidated(t *testing.T) {
+	var wrote bool
+	ts := notebooksTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			wrote = true
+		}
+		w.Header().Set("Content-Type", "application/json")
+		require.NoError(t, json.NewEncoder(w).Encode(notebooksTestResource("nb-1", "Current title", nil, 1)))
+	})
+
+	_, err := updateNotebook(notebooksTestContext(ts), UpdateNotebookParams{
+		UID:        "nb-1",
+		Operations: []NotebookPatchOperation{{Op: "replace", Path: "$.layout", Value: map[string]any{"kind": "GridLayout"}}},
+	})
+	require.ErrorContains(t, err, `patched spec: spec.layout.kind must be "NotebookLayout", got "GridLayout"`)
+	assert.False(t, wrote, "an invalid patched spec must not reach the PUT")
+}
+
+func TestUpdateNotebook_PatchFailsOnBadPath(t *testing.T) {
+	var wrote bool
+	ts := notebooksTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			wrote = true
+		}
+		w.Header().Set("Content-Type", "application/json")
+		require.NoError(t, json.NewEncoder(w).Encode(notebooksTestResource("nb-1", "Current title", nil, 1)))
+	})
+
+	_, err := updateNotebook(notebooksTestContext(ts), UpdateNotebookParams{
+		UID:        "nb-1",
+		Operations: []NotebookPatchOperation{{Op: "remove", Path: "$.layout.spec.cells[5]"}},
+	})
+	require.ErrorContains(t, err, "operation 0 (remove at $.layout.spec.cells[5])")
+	require.ErrorContains(t, err, "out of bounds")
+	assert.False(t, wrote, "a failed patch must not reach the PUT")
+}
+
+// Removing the same index twice is almost certainly a mistake; it is rejected
+// before the notebook is even read.
+func TestUpdateNotebook_PatchRejectsDuplicateRemoves(t *testing.T) {
+	ts := notebooksTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+	})
+
+	_, err := updateNotebook(notebooksTestContext(ts), UpdateNotebookParams{
+		UID: "nb-1",
+		Operations: []NotebookPatchOperation{
+			{Op: "remove", Path: "$.layout.spec.cells[0]"},
+			{Op: "remove", Path: "$.layout.spec.cells[0]"},
+		},
+	})
+	require.ErrorContains(t, err, "duplicate remove at index 0")
+}
+
+// Only replace, add and remove are supported. Any other op is rejected before
+// the notebook is read.
+func TestUpdateNotebook_PatchRejectsUnsupportedOperation(t *testing.T) {
+	ts := notebooksTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
+	})
+
+	_, err := updateNotebook(notebooksTestContext(ts), UpdateNotebookParams{
+		UID: "nb-1",
+		Operations: []NotebookPatchOperation{
+			{Op: "replace", Path: "$.title", Value: "New title"},
+			{Op: "move", Path: "$.layout.spec.cells[0]"},
+		},
+	})
+	require.ErrorContains(t, err, "operation 1: unsupported operation 'move'")
+}
+
+// Grafana returns elements and cells as null for a notebook created without
+// any. The documented two-step add of a first cell still works on it.
+func TestUpdateNotebook_PatchFillsNullContainers(t *testing.T) {
+	stored := notebooksTestResource("nb-1", "Empty", nil, 1)
+	spec := stored["spec"].(map[string]any)
+	spec["elements"] = nil
+	spec["layout"].(map[string]any)["spec"].(map[string]any)["cells"] = nil
+
+	var written map[string]any
+	ts := notebooksTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPut {
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&written))
+		}
+		require.NoError(t, json.NewEncoder(w).Encode(stored))
+	})
+
+	_, err := updateNotebook(notebooksTestContext(ts), UpdateNotebookParams{
+		UID: "nb-1",
+		Operations: []NotebookPatchOperation{
+			{Op: "add", Path: "$.elements.markdown-1", Value: notebookMarkdownElement("first")},
+			{Op: "add", Path: "$.layout.spec.cells/-", Value: notebookCellItem("markdown-1")},
+		},
+	})
+	require.NoError(t, err)
+	writtenSpec := written["spec"].(map[string]any)
+	assert.Contains(t, writtenSpec["elements"], "markdown-1")
+	cells := writtenSpec["layout"].(map[string]any)["spec"].(map[string]any)["cells"].([]any)
+	require.Len(t, cells, 1)
+	assert.Equal(t, "markdown-1", cells[0].(map[string]any)["spec"].(map[string]any)["element"].(map[string]any)["name"])
+}
+
+func copyTestSpec(t *testing.T, spec map[string]any) map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(spec)
+	require.NoError(t, err)
+	var out map[string]any
+	require.NoError(t, json.Unmarshal(raw, &out))
+	return out
+}
+
+// A patch writes back every field it does not touch exactly as stored, so a
+// large integer in a panel is not rounded through float64.
+func TestUpdateNotebook_PatchKeepsLargeIntegers(t *testing.T) {
+	const big = "9007199254740993" // 2^53 + 1: float64 would store 9007199254740992
+	stored := notebooksTestResource("nb-1", "Title", nil, 1)
+	raw, err := json.Marshal(stored)
+	require.NoError(t, err)
+	raw = []byte(strings.Replace(string(raw), `"text":`, `"limit":`+big+`,"text":`, 1))
+	require.Contains(t, string(raw), big)
+
+	var written string
+	ts := notebooksTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPut {
+			body, err := io.ReadAll(r.Body)
+			require.NoError(t, err)
+			written = string(body)
+		}
+		_, err := w.Write(raw)
+		require.NoError(t, err)
+	})
+
+	_, err = updateNotebook(notebooksTestContext(ts), UpdateNotebookParams{
+		UID:        "nb-1",
+		Operations: []NotebookPatchOperation{{Op: "replace", Path: "$.title", Value: "New title"}},
+	})
+	require.NoError(t, err)
+	assert.Contains(t, written, `"limit":`+big)
+	assert.Contains(t, written, `"title":"New title"`)
+}
+
+func notebookCellItem(name string) map[string]any {
+	return map[string]any{
+		"kind": "NotebookLayoutItem",
+		"spec": map[string]any{
+			"element": map[string]any{"kind": "ElementReference", "name": name},
+			"source":  "user",
+		},
+	}
+}
+
+func notebookMarkdownElement(text string) map[string]any {
+	return map[string]any{
+		"kind": "Cell",
+		"spec": map[string]any{"content": map[string]any{"kind": "Markdown", "spec": map[string]any{"text": text}}},
+	}
+}
+
+// Grafana stores a layout cell whose element does not exist, and an element no
+// cell shows, without complaint. A cell add or remove takes two operations in
+// patch mode, so a caller doing only one would leave the notebook like that;
+// either mode rejects it before writing.
+func TestUpdateNotebook_RejectsDanglingReferences(t *testing.T) {
+	stored := notebooksTestResource("nb-1", "Title", nil, 2) // elements "markdown" and "markdown-b"
+	fullSpec := func(mutate func(spec map[string]any)) map[string]any {
+		spec := copyTestSpec(t, stored["spec"].(map[string]any))
+		mutate(spec)
+		return spec
+	}
+	cases := []struct {
+		name string
+		args UpdateNotebookParams
+		want string
+	}{
+		{
+			name: "patch removes an element but not its cell",
+			args: UpdateNotebookParams{Operations: []NotebookPatchOperation{{Op: "remove", Path: "$.elements.markdown-b"}}},
+			want: "cells reference elements that do not exist (markdown-b)",
+		},
+		{
+			name: "patch appends a cell for a missing element",
+			args: UpdateNotebookParams{Operations: []NotebookPatchOperation{{Op: "add", Path: "$.layout.spec.cells/-", Value: notebookCellItem("does-not-exist")}}},
+			want: "cells reference elements that do not exist (does-not-exist)",
+		},
+		{
+			name: "patch adds an element without a cell",
+			args: UpdateNotebookParams{Operations: []NotebookPatchOperation{{Op: "add", Path: "$.elements.markdown-c", Value: notebookMarkdownElement("x")}}},
+			want: "no cell shows these elements (markdown-c)",
+		},
+		{
+			name: "full spec drops an element but keeps its cell",
+			args: UpdateNotebookParams{Spec: fullSpec(func(spec map[string]any) {
+				delete(spec["elements"].(map[string]any), "markdown-b")
+			})},
+			want: "cells reference elements that do not exist (markdown-b)",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var wrote bool
+			ts := notebooksTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPut {
+					wrote = true
+				}
+				w.Header().Set("Content-Type", "application/json")
+				require.NoError(t, json.NewEncoder(w).Encode(stored))
+			})
+
+			args := tc.args
+			args.UID = "nb-1"
+			_, err := updateNotebook(notebooksTestContext(ts), args)
+			require.ErrorContains(t, err, "the notebook was not saved")
+			require.ErrorContains(t, err, tc.want)
+			assert.False(t, wrote, "an inconsistent notebook must not reach the PUT")
+		})
+	}
+}
+
+// The UI never saves a dangling reference, so a notebook that has one was left
+// like that by an API client. An edit to it has to fix it in the same write.
+func TestUpdateNotebook_RequiresFixingExistingDanglingReferences(t *testing.T) {
+	stored := notebooksTestResource("nb-1", "Title", nil, 2)
+	spec := stored["spec"].(map[string]any)
+	delete(spec["elements"].(map[string]any), "markdown-b")                         // cell 1 without its element
+	spec["elements"].(map[string]any)["orphan"] = notebookMarkdownElement("orphan") // an element without a cell
+
+	var wrote bool
+	ts := notebooksTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			wrote = true
+		}
+		w.Header().Set("Content-Type", "application/json")
+		require.NoError(t, json.NewEncoder(w).Encode(stored))
+	})
+	ctx := notebooksTestContext(ts)
+
+	_, err := updateNotebook(ctx, UpdateNotebookParams{
+		UID:        "nb-1",
+		Operations: []NotebookPatchOperation{{Op: "replace", Path: "$.title", Value: "New title"}},
+	})
+	require.ErrorContains(t, err, "cells reference elements that do not exist (markdown-b)")
+	require.ErrorContains(t, err, "no cell shows these elements (orphan)")
+	assert.False(t, wrote, "an edit that leaves the notebook inconsistent must not reach the PUT")
+
+	_, err = updateNotebook(ctx, UpdateNotebookParams{
+		UID: "nb-1",
+		Operations: []NotebookPatchOperation{
+			{Op: "replace", Path: "$.title", Value: "New title"},
+			{Op: "remove", Path: "$.layout.spec.cells[1]"},
+			{Op: "remove", Path: "$.elements.orphan"},
+		},
+	})
+	require.NoError(t, err)
+	assert.True(t, wrote)
+}
+
+// Grafana silently drops fields it does not know, at any depth. The tool dry
+// runs the write first and refuses it when Grafana would drop anything, so a
+// mistyped path or field name does not look like a successful edit.
+func TestUpdateNotebook_RejectsFieldsGrafanaWouldDrop(t *testing.T) {
+	cases := []struct {
+		name string
+		args func(stored map[string]any) UpdateNotebookParams
+		want []string
+	}{
+		{
+			name: "patch",
+			args: func(map[string]any) UpdateNotebookParams {
+				return UpdateNotebookParams{Operations: []NotebookPatchOperation{
+					{Op: "replace", Path: "$.bogus", Value: "x"},
+					{Op: "replace", Path: "$.elements.markdown.spec.content.spec.txt", Value: "typo"},
+				}}
+			},
+			want: []string{"$.bogus", "$.elements.markdown.spec.content.spec.txt"},
+		},
+		{
+			name: "full spec",
+			args: func(stored map[string]any) UpdateNotebookParams {
+				spec := copyTestSpec(t, stored["spec"].(map[string]any))
+				spec["bogus"] = "x"
+				return UpdateNotebookParams{Spec: spec}
+			},
+			want: []string{"$.bogus"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stored := notebooksTestResource("nb-1", "Title", nil, 1)
+			var dryRuns, writes int
+			ts := httptest.NewServer(withFrontendSettings("default", func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch {
+				case r.Method == http.MethodGet:
+					require.NoError(t, json.NewEncoder(w).Encode(stored))
+				case r.Method == http.MethodPut && r.URL.Query().Get("dryRun") == "All":
+					dryRuns++
+					// Answer like Grafana: the stored notebook keeps only the
+					// fields it knows, which here are the ones it already had.
+					require.NoError(t, json.NewEncoder(w).Encode(stored))
+				default:
+					writes++
+				}
+			}))
+			t.Cleanup(ts.Close)
+
+			args := tc.args(stored)
+			args.UID = "nb-1"
+			_, err := updateNotebook(notebooksTestContext(ts), args)
+			require.ErrorContains(t, err, "Grafana does not know these fields and would drop them")
+			for _, path := range tc.want {
+				assert.ErrorContains(t, err, path)
+			}
+			assert.Equal(t, 1, dryRuns)
+			assert.Zero(t, writes, "nothing is written when Grafana would drop a field")
+		})
+	}
+}
+
+// The tool reads the notebook, dry runs the write, then writes; the dry run
+// and the write send the same notebook.
+func TestUpdateNotebook_DryRunsBeforeWriting(t *testing.T) {
+	var requests []string
+	var bodies [][]byte
+	ts := httptest.NewServer(withFrontendSettings("default", func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.Method+" "+r.URL.RawQuery)
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet {
+			require.NoError(t, json.NewEncoder(w).Encode(notebooksTestResource("nb-1", "Title", nil, 1)))
+			return
+		}
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		bodies = append(bodies, body)
+		_, err = w.Write(body)
+		require.NoError(t, err)
+	}))
+	t.Cleanup(ts.Close)
+
+	_, err := updateNotebook(notebooksTestContext(ts), UpdateNotebookParams{
+		UID:        "nb-1",
+		Operations: []NotebookPatchOperation{{Op: "replace", Path: "$.title", Value: "New title"}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"GET ", "PUT dryRun=All", "PUT "}, requests)
+	require.Len(t, bodies, 2)
+	assert.JSONEq(t, string(bodies[0]), string(bodies[1]))
+}
+
+// Grafana omits empty values when it stores a notebook, which loses nothing,
+// so they are not reported as dropped.
+func TestCollectDroppedFields_IgnoresEmptyValues(t *testing.T) {
+	sent := map[string]any{
+		"title":       "T",
+		"description": "",
+		"tags":        []any{},
+		"links":       map[string]any{},
+		"hidden":      false,
+		"interval":    json.Number("0"),
+		"cells":       []any{map[string]any{"name": "a", "extra": "x"}},
+	}
+	got := map[string]any{
+		"title": "T",
+		"cells": []any{map[string]any{"name": "a"}},
+	}
+	var dropped []string
+	collectDroppedFields(sent, got, "$", &dropped)
+	assert.Equal(t, []string{"$.cells[0].extra"}, dropped)
 }
 
 // A spec is only ever meant to replace an existing notebook's spec, so an

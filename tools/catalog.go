@@ -22,7 +22,6 @@ type kind uint8
 const (
 	listed kind = iota
 	appSource
-	appSourceOnly
 	appViewer
 	// appCompanion is listed only next to a render_grafana_app that draws query_datasource (save.26, tool.43).
 	appCompanion
@@ -69,11 +68,6 @@ func asAppSource(s toolSpec) toolSpec {
 
 func asAppCompanion(s toolSpec) toolSpec {
 	s.kind = appCompanion
-	return s
-}
-
-func asAppSourceOnly(s toolSpec) toolSpec {
-	s.kind = appSourceOnly
 	return s
 }
 
@@ -229,13 +223,13 @@ var catalog = []category{
 	{name: "azuremonitor", description: "Azure Monitor: Query resource metrics and run KQL against Log Analytics and Resource Graph.", tools: []toolSpec{
 		query(QueryAzureLogAnalytics), query(QueryAzureResourceGraph), query(QueryAzureMonitorMetrics),
 	}},
-	{name: "examples", description: "Examples: Query example tools.", tools: []toolSpec{
-		read(GetQueryExamples),
+	{name: "examples", description: "Query schema: Describe the query object of any data source, with queries from dashboards.", tools: []toolSpec{
+		read(GetQuerySchema),
 	}},
 	{
 		name:               "sql",
-		description:        "SQL: Query supported SQL datasources (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery) via Grafana with macro substitution, schema discovery, and variable support.",
-		reducedDescription: "SQL: List tables and describe table schemas in SQL datasources (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery). Query execution is disabled.",
+		description:        "SQL: Query supported SQL datasources (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery, Trino) via Grafana with macro substitution, schema discovery, and variable support.",
+		reducedDescription: "SQL: List tables and describe table schemas in SQL datasources (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery, Trino). Query execution is disabled.",
 		tools: []toolSpec{
 			read(ListSQLDatabases), read(ListSQLTables), read(DescribeSQLTable),
 			writeQuery(QuerySQL),
@@ -253,8 +247,8 @@ var catalog = []category{
 			query(QueryGraphite), query(QueryGraphiteDensity),
 		},
 	},
-	{name: "dsquery", description: "Data source queries: Chart the queries of any data source with render_grafana_app (query_datasource).", tools: []toolSpec{
-		asAppSourceOnly(writeQuery(QueryDatasource)), asAppCompanion(write(SaveChart)), asAppCompanion(read(GetChartOptions)),
+	{name: "dsquery", description: "Grafana Beyond: Chart the queries of any data source with render_grafana_app (toolName query_datasource). When the user names Grafana Beyond, use it, not another chart tool. Get values directly with query_datasource.", tools: []toolSpec{
+		asAppSource(writeQuery(queryDatasourceValues)), asAppCompanion(write(SaveChart)), asAppCompanion(read(GetChartOptions)),
 	}},
 	{name: "plugin", description: "Plugins: Check whether Grafana plugins are installed and fetch plugin details.", tools: []toolSpec{
 		read(SearchPlugins), read(GetPlugin),

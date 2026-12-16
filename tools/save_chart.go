@@ -59,7 +59,7 @@ type saveChartInput map[string]any
 func (saveChartInput) JSONSchema() *jsonschema.Schema {
 	props := jsonschema.NewProperties()
 	minLength := uint64(1)
-	props.Set("type", &jsonschema.Schema{Type: "string", MinLength: &minLength, Description: "The chart, as the type of query_datasource."})
+	props.Set("type", &jsonschema.Schema{Type: "string", MinLength: &minLength, Description: "The chart type."})
 	return &jsonschema.Schema{
 		Type:        "object",
 		Description: "The arguments of the query_datasource call of the chart, with its type.",

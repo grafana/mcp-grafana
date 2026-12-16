@@ -379,7 +379,7 @@ func nested(values map[string]any) map[string]any {
 }
 
 type GetChartOptionsParams struct {
-	Type     string `json:"type" jsonschema:"required,minLength=1,description=A chart type of query_datasource."`
+	Type     string `json:"type" jsonschema:"required,minLength=1,description=A datasource chart type."`
 	Advanced bool   `json:"advanced,omitempty" jsonschema:"default=false,description=Also list the advanced options."`
 }
 
@@ -425,7 +425,7 @@ var GetChartOptions = mcpgrafana.MustTool(
 	"get_chart_options",
 	// The text of the contract says to call it before each use of options. That asks for a new list when the model
 	// already has the list of the chart, and one list has about 60 entries.
-	"List the options of one chart: the paths that options and fieldConfig of query_datasource take. Look them up when needed.",
+	"List the options of one chart: the paths that chart options and fieldConfig take. Look them up when needed.",
 	getChartOptions,
 	mcpgrafana.WithTitleAnnotation("Get chart options"),
 	mcpgrafana.WithIdempotentHintAnnotation(true),

@@ -33,7 +33,7 @@ const (
 )
 
 type QueryTempoExceptionsParams struct {
-	DatasourceUID string `json:"datasourceUid" jsonschema:"required,description=UID of the tempo datasource to query"`
+	DatasourceUID string `json:"datasourceUid,omitempty" jsonschema:"description=UID of the tempo datasource to query. Omit to use the only or default Tempo datasource"`
 	Query         string `json:"query,omitempty" jsonschema:"description=TraceQL spanset such as { resource.service.name = \"checkout\" }. Omit for all services. Pipelines are rejected."`
 	Start         string `json:"start,omitempty" jsonschema:"description=Start time in RFC3339. Default: 1 hour ago."`
 	End           string `json:"end,omitempty" jsonschema:"description=End time in RFC3339. Default: now."`
@@ -225,7 +225,7 @@ func queryTempoExceptions(ctx context.Context, args QueryTempoExceptionsParams) 
 
 	result := aggregateTempoExceptions(&resp)
 	cfg := mcpgrafana.GrafanaConfigFromContext(ctx)
-	attachTempoExceptionLinks(result, cfg.URL, cfg.OrgID, args.DatasourceUID, args.Query, from, to)
+	attachTempoExceptionLinks(result, cfg.URL, cfg.OrgID, backend.dsUID, args.Query, from, to)
 	addTempoExceptionNotes(result, limit)
 	return tempoToolResult(renderTempoExceptionsMarkdown(result), "exceptions", "markdown"), nil
 }

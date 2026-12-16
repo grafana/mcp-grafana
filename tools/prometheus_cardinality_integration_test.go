@@ -157,6 +157,9 @@ func TestPrometheusCardinalityHTTPDecisions(t *testing.T) {
 					attrs = "reason=" + tc.reason
 				}
 				want := map[string]map[string]int64{"mcp.prometheus_guardrail." + tc.counter: {attrs: 1}}
+				if tc.wantStats || tc.saturated {
+					want["mcp.prometheus_guardrail.cardinality_metadata_required"] = map[string]int64{"": 1}
+				}
 				if tc.cause != "" {
 					want["mcp.prometheus_guardrail.cardinality_fail_open"] = map[string]int64{"cause=" + tc.cause: 1}
 				}
@@ -170,9 +173,10 @@ func TestPrometheusCardinalityHTTPDecisions(t *testing.T) {
 				assert.EqualValues(t, 1, stats.Load())
 				assert.EqualValues(t, 1, queries.Load())
 				assert.Equal(t, map[string]map[string]int64{
-					"mcp.prometheus_guardrail.fail_open":             {"reason=cardinality_unknown": 1},
-					"mcp.prometheus_guardrail.blocked":               {"reason=cardinality": 1},
-					"mcp.prometheus_guardrail.cardinality_fail_open": {"cause=fetch_slots_saturated": 1},
+					"mcp.prometheus_guardrail.fail_open":                     {"reason=cardinality_unknown": 1},
+					"mcp.prometheus_guardrail.blocked":                       {"reason=cardinality": 1},
+					"mcp.prometheus_guardrail.cardinality_fail_open":         {"cause=fetch_slots_saturated": 1},
+					"mcp.prometheus_guardrail.cardinality_metadata_required": {"": 2},
 				}, promGuardCounts(t, reader))
 				t.Logf("after releasing slot: decision=blocked reason=cardinality cumulative_TSDB_HTTP=%d cumulative_query_HTTP=%d counters=%v", stats.Load(), queries.Load(), promGuardCounts(t, reader))
 			}
@@ -222,6 +226,22 @@ func TestPrometheusCardinalityAllQueryPaths(t *testing.T) {
 	}
 }
 
+func TestPrometheusCardinalityMetadataRequiredCacheHits(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	ctx := newPromGuardMetricsContext(t, reader, "enforce", 0, 0)
+	ctx, _, stats, queries := cardinalityHTTPContext(t, ctx, http.StatusOK, `{"status":"success","data":{"seriesCountByMetricName":[{"name":"http_requests_total","value":1}]}}`)
+	for _, expr := range []string{`http_requests_total{job="api"}`, `http_requests_total`, `http_requests_total{status="200"}`} {
+		_, err := queryPrometheus(ctx, QueryPrometheusParams{DatasourceUID: "prometheus", Expr: expr, QueryType: "instant", EndTime: "2026-11-11T00:00:00Z"})
+		require.NoError(t, err)
+	}
+	assert.EqualValues(t, 3, queries.Load())
+	assert.EqualValues(t, 1, stats.Load())
+	assert.Equal(t, map[string]map[string]int64{
+		"mcp.prometheus_guardrail.admitted":                      {"": 3},
+		"mcp.prometheus_guardrail.cardinality_metadata_required": {"": 2},
+	}, promGuardCounts(t, reader))
+}
+
 func TestPrometheusCardinalityHTTPFailureCache(t *testing.T) {
 	reader := sdkmetric.NewManualReader()
 	ctx := newPromGuardMetricsContext(t, reader, "enforce", 0, 0)
@@ -234,8 +254,9 @@ func TestPrometheusCardinalityHTTPFailureCache(t *testing.T) {
 	assert.EqualValues(t, 1, stats.Load(), "unsupported metadata must not retry on every query")
 	assert.EqualValues(t, 2, queries.Load())
 	assert.Equal(t, map[string]map[string]int64{
-		"mcp.prometheus_guardrail.fail_open":             {"reason=cardinality_unknown": 2},
-		"mcp.prometheus_guardrail.cardinality_fail_open": {"cause=metadata_unavailable": 2},
+		"mcp.prometheus_guardrail.fail_open":                     {"reason=cardinality_unknown": 2},
+		"mcp.prometheus_guardrail.cardinality_fail_open":         {"cause=metadata_unavailable": 2},
+		"mcp.prometheus_guardrail.cardinality_metadata_required": {"": 2},
 	}, promGuardCounts(t, reader))
 }
 
@@ -316,6 +337,7 @@ func TestPrometheusCardinalityResolvedProxyRoutes(t *testing.T) {
 			}
 			assert.Equal(t, tc.wantPaths, got)
 			want := map[string]map[string]int64{"mcp.prometheus_guardrail." + counter: {"reason=" + reason: 1}}
+			want["mcp.prometheus_guardrail.cardinality_metadata_required"] = map[string]int64{"": 1}
 			if tc.uidStatus != 0 {
 				want["mcp.prometheus_guardrail.cardinality_fail_open"] = map[string]int64{"cause=metadata_unavailable": 1}
 			}
@@ -422,10 +444,14 @@ func TestPrometheusCardinalityHTTPIdentityIsolation(t *testing.T) {
 func TestPrometheusCardinalityBackendLookupFailureIsNotRetried(t *testing.T) {
 	var lookups atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/datasources/uid/missing" {
+		switch r.URL.Path {
+		case "/api/datasources/uid/missing":
+			lookups.Add(1)
+		case "/api/datasources", "/api/frontend/settings":
+			// Listing datasources to suggest UIDs in the not-found error.
+		default:
 			t.Errorf("unexpected request %s", r.URL.Path)
 		}
-		lookups.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotFound)
 		_, _ = w.Write([]byte(`{"message":"not found"}`))
@@ -442,7 +468,8 @@ func TestPrometheusCardinalityBackendLookupFailureIsNotRetried(t *testing.T) {
 	require.ErrorContains(t, err, "not found")
 	assert.EqualValues(t, 1, lookups.Load())
 	assert.Equal(t, map[string]map[string]int64{
-		"mcp.prometheus_guardrail.fail_open":             {"reason=cardinality_unknown": 1},
-		"mcp.prometheus_guardrail.cardinality_fail_open": {"cause=metadata_unavailable": 1},
+		"mcp.prometheus_guardrail.fail_open":                     {"reason=cardinality_unknown": 1},
+		"mcp.prometheus_guardrail.cardinality_fail_open":         {"cause=metadata_unavailable": 1},
+		"mcp.prometheus_guardrail.cardinality_metadata_required": {"": 1},
 	}, promGuardCounts(t, reader))
 }

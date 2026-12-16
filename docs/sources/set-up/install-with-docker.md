@@ -13,7 +13,7 @@ aliases:
 
 # Install with Docker
 
-Run the Grafana MCP server using the official image from Docker Hub. The image **defaults to SSE**, but most users will want to use STDIO mode for direct integration with AI assistants like Claude Desktop.
+Run the Grafana MCP server using the official image from Docker Hub. The image **defaults to SSE**, but for direct integration with AI assistants like Claude Desktop, use STDIO mode.
 
 ## What you'll achieve
 
@@ -26,14 +26,14 @@ You run the server in a container and connect your MCP client. You can use stdio
 
 ## Run the server in STDIO mode
 
-For direct integration with AI assistants, most users will want to use STDIO mode. Pass `-t stdio` and `-i` so the container keeps stdin open.
+For direct integration with AI assistants, use STDIO mode. Pass `-t stdio` and `-i` so the container keeps stdin open.
 
 ### Local Grafana:
 ```bash
 docker pull grafana/mcp-grafana
 docker run --rm -i \
   -e GRAFANA_URL=http://localhost:3000 \
-  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<your service account token> \
+  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> \
   grafana/mcp-grafana -t stdio
 ```
 
@@ -42,7 +42,7 @@ docker run --rm -i \
 docker pull grafana/mcp-grafana
 docker run --rm -i \
   -e GRAFANA_URL=https://myinstance.grafana.net \
-  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<your service account token> \
+  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> \
   grafana/mcp-grafana -t stdio
 ```
 
@@ -54,7 +54,7 @@ In this mode, the server runs as an HTTP server that clients connect to. You mus
 docker pull grafana/mcp-grafana
 docker run --rm -p 8000:8000 \
   -e GRAFANA_URL=http://localhost:3000 \
-  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<your service account token> \
+  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> \
   grafana/mcp-grafana
 ```
 
@@ -68,22 +68,22 @@ In this mode, the server operates as an independent process that can handle mult
 docker pull grafana/mcp-grafana
 docker run --rm -p 8000:8000 \
   -e GRAFANA_URL=http://localhost:3000 \
-  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<your service account token> \
+  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> \
   grafana/mcp-grafana -t streamable-http
 ```
 
-The default MCP path is `/mcp` (see `--endpoint-path`). Clients often use `http://localhost:8000/mcp`.
+The default MCP path is `/mcp`. To change it, use `--endpoint-path`. Clients often use `http://localhost:8000/mcp`.
 
 ## Run in HTTPS streamable HTTP mode with server TLS certificates
 
-To terminate TLS on the MCP server, mount certificates and set `--server.tls-cert-file`, `--server.tls-key-file`, and `--address` (for example `:8443`):
+To terminate TLS on the MCP server, mount certificates and set `--server.tls-cert-file`, `--server.tls-key-file`, and `--address` (for example, `:8443`):
 
 ```bash
 docker pull grafana/mcp-grafana
 docker run --rm -p 8443:8443 \
   -v /path/to/certs:/certs:ro \
   -e GRAFANA_URL=http://localhost:3000 \
-  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<your service account token> \
+  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> \
   grafana/mcp-grafana \
   -t streamable-http \
   --address :8443 \

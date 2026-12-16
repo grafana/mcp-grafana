@@ -21,11 +21,11 @@ For Grafana Cloud's hosted MCP server, refer to [Grafana Cloud MCP server](/docs
 
 ## What you'll achieve
 
-You understand how the server fits into the Model Context Protocol ecosystem, what kinds of tools it exposes (metrics, logs, traces, dashboards, alerting, and more), and how Grafana RBAC applies.
+Learn how the server fits into the Model Context Protocol ecosystem, what kinds of tools it exposes, and how Grafana RBAC applies to them.
 
 ## Before you begin
 
-You will need a Grafana instance (Grafana 9.0 or later) and an MCP-compatible client (for example, Claude Desktop, Cursor, or VS Code with Copilot).
+You need a Grafana instance (Grafana 9.0 or later) and an MCP-compatible client (for example, Claude Desktop, Cursor, or VS Code with Copilot).
 
 ## Model Context Protocol (MCP)
 
@@ -33,7 +33,24 @@ The [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) is a standa
 
 ## Tools and capabilities
 
-The server exposes many tools, grouped by area: dashboards (search, get summary, get panel queries, update, patch), folders (search, create), datasources (list and query Prometheus, Loki, InfluxDB, ClickHouse, Snowflake, CloudWatch, AWS X-Ray, Google Cloud Logging, Azure Monitor, Elasticsearch, Pyroscope), Tempo (trace search, metrics, trace diff, attribute exploration), alerting (rules and routing), incidents (Grafana Incident), OnCall (schedules, alert groups), navigation (deeplinks), annotations, snapshots (list, get, create, delete), rendering (panel or dashboard images), and user info (current identity and the organizations it can access). Some tool categories are disabled by default to save context window; you enable them with [Enable and disable tools](../configure/enable-and-disable-tools/). For dashboards, prefer `get_dashboard_summary` and `get_dashboard_property` over `get_dashboard_by_uid` when you do not need the full JSON, to manage context window use.
+The server groups its tools by area:
+
+- **Dashboards:** search, get summary, get panel queries, update, and patch.
+- **Folders:** search and create.
+- **Data sources:** list and query Prometheus, Loki, InfluxDB, ClickHouse, Snowflake, CloudWatch, AWS X-Ray, Google Cloud Logging, Azure Monitor, Elasticsearch, and Pyroscope.
+- **Tempo:** trace search, metrics, trace diff, and attribute exploration.
+- **Alerting:** rules and routing.
+- **Incidents:** Grafana Incident.
+- **OnCall:** schedules and alert groups.
+- **Navigation:** deeplinks.
+- **Annotations**
+- **Snapshots:** list, get, create, and delete.
+- **Rendering:** panel or dashboard images.
+- **User info:** the current identity and the organizations it can access.
+
+Some tool categories are disabled by default to save context window. To turn them on, refer to [Enable and disable tools](../configure/enable-and-disable-tools/).
+
+For dashboards, use `get_dashboard_summary` and `get_dashboard_property` instead of `get_dashboard_by_uid` when you don't need the full JSON. This keeps context window use down.
 
 ## Authentication and RBAC
 

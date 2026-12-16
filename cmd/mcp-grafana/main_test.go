@@ -387,6 +387,12 @@ func TestBuildInstructions_TimestampNote(t *testing.T) {
 	assert.Contains(t, instructions, "Timestamp parameters without a timezone offset are interpreted as UTC")
 }
 
+func TestBuildInstructions_DatasourceDefaultNote(t *testing.T) {
+	const note = "When datasourceUid is omitted, the Prometheus, Loki and Tempo tools use the only datasource of their type"
+	assert.Contains(t, (&disabledTools{enabledTools: "tempo"}).buildInstructions(), note)
+	assert.NotContains(t, (&disabledTools{enabledTools: "search"}).buildInstructions(), note)
+}
+
 func TestAppendInstructions(t *testing.T) {
 	base := "This server provides access to your Grafana instance."
 
@@ -974,7 +980,7 @@ func TestWarnPrometheusEnforcementDatasourceApp(t *testing.T) {
 	}{
 		{name: "source enabled", dt: disabledTools{enabledTools: "rendering,dsquery"}, want: true},
 		{name: "datasource source disabled", dt: disabledTools{enabledTools: "rendering,dsquery", dsquery: true}},
-		{name: "rendering disabled", dt: disabledTools{enabledTools: "rendering,dsquery", rendering: true}},
+		{name: "rendering disabled", dt: disabledTools{enabledTools: "rendering,dsquery", rendering: true}, want: true},
 		{name: "write disabled", dt: disabledTools{enabledTools: "rendering,dsquery", write: true}},
 		{name: "write disabled with query override", dt: disabledTools{enabledTools: "rendering,dsquery", write: true, enableQuery: true}, want: true},
 		{name: "query disabled", dt: disabledTools{enabledTools: "rendering,dsquery", query: true}},
@@ -1298,6 +1304,23 @@ func TestCORSMiddlewarePreflight(t *testing.T) {
 	for _, name := range []string{"X-Grafana-URL", "X-Grafana-Service-Account-Token", "X-Grafana-API-Key", "X-Grafana-Org-Id", "Mcp-Session-Id", "Last-Event-ID"} {
 		assert.Contains(t, allowed, name)
 	}
+}
+
+// A browser client must be able to read the 401 challenge, so it can tell an
+// expired token from a missing one.
+func TestCORSMiddlewareExposesChallenge(t *testing.T) {
+	h := corsMiddleware([]string{"https://app.example"}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+	req.Header.Set("Origin", "https://app.example")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	exposed := strings.Split(rec.Header().Get("Access-Control-Expose-Headers"), ", ")
+	assert.Contains(t, exposed, "Mcp-Session-Id")
+	assert.Contains(t, exposed, "WWW-Authenticate")
 }
 
 func TestHTTPSecurityConfigCORSOrigins(t *testing.T) {

@@ -68,8 +68,10 @@ const openView = async (resource: Awaited<ReturnType<typeof read>>) => {
     frame.src = sandboxUrl.href;
     await proxyReady;
   }
+  // download=available or download=refused offers ui/download-file (state.51); with neither, the host has none.
+  const download = params.get('download');
   const bridge = new AppBridge(null, { name: 'browser-contract-host', version: '1.0.0' },
-    { serverResources: {}, serverTools: {}, openLinks: {}, updateModelContext: { text: {} } },
+    { serverResources: {}, serverTools: {}, openLinks: {}, updateModelContext: { text: {} }, ...(download && { downloadFile: {} }) },
     { hostContext: { theme: params.get('mode') === 'dark' ? 'dark' : 'light', locale: 'en-US', platform: 'web' } });
   bridge.onerror = error => record('bridge-error', error.message);
   bridge.onreadresource = async ({ uri }) => {
@@ -91,6 +93,7 @@ const openView = async (resource: Awaited<ReturnType<typeof read>>) => {
   bridge.onupdatemodelcontext = async value => { record('model-context', value); return {}; };
   bridge.onopenlink = async value => { record('open-link', value); return {}; };
   bridge.onmessage = async value => { record('message', value); return {}; };
+  bridge.ondownloadfile = async value => { record('download-file', value); return download === 'refused' ? { isError: true } : {}; };
   bridge.onsizechange = value => record('size-change', value);
   let refreshAttempts = 0;
   bridge.oncalltool = async value => {

@@ -133,7 +133,7 @@ func (dt *disabledTools) flagAllow() []string {
 	return allow
 }
 
-const defaultEnabledTools = "search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,dsquery,snapshot,plugin,api,config,provisioning,docs,user"
+const defaultEnabledTools = "search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,dsquery,examples,snapshot,plugin,api,config,provisioning,docs,user"
 
 type disabledTools struct {
 	enabledTools string
@@ -226,14 +226,14 @@ func (dt *disabledTools) addFlags() {
 	flag.BoolVar(&dt.xray, "disable-xray", false, "Disable AWS X-Ray tools")
 	flag.BoolVar(&dt.cloudlogging, "disable-cloudlogging", false, "Disable Google Cloud Logging tools")
 	flag.BoolVar(&dt.azuremonitor, "disable-azuremonitor", false, "Disable Azure Monitor tools")
-	flag.BoolVar(&dt.examples, "disable-examples", false, "Disable query examples tools")
-	flag.BoolVar(&dt.sql, "disable-sql", false, "Disable SQL tools (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery)")
+	flag.BoolVar(&dt.examples, "disable-examples", false, "Disable the query schema tool")
+	flag.BoolVar(&dt.sql, "disable-sql", false, "Disable SQL tools (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery, Trino)")
 	flag.BoolVar(&dt.sql, "disable-clickhouse", false, "Deprecated: use --disable-sql instead")
 	flag.BoolVar(&dt.sql, "disable-snowflake", false, "Deprecated: use --disable-sql instead")
 	flag.BoolVar(&dt.sql, "disable-athena", false, "Deprecated: use --disable-sql instead")
 	flag.BoolVar(&dt.runpanelquery, "disable-runpanelquery", false, "Disable run panel query tools")
 	flag.BoolVar(&dt.graphite, "disable-graphite", false, "Disable Graphite tools")
-	flag.BoolVar(&dt.dsquery, "disable-dsquery", false, "Disable the query_datasource source of render_grafana_app")
+	flag.BoolVar(&dt.dsquery, "disable-dsquery", false, "Disable direct and charted datasource queries")
 	flag.BoolVar(&dt.plugin, "disable-plugin", false, "Disable plugin tools")
 	flag.BoolVar(&dt.api, "disable-api", false, "Disable API tools")
 	flag.BoolVar(&dt.config, "disable-config", false, "Disable config-generation tools")
@@ -585,7 +585,17 @@ func (dt *disabledTools) processTools(s *mcp.Server) {
 
 func (dt *disabledTools) buildInstructions() string {
 	var capabilities []string
+	defaultsDatasource := false
 	for _, c := range tools.Resolve(dt.policy()).Categories {
+		switch c.Name {
+		case "prometheus", "loki", "tempo":
+			defaultsDatasource = true
+		}
+		if c.Name == "dsquery" {
+			// First, because some clients cut long instructions and this line has the name that users ask for (#1853).
+			capabilities = slices.Insert(capabilities, 0, c.Description)
+			continue
+		}
 		capabilities = append(capabilities, c.Description)
 	}
 
@@ -604,6 +614,9 @@ func (dt *disabledTools) buildInstructions() string {
 	}
 
 	b.WriteString("\nTimestamp parameters without a timezone offset are interpreted as UTC. Include an offset like '-05:00' or use relative syntax like 'now-1h' to query in a different timezone.\n")
+	if defaultsDatasource {
+		b.WriteString("\nWhen datasourceUid is omitted, the Prometheus, Loki and Tempo tools use the only datasource of their type, or the default one; listing datasources is for choosing between several.\n")
+	}
 	return b.String()
 }
 
@@ -929,7 +942,7 @@ func (dt *disabledTools) keepPrometheusEnforcement(matchers string, categoriesSe
 		return
 	}
 	dt.dsquery = true
-	slog.Info("dsquery is off: query_datasource does not apply --prometheus-enforced-matchers. Name dsquery in --enabled-tools to turn it on.")
+	slog.Info("dsquery is off: datasource queries can reach plugins outside the native Prometheus policy. Name dsquery in --enabled-tools to turn it on.")
 }
 
 // warnPrometheusEnforcementBypasses logs, at startup, every enabled tool through
@@ -940,7 +953,7 @@ func warnPrometheusEnforcementBypasses(dt disabledTools) {
 	for _, b := range []struct{ category, flag, reason string }{
 		{"api", "--disable-api", "grafana_api_request can query the Prometheus datasource proxy directly, fully bypassing enforcement"},
 		{"rendering", "--disable-rendering", "get_panel_image renders Prometheus panels server-side via the Grafana renderer, producing images that contain unrestricted metrics"},
-		{"dsquery", "--disable-dsquery", "render_grafana_app can use query_datasource to send unfiltered Prometheus queries"},
+		{"dsquery", "--disable-dsquery", "query_datasource can run queries through plugins outside the native Prometheus policy"},
 		{"assistant", "--disable-assistant", "ask_assistant delegates to Grafana Assistant, which reads Prometheus server-side across all series; enforced matchers are not applied to what it reports back"},
 		{"dbo11y", "--disable-dbo11y", "the Database Observability tools read Prometheus through the Database Observability API, which runs its own queries server-side without these matchers"},
 	} {
@@ -1008,7 +1021,8 @@ func corsMiddleware(origins []string, next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", corsAllowedHeaders)
-			w.Header().Set("Access-Control-Expose-Headers", "Mcp-Session-Id")
+			// WWW-Authenticate lets a browser client read why a 401 was sent, such as an expired token.
+			w.Header().Set("Access-Control-Expose-Headers", "Mcp-Session-Id, WWW-Authenticate")
 			if r.Method == "OPTIONS" {
 				w.WriteHeader(http.StatusNoContent)
 				return
@@ -1592,11 +1606,7 @@ func run(transport, addr, basePath, endpointPath string, logLevel slog.Level, dt
 		s.AddReceivingMiddleware(mcpgrafana.GrafanaContextMiddleware(httpFn))
 		s.AddReceivingMiddleware(recoveryMiddleware())
 
-		streamHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{
-			Stateless:                  true,
-			JSONResponse:               true,
-			DisableLocalhostProtection: disableLocalhostProtection,
-		})
+		streamHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return s }, streamableHTTPOptions(disableLocalhostProtection))
 
 		// --base-path is documented for this transport too, so fold it into the
 		// endpoint the server listens on.
@@ -1911,4 +1921,14 @@ func handleFlagsPostParse(showVersion bool, slowLevelStr string) (flagAction, sl
 		return flagActionInvalidSlowLevel, 0, err
 	}
 	return flagActionContinue, slowLevel, nil
+}
+
+// streamableHTTPOptions is the handler config for --transport streamable-http.
+// With JSONResponse set, progress notifications are not delivered on this transport.
+func streamableHTTPOptions(disableLocalhostProtection bool) *mcp.StreamableHTTPOptions {
+	return &mcp.StreamableHTTPOptions{
+		Stateless:                  true,
+		JSONResponse:               true,
+		DisableLocalhostProtection: disableLocalhostProtection,
+	}
 }
