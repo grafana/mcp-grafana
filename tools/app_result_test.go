@@ -186,7 +186,7 @@ func TestAppKeepsViewWhenCapabilitiesAreUnknown(t *testing.T) {
 	assert.Same(t, want, got)
 }
 
-// The tool list has query_datasource by name only (Grafana Beyond). A call with no arguments gives its schema.
+// The tool list has query_datasource by name only. A call with no arguments gives its schema.
 func TestAppGivesQueryDatasourceSchemaOnRequest(t *testing.T) {
 	c := appSession(t, t.Context(), QueryPrometheus, QueryDatasource)
 	listed, err := c.ListTools(t.Context(), nil)
@@ -196,10 +196,10 @@ func TestAppGivesQueryDatasourceSchemaOnRequest(t *testing.T) {
 	schema, err := json.Marshal(listed.Tools[i].InputSchema)
 	require.NoError(t, err)
 	assert.Contains(t, string(schema), `"query_datasource"`)
-	assert.Contains(t, string(schema), grafanaBeyondHint)
-	// The description starts with the name that users ask for, only when query_datasource is a source (#1853).
-	assert.True(t, strings.HasPrefix(listed.Tools[i].Description, grafanaBeyondLead))
-	assert.NotContains(t, newAppTool(QueryPrometheus).Tool.Description, "Grafana Beyond")
+	assert.Contains(t, string(schema), datasourceChartHint)
+	assert.Contains(t, listed.Tools[i].Description, "toolName query_datasource")
+	assert.Contains(t, listed.Tools[i].Description, "interactive Grafana datasource charts")
+	assert.NotContains(t, newAppTool(QueryPrometheus).Tool.Description, "interactive Grafana datasource charts")
 	assert.NotContains(t, string(schema), "/api/ds/query", "the schema of query_datasource is not in the tool list")
 
 	view, err := c.CallTool(t.Context(), &mcp.CallToolParams{Name: "render_grafana_app", Arguments: map[string]any{

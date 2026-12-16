@@ -186,7 +186,7 @@ var catalog = []category{
 			write(CreateAnnotationTool), write(UpdateAnnotationTool), write(DeleteAnnotationTool),
 		},
 	},
-	{name: "rendering", description: "Rendering: Export dashboard panels or full dashboards as PNG images (requires Grafana Image Renderer plugin).", tools: []toolSpec{
+	{name: "rendering", description: "Image export: Export a panel as a PNG on request or as a static fallback when the client cannot display an interactive chart. Requires the Grafana Image Renderer service.", tools: []toolSpec{
 		read(GetPanelImage), {kind: appViewer},
 	}},
 	{
@@ -247,7 +247,7 @@ var catalog = []category{
 			query(QueryGraphite), query(QueryGraphiteDensity),
 		},
 	},
-	{name: "dsquery", description: "Grafana Beyond: Chart the queries of any data source with render_grafana_app (toolName query_datasource). When the user names Grafana Beyond, use it, not another chart tool. Get values directly with query_datasource.", tools: []toolSpec{
+	{name: "dsquery", description: "Interactive charts: For chart requests, use Grafana Beyond via render_grafana_app. Select the dedicated app source for Prometheus metrics or Tempo traces when available. For charts from query_datasource, select toolName query_datasource. For values or analysis alone, call the selected query tool directly.", tools: []toolSpec{
 		asAppSource(writeQuery(queryDatasourceValues)), asAppCompanion(write(SaveChart)), asAppCompanion(read(GetChartOptions)),
 	}},
 	{name: "plugin", description: "Plugins: Check whether Grafana plugins are installed and fetch plugin details.", tools: []toolSpec{

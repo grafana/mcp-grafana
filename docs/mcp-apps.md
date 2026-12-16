@@ -34,13 +34,15 @@ Tools use the configured Grafana connection and caller identity. Credentials
 stay on the server. Apps are self-contained HTML with no external connection or
 resource domains; trace sharing requests host-controlled clipboard permission.
 
-## Grafana Beyond (`query_datasource`)
+## Interactive datasource charts (`query_datasource`)
 
 The `dsquery` category is on by default. It adds `query_datasource` as a source of `render_grafana_app`, which charts a query of any data source, `save_chart`, which the Save button of the App calls, and `get_chart_options`, which lists the options that the model can set in the `options` and `fieldConfig` of a chart. `--disable-dsquery` turns them off.
 
 Direct `query_datasource` accepts `datasourceUid`, `queries`, and optional `from` and `to`. Its single MCP text item contains JSON with Grafana’s `results` keyed by refId, including partial target errors, and optional ordered `suggestions` per refId. The direct tool requires datasource read and query permissions and follows the same query and write gates as the chart source. It works with rendering disabled. mcp-grafana defines this interface.
 
-The chart-specific schema is available on demand. `render_grafana_app` lists the name, with a one-line hint in the description of `toolName`. When a user asks for "Grafana Beyond", the model calls `render_grafana_app` with `toolName: "query_datasource"` and empty `arguments`. The answer is a tool error that carries the schema, and the model calls again with real arguments. The server lists `save_chart` for the model and the App, as before.
+Use the interactive App for datasource chart requests. Use image rendering for a requested PNG or as a static fallback in clients without interactive chart support.
+
+The chart-specific schema is available on demand. `render_grafana_app` lists the name, with a one-line hint in the description of `toolName`. When a user asks to chart datasource data and the model needs the chart schema, the model calls `render_grafana_app` with `toolName: "query_datasource"` and empty `arguments`. The answer is a tool error that carries the schema, and the model calls again with real arguments. The server lists `save_chart` for the model and the App, as before.
 
 `query_datasource` applies Prometheus policy to `prometheus` and `grafana-*prometheus-datasource`. Other plugins, including VictoriaMetrics, receive their queries unchanged. When `--prometheus-enforced-matchers` is set and the operator does not name the categories, the server turns `dsquery` off.
 

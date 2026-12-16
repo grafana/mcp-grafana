@@ -53,7 +53,7 @@ func TestToolDescriptionsAreSelfContained(t *testing.T) {
 			for _, re := range names {
 				// The viewer names query_datasource as a toolName argument value.
 				text := desc
-				if tool.Name == "render_grafana_app" && path == "description" {
+				if tool.Name == "render_grafana_app" && (path == "description" || path == "inputSchema.properties.toolName.description") {
 					text = strings.ReplaceAll(text, "toolName query_datasource", "toolName")
 				}
 				if re.String() != `\b`+regexp.QuoteMeta(tool.Name)+`\b` && re.MatchString(text) {
