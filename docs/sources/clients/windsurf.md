@@ -16,10 +16,10 @@ aliases:
 
 This guide helps you set up the `mcp-grafana` server for Windsurf.
 
-## Prerequisites
+## Before you begin
 
 - Windsurf IDE installed
-- Grafana 9.0+ with a service account token
+- Grafana 9.0 or later with a service account token
 - `mcp-grafana` binary in your PATH
 
 ## Configuration
@@ -33,7 +33,7 @@ Configuration file location:
 
 ### Add using the UI
 
-1. Open Windsurf Settings (Cmd+Shift+P -> **Open Windsurf Settings**)
+1. Open the command palette with Cmd+Shift+P and run **Open Windsurf Settings**.
 2. Scroll to Cascade section
 3. Click **Add Server** or **View raw config**
 
@@ -49,7 +49,7 @@ Create or edit `~/.codeium/windsurf/mcp_config.json`:
       "args": [],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
@@ -77,7 +77,7 @@ Create or edit `~/.codeium/windsurf/mcp_config.json`:
       ],
       "env": {
         "GRAFANA_URL": "http://host.docker.internal:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
@@ -94,7 +94,7 @@ Create or edit `~/.codeium/windsurf/mcp_config.json`:
       "args": ["-debug"],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
@@ -106,16 +106,33 @@ Create or edit `~/.codeium/windsurf/mcp_config.json`:
 1. Click the refresh button after adding the server
 2. Open Cascade view
 3. Click the hammer icon (MCP servers)
-4. Grafana should show green status
+4. Check that **grafana** shows a green status
 5. Ask: "List my Grafana dashboards"
 
 ## Tool limit
 
 Windsurf limits total MCP tools to 100. If you hit the limit:
 
-1. Go to Windsurf Settings -> Manage plugins
+1. Go to **Windsurf Settings** > **Manage plugins**.
 2. Disable unused servers
 3. Toggle off individual tools you don't need
+
+## Read-only mode
+
+```json
+{
+  "mcpServers": {
+    "grafana": {
+      "command": "mcp-grafana",
+      "args": ["--disable-write"],
+      "env": {
+        "GRAFANA_URL": "http://localhost:3000",
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
+      }
+    }
+  }
+}
+```
 
 ## Troubleshooting
 
@@ -140,23 +157,6 @@ Then configure with `serverUrl`:
   "mcpServers": {
     "grafana": {
       "serverUrl": "http://localhost:8000/mcp"
-    }
-  }
-}
-```
-
-## Read-only mode
-
-```json
-{
-  "mcpServers": {
-    "grafana": {
-      "command": "mcp-grafana",
-      "args": ["--disable-write"],
-      "env": {
-        "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
-      }
     }
   }
 }

@@ -378,6 +378,7 @@ test('interactive chart controls render icons without network requests (delivery
   await app.getByTestId('data-testid TimePicker Open Button').click();
   await expect(app.locator('#TimeRangeSelector')).toBeVisible();
   await app.getByRole('tab', { name: 'Absolute' }).click();
+  expect(await app.locator('body').evaluate(body => body.style.minHeight)).toBe('');
   await expect(app.getByRole('button', { name: 'Open calendar' }).first().locator('svg path')).not.toHaveCount(0);
   await page.keyboard.press('Escape');
   const canvas = app.locator('canvas').first();

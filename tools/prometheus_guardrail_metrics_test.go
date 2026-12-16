@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 	"sync"
@@ -180,13 +181,22 @@ func TestPrometheusCardinalityMetricsExportedName(t *testing.T) {
 	cfg.PrometheusGuardrailMaxMetricCardinality = 100000
 	ctx = mcpgrafana.WithGrafanaConfig(ctx, cfg)
 	require.NoError(t, guardPrometheusQuery(ctx, "missing", "instant", time.Time{}, promGuardEnd, 0, func() promGuardDecision {
-		return cardinalityUnknown(promCardinalityNotInTopN)
+		return assessPromCardinality(ctx, "missing", "instant", time.Time{}, promGuardEnd, 0, func() (*prometheusBackend, error) {
+			return nil, errors.New("backend unavailable")
+		})
 	}))
 
 	families, err := registry.Gather()
 	require.NoError(t, err)
-	var found bool
+	var found, foundRequired bool
 	for _, f := range families {
+		if f.GetName() == "mcp_prometheus_guardrail_cardinality_metadata_required_total" {
+			foundRequired = true
+			require.Len(t, f.GetMetric(), 1)
+			m := f.GetMetric()[0]
+			assert.Equal(t, 1.0, m.GetCounter().GetValue())
+			assert.Empty(t, m.GetLabel())
+		}
 		if f.GetName() == "mcp_prometheus_guardrail_cardinality_fail_open_total" {
 			found = true
 			require.Len(t, f.GetMetric(), 1)
@@ -194,8 +204,9 @@ func TestPrometheusCardinalityMetricsExportedName(t *testing.T) {
 			assert.Equal(t, 1.0, m.GetCounter().GetValue())
 			require.Len(t, m.GetLabel(), 1)
 			assert.Equal(t, "cause", m.GetLabel()[0].GetName())
-			assert.Equal(t, "not_in_top_n", m.GetLabel()[0].GetValue())
+			assert.Equal(t, "metadata_unavailable", m.GetLabel()[0].GetValue())
 		}
 	}
 	assert.True(t, found, "cardinality diagnostic counter not exported")
+	assert.True(t, foundRequired, "metadata requirement counter not exported")
 }

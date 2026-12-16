@@ -37,6 +37,29 @@ var vizHeldCharts = map[string]bool{}
 
 var vizCharts, vizPickRules = mustLoadVizRegistry()
 
+// vizLabelPairs are the label pairs that a condition of the registry names, as hasLabelPair.<a>.<b>. The summary
+// reads only these pairs, so its work does not grow with the number of labels of a field.
+var vizLabelPairs = func() [][2]string {
+	var pairs [][2]string
+	add := func(condition map[string]any) {
+		for key := range condition {
+			parts := strings.Split(key, ".")
+			if len(parts) == 3 && parts[0] == "hasLabelPair" && !slices.Contains(pairs, [2]string{parts[1], parts[2]}) {
+				pairs = append(pairs, [2]string{parts[1], parts[2]})
+			}
+		}
+	}
+	for _, c := range vizCharts {
+		for _, condition := range c.Fits {
+			add(condition)
+		}
+	}
+	for _, r := range vizPickRules {
+		add(r.When)
+	}
+	return pairs
+}()
+
 func mustLoadVizRegistry() ([]vizChart, []vizPickRule) {
 	var charts struct {
 		Charts []vizChart `json:"charts"`
@@ -136,6 +159,16 @@ func vizSummary(results map[string]vizResult) map[string]any {
 				}
 				counts[typ]++
 				s["hasFieldName."+strings.ToLower(field.Name)] = true
+				if typ == "number" && len(vizLabelPairs) > 0 && len(field.Labels) > 0 {
+					// hasLabelPair.<a>.<b>: the field has a label <a> and a label <b>, each with a value.
+					var labels map[string]string
+					_ = json.Unmarshal(field.Labels, &labels) // labels that are not strings match no pair
+					for _, pair := range vizLabelPairs {
+						if labels[pair[0]] != "" && labels[pair[1]] != "" {
+							s["hasLabelPair."+pair[0]+"."+pair[1]] = true
+						}
+					}
+				}
 				if typ != "time" {
 					continue
 				}

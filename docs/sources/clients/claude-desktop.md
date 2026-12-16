@@ -15,31 +15,31 @@ aliases:
 
 This guide helps you set up the `mcp-grafana` server for Claude Desktop.
 
-## Prerequisites
+## Before you begin
 
 - Claude Desktop installed
-- Grafana 9.0+ with a service account token
+- Grafana 9.0 or later with a service account token
 - `mcp-grafana` binary in your PATH
 
 ## Installation
 
-### Option 1: Desktop extension (.mcpb)
+### Install the desktop extension (.mcpb)
 
-Download `mcp-grafana_<version>.mcpb` from [GitHub Releases](https://github.com/grafana/mcp-grafana/releases) and open it with Claude Desktop. The bundle carries the server binary for every supported platform, and Claude Desktop prompts you for your Grafana URL and credentials, so you do not need to edit any configuration file. Skip the rest of this page if you install this way.
+Download `mcp-grafana_<version>.mcpb` from [GitHub Releases](https://github.com/grafana/mcp-grafana/releases) and open it with Claude Desktop. The bundle carries the server binary for every supported platform, and Claude Desktop prompts you for your Grafana URL and credentials, so you don't need to edit any configuration file. Skip the rest of this page if you install this way.
 
-Bundles are not code-signed, and the copy listed in Claude Desktop's extension directory may lag behind the latest release.
+Bundles aren't code-signed, and the copy listed in Claude Desktop's extension directory may lag behind the latest release.
 
-### Option 2: Go install
+### Install with Go
 
 ```bash
 GOBIN="$HOME/go/bin" go install github.com/grafana/mcp-grafana/cmd/mcp-grafana@latest
 ```
 
-### Option 3: Download binary
+### Download the binary
 
 Get the latest release from [GitHub Releases](https://github.com/grafana/mcp-grafana/releases) and add to your PATH.
 
-### Option 4: Docker
+### Use Docker
 
 No installation needed – use Docker in the configuration below.
 
@@ -63,7 +63,7 @@ Edit your Claude Desktop configuration file:
       "args": [],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
@@ -80,7 +80,7 @@ If you get `ENOENT`, use the full path:
       "args": [],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
@@ -108,7 +108,7 @@ If you get `ENOENT`, use the full path:
       ],
       "env": {
         "GRAFANA_URL": "http://host.docker.internal:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
@@ -127,7 +127,7 @@ Add `-debug` to args for verbose logging:
       "args": ["-debug"],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
@@ -155,7 +155,7 @@ Prevent accidental modifications:
       "args": ["--disable-write"],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
@@ -181,7 +181,7 @@ For Grafana instances requiring mTLS:
       ],
       "env": {
         "GRAFANA_URL": "https://secure-grafana.example.com",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
