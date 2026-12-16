@@ -123,11 +123,11 @@ func TestAppChartLineHasTheQueryFormat(t *testing.T) {
 // The queries keep their keys and get the format, and the arguments do not change (tool.86).
 func TestDSChartQueriesCopiesTheQueries(t *testing.T) {
 	queries := []map[string]any{{"refId": "A", "expr": "x_bucket", "format": "time_series"}}
-	got := dsChartQueries("heatmap", map[string]any{"isClassicHistogram": true}, queries)
+	got := dsChartQueries("heatmap", map[string]any{"isClassicHistograms": true}, queries)
 	assert.Equal(t, []map[string]any{{"refId": "A", "expr": "x_bucket", "format": "heatmap"}}, got)
 	assert.Equal(t, "time_series", queries[0]["format"])
-	assert.Nil(t, dsChartQueries("heatmap", map[string]any{"isClassicHistogram": false}, queries))
-	assert.Nil(t, dsChartQueries("timeseries", map[string]any{"isClassicHistogram": true}, queries))
+	assert.Nil(t, dsChartQueries("heatmap", map[string]any{"isClassicHistograms": false}, queries))
+	assert.Nil(t, dsChartQueries("timeseries", map[string]any{"isClassicHistograms": true}, queries))
 }
 
 // A policy can deny get_chart_options and keep query_datasource. No text for the model then names the tool: the
