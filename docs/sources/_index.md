@@ -32,7 +32,7 @@ Use this documentation for the open source server. For Grafana Cloud's hosted MC
 
 ## Overview
 
-Use the Grafana MCP server to let your preferred MCP-compatible client (for example, Claude Desktop, Cursor, or VS Code with Copilot) talk to Grafana. The server exposes tools for dashboards, datasources (Prometheus, Loki, and others), alerting, incidents, OnCall, and more. You configure which tools are enabled and how the server connects to Grafana (authentication and transport).
+Use the Grafana MCP server to let your preferred MCP-compatible client (for example, Claude Desktop, Cursor, or VS Code with Copilot) talk to Grafana. The server exposes tools for dashboards, data sources (Prometheus, Loki, and others), alerting, incidents, OnCall, and more. You configure which tools are enabled and how the server connects to Grafana (authentication and transport).
 
 ## Quick start
 
@@ -46,7 +46,7 @@ This quick start requires [uv](https://docs.astral.sh/uv/getting-started/install
       "args": ["mcp-grafana"],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your service account token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
@@ -55,7 +55,7 @@ This quick start requires [uv](https://docs.astral.sh/uv/getting-started/install
 
 When using this open source server with Grafana Cloud, set `GRAFANA_URL` to your instance URL (for example `https://myinstance.grafana.net`). Refer to [Clients](clients/) and [Set up](set-up/) for next steps.
 
-Grafana **9.0 or later** is required for full functionality. Some features, particularly datasource-related operations, may not work correctly with earlier versions due to missing API endpoints.
+Grafana **9.0 or later** is required for full functionality. Some features, particularly data source operations, may not work correctly with earlier versions because they rely on API endpoints those versions don't have.
 
 ## Explore the docs
 

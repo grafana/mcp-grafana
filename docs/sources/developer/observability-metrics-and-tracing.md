@@ -59,13 +59,13 @@ For `tools/call`, `mcp_server_operation_duration_seconds` can carry up to three 
 
 | Label | Source | Notes |
 |-------|--------|-------|
-| `mcp_tool_operation` | the tool's `operation` argument | Multiplexer tools only (e.g. `alerting_rules_write`); one of the tool's declared operations, else `other`. |
-| `mcp_tool_resource_type` | the tool's `type` argument | e.g. the datasource plugin type on `create_datasource`; a plugin type the server ships a schema for, else `other`. |
-| `mcp_tool_phase` | the tool's result `_meta` | Phase of a multi-call flow (e.g. `create_datasource` schema guidance vs. actual creation). |
+| `mcp_tool_operation` | the tool's `operation` argument | Multiplexer tools only, for example `alerting_rules_write`. One of the tool's declared operations, else `other`. |
+| `mcp_tool_resource_type` | the tool's `type` argument | For example, the data source plugin type on `create_datasource`. A plugin type the server ships a schema for, else `other`. |
+| `mcp_tool_phase` | the tool's result `_meta` | Phase of a multi-call flow, for example `create_datasource` schema guidance versus actual creation. |
 
 Arguments are raw client input, so the two argument-derived labels are allowlisted by tool **and** by value: unlisted tools emit neither, and unlisted values collapse into one `other` bucket, giving each label a fixed maximum series count. Tool validation alone would not bound them — a rejected `operation` is still instrumented, and `create_datasource`'s `type` is free text that succeeds for unknown values. `mcp_tool_phase` is exempt: the tool sets it on its own result, and tools must keep that value set small.
 
-The high-cardinality **target** of a call (the datasource `uid`, else `name`) is never a metric label — it is span-only as `mcp.tool.target`, and empty for calls that name no entity (see below).
+The high-cardinality **target** of a call (the data source `uid`, else `name`) is never a metric label — it is span-only as `mcp.tool.target`, and empty for calls that name no entity (see below).
 
 ### Metric-name discovery
 
@@ -140,7 +140,7 @@ The diagnostic OTel counter `mcp.prometheus_guardrail.cardinality_fail_open` (un
 
 Cause selection is deterministic: when exact names require metadata, a fetch-slot or metadata failure takes precedence over unresolved names; with valid metadata, unresolved names take precedence over missing top-N entries. Known cardinality violations still take precedence over unknown selectors and produce `blocked` or `would_block` without incrementing this diagnostic counter. Static checks, `off` mode and scoped selectors retain their existing behavior. Saturation is not cached, so the same request can retry metadata lookup as soon as a slot is free. Cached metadata failures still increment the diagnostic counter per final query decision, rather than per HTTP attempt. Legacy proxy fallback can make two HTTP attempts for one decision.
 
-Metric names, PromQL, datasource UIDs and error strings are never attributes of this diagnostic counter.
+Metric names, PromQL, data source UIDs and error strings are never attributes of this diagnostic counter.
 
 A query that fails multiple checks is counted once, under the first failure in the order `selector`, `range`, `points`, `cardinality`. Selector checks are enabled independently of the numeric budgets. The time range and step are checked even when the expression does not parse, so a macro-bearing query over too long a range is still blocked rather than counted as a fail-open. Unlike the Loki counters, these have no `backend` label. Static checks apply to every Prometheus-compatible backend; unsupported TSDB metadata fails open for the opt-in cardinality policy.
 
@@ -168,7 +168,7 @@ Using your existing Grafana connection and authentication settings, enable metri
 
 The threshold is an example, not a recommended limit for every deployment. Choose it and the scope labels for your workload. Configure Prometheus to scrape `/metrics` from the server's HTTP listener (or the separate `--metrics-address` listener). Metrics require an HTTP transport; stdio does not expose this endpoint.
 
-Observe a representative workload before enforcing. The following queries group by the Prometheus scrape label `job`, assuming each job contains instances with the same build and guardrail settings. Filter to the deployment under evaluation. If jobs span clusters or policies, retain the relevant scrape labels in every aggregation and on both sides of a ratio. Guardrail counters have no datasource or mode label, so a combined fleet view cannot identify an individual datasource or separate shadow from enforce traffic.
+Observe a representative workload before enforcing. The following queries group by the Prometheus scrape label `job`, assuming each job contains instances with the same build and guardrail settings. Filter to the deployment under evaluation. If jobs span clusters or policies, retain the relevant scrape labels in every aggregation and on both sides of a ratio. Guardrail counters have no data source or mode label, so a combined fleet view cannot identify an individual data source or separate shadow from enforce traffic.
 
 Read the number of queries per second that end with each cardinality fail-open cause:
 
@@ -226,7 +226,7 @@ Use sustained rates and a minimum traffic volume appropriate to the deployment w
 
 | Cause | Check | Response |
 |-------|-------|----------|
-| `metadata_unavailable` | Does the backend expose `/api/v1/status/tsdb` through the Grafana datasource proxy for the same caller and tenant? Check datasource resolution, permissions, HTTP status, latency and response format. | Repair the route, authorization or backend problem. An unsupported endpoint is an expected coverage limitation; static checks still apply. Failures are cached for up to the smaller of the configured cache TTL and 30 seconds, so diagnostic increments are not metadata HTTP error counts. |
+| `metadata_unavailable` | Does the backend expose `/api/v1/status/tsdb` through the Grafana data source proxy for the same caller and tenant? Check data source resolution, permissions, HTTP status, latency and response format. | Repair the route, authorization or backend problem. An unsupported endpoint is an expected coverage limitation; static checks still apply. Failures are cached for up to the smaller of the configured cache TTL and 30 seconds, so diagnostic increments are not metadata HTTP error counts. |
 | `fetch_slots_saturated` | Are slow metadata fetches or simultaneous misses across distinct authentication/tenant cache keys occupying the eight local slots? Custom transports and TLS client certificates bypass the shared cache. | Investigate backend latency and bursts of uncached lookups. Saturation is not cached; a later query can retry when a slot is free. Do not assume that increasing concurrency would reduce backend load. |
 | `not_in_top_n` | Is the exact metric absent from otherwise valid TSDB top-10 statistics? | Treat the count as unknown. This does not prove low cardinality and is not, by itself, a metadata outage. Review the workload and retain backend query limits. |
 | `unresolved_metric_name` | Does the selector use a regex metric name or omit an exact metric name? | Review whether the intended query can name a metric explicitly without changing its meaning. An exact name can still be absent from the top 10; changing it does not guarantee an assessment. Do not classify this cause as a backend outage. |
@@ -275,7 +275,7 @@ Tool call requests may also carry `traceparent`/`tracestate` in their MCP `_meta
 
 Listing `traceparent` or `tracestate` in `GRAFANA_FORWARD_HEADERS` is not needed and no longer has an effect: forwarding the *caller's* `traceparent` verbatim would parent Grafana's spans onto the caller and cut mcp-grafana out of the middle of the trace, so a forwarded value never overrides the propagated one. Forwarded trace headers still apply when propagation is disabled with `OTEL_PROPAGATORS=none`.
 
-Tool-call spans also carry the [tool-call dimensions](#tool-call-dimension-labels) `mcp.tool.operation`, `mcp.tool.resource_type`, and `mcp.tool.phase`, plus the span-only `mcp.tool.target` (the datasource `uid`, else `name`) for grouping the spans that touch one entity. `mcp.tool.target` is empty when a call names no entity — notably `create_datasource`'s `phase=schema` call, where the datasource does not exist yet — so stitching that call to the later `phase=created` one relies on the shared trace (when the client propagates context via `_meta`) or on `mcp.session.id` plus `mcp_tool_resource_type`, rather than on the target. Unlike the metric labels, these are attached for **all** tools with their **raw** values (no allowlist, no `other` bucket), since traces are high-cardinality by design. They require an **HTTP transport** (SSE or streamable-http, so a server span exists to enrich) **and tracing enabled**, but **not** `--metrics`; with stdio or tracing off, enrichment is a no-op.
+Tool-call spans also carry the [tool-call dimensions](#tool-call-dimension-labels) `mcp.tool.operation`, `mcp.tool.resource_type`, and `mcp.tool.phase`, plus the span-only `mcp.tool.target` (the data source `uid`, else `name`) for grouping the spans that touch one entity. `mcp.tool.target` is empty when a call names no entity — notably `create_datasource`'s `phase=schema` call, where the data source does not exist yet — so stitching that call to the later `phase=created` one relies on the shared trace (when the client propagates context via `_meta`) or on `mcp.session.id` plus `mcp_tool_resource_type`, rather than on the target. Unlike the metric labels, these are attached for **all** tools with their **raw** values (no allowlist, no `other` bucket), since traces are high-cardinality by design. They require an **HTTP transport** (SSE or streamable-http, so a server span exists to enrich) **and tracing enabled**, but **not** `--metrics`; with stdio or tracing off, enrichment is a no-op.
 
 ## Enable OpenTelemetry logs
 
@@ -298,18 +298,18 @@ Stderr logging continues unchanged; operators can pipe stderr to `/dev/null` if 
 
 Logs can be sent directly to any managed backend that accepts OTLP/gRPC — for example, Grafana Cloud — by pointing `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` (or the generic `OTEL_EXPORTER_OTLP_ENDPOINT`) at the remote gRPC endpoint and supplying auth via `OTEL_EXPORTER_OTLP_LOGS_HEADERS` (or `OTEL_EXPORTER_OTLP_HEADERS`), mirroring the tracing example above. A local OTel collector is optional — useful for fan-out, batching, or multi-backend routing, but not required.
 
-The signal-specific variants `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, `OTEL_EXPORTER_OTLP_LOGS_HEADERS`, `OTEL_EXPORTER_OTLP_LOGS_INSECURE`, `OTEL_EXPORTER_OTLP_LOGS_CERTIFICATE`, `OTEL_EXPORTER_OTLP_LOGS_TIMEOUT`, and `OTEL_EXPORTER_OTLP_LOGS_COMPRESSION` are honored and override their generic `OTEL_EXPORTER_OTLP_*` counterparts — see the [OTel exporter spec](https://opentelemetry.io/docs/specs/otel/protocol/exporter/) for the full list and precedence rules.
+The signal-specific variants `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`, `OTEL_EXPORTER_OTLP_LOGS_HEADERS`, `OTEL_EXPORTER_OTLP_LOGS_INSECURE`, `OTEL_EXPORTER_OTLP_LOGS_CERTIFICATE`, `OTEL_EXPORTER_OTLP_LOGS_TIMEOUT`, and `OTEL_EXPORTER_OTLP_LOGS_COMPRESSION` are honored and override their generic `OTEL_EXPORTER_OTLP_*` counterparts. For the full list and precedence rules, refer to the [OTel exporter spec](https://opentelemetry.io/docs/specs/otel/protocol/exporter/).
 
 **Note**: If the configured collector is unreachable, log records are buffered in memory (default queue: 2048) and the oldest records are dropped once the queue fills. The process continues without blocking the service. Configure a local OTel collector if you need lossless buffering during outages.
 
-Logs are also exported under the stdio transport, which makes it easy to centralize logs from local `mcp-grafana` instances invoked by IDE clients.
+Logs are also exported under the stdio transport, so you can centralize logs from local `mcp-grafana` instances that IDE clients start.
 
 ## Run with Docker (metrics, tracing, and logs)
 
 ```bash
 docker run --rm -p 8000:8000 \
   -e GRAFANA_URL=http://localhost:3000 \
-  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<your token> \
+  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> \
   -e OTEL_EXPORTER_OTLP_ENDPOINT=http://tempo:4317 \
   -e OTEL_EXPORTER_OTLP_INSECURE=true \
   grafana/mcp-grafana \

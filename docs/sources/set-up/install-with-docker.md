@@ -33,7 +33,7 @@ For direct integration with AI assistants, most users will want to use STDIO mod
 docker pull grafana/mcp-grafana
 docker run --rm -i \
   -e GRAFANA_URL=http://localhost:3000 \
-  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<your service account token> \
+  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> \
   grafana/mcp-grafana -t stdio
 ```
 
@@ -42,7 +42,7 @@ docker run --rm -i \
 docker pull grafana/mcp-grafana
 docker run --rm -i \
   -e GRAFANA_URL=https://myinstance.grafana.net \
-  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<your service account token> \
+  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> \
   grafana/mcp-grafana -t stdio
 ```
 
@@ -54,7 +54,7 @@ In this mode, the server runs as an HTTP server that clients connect to. You mus
 docker pull grafana/mcp-grafana
 docker run --rm -p 8000:8000 \
   -e GRAFANA_URL=http://localhost:3000 \
-  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<your service account token> \
+  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> \
   grafana/mcp-grafana
 ```
 
@@ -68,11 +68,11 @@ In this mode, the server operates as an independent process that can handle mult
 docker pull grafana/mcp-grafana
 docker run --rm -p 8000:8000 \
   -e GRAFANA_URL=http://localhost:3000 \
-  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<your service account token> \
+  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> \
   grafana/mcp-grafana -t streamable-http
 ```
 
-The default MCP path is `/mcp` (see `--endpoint-path`). Clients often use `http://localhost:8000/mcp`.
+The default MCP path is `/mcp`. To change it, use `--endpoint-path`. Clients often use `http://localhost:8000/mcp`.
 
 ## Run in HTTPS streamable HTTP mode with server TLS certificates
 
@@ -83,7 +83,7 @@ docker pull grafana/mcp-grafana
 docker run --rm -p 8443:8443 \
   -v /path/to/certs:/certs:ro \
   -e GRAFANA_URL=http://localhost:3000 \
-  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<your service account token> \
+  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> \
   grafana/mcp-grafana \
   -t streamable-http \
   --address :8443 \

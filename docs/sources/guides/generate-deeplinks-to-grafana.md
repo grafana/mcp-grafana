@@ -18,7 +18,7 @@ Use the Grafana MCP server so your AI assistant can generate correct deeplink UR
 
 ## What you'll achieve
 
-You ask your assistant for a link to a dashboard, a specific panel, or Explore with a given datasource (and optional time range). The assistant uses the server’s deeplink tool and returns a URL you can open or share.
+You ask your assistant for a link to a dashboard, a specific panel, or Explore with a given data source (and optional time range). The assistant uses the server’s deeplink tool and returns a URL you can open or share.
 
 ## Before you begin
 
@@ -31,7 +31,7 @@ Ask the assistant to generate a link to a dashboard by UID, or to a specific pan
 
 ## Get Explore links
 
-Ask for a link to Grafana Explore with a specific datasource (by UID). Optionally specify time range or other query parameters. The assistant returns a URL that opens Explore with that datasource and options pre-filled.
+Ask for a link to Grafana Explore with a specific data source (by UID). Optionally specify time range or other query parameters. The assistant returns a URL that opens Explore with that data source and options pre-filled.
 
 ## Shorten long links
 
@@ -42,4 +42,4 @@ If you start the server with `--disable-write`, it ignores `shorten=true` and re
 ## Next steps
 
 - [Search and inspect dashboards](../search-and-inspect-dashboards/) to find dashboard and panel IDs.
-- [Query metrics with Prometheus](../query-metrics-with-prometheus/) or [Query logs with Loki](../query-logs-with-loki/) to work with datasources.
+- [Query metrics with Prometheus](../query-metrics-with-prometheus/) or [Query logs with Loki](../query-logs-with-loki/) to work with data sources.

@@ -29,7 +29,7 @@ You add the server to your MCP client configuration (for example, Claude Desktop
 
 ## Add the server to your MCP client
 
-Add the following to your MCP client configuration file. Replace `http://localhost:3000` with your Grafana URL if it is different, and `YOUR_SERVICE_ACCOUNT_TOKEN` with your service account token.
+Add the following to your MCP client configuration file. Replace `http://localhost:3000` with your Grafana URL if it's different, and _`<SERVICE_ACCOUNT_TOKEN>`_ with your service account token.
 
 ```json
 {
@@ -39,7 +39,7 @@ Add the following to your MCP client configuration file. Replace `http://localho
       "args": ["mcp-grafana"],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<YOUR_SERVICE_ACCOUNT_TOKEN>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }

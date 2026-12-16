@@ -26,7 +26,7 @@ You can copy working configuration blocks for uvx, the binary, Docker, VS Code r
 
 1. If you use a **service account token**, create a service account in Grafana with the permissions your tools need, create a token, and copy it into your config. Refer to the [Grafana service account documentation](https://grafana.com/docs/grafana/latest/administration/service-accounts/#add-a-token-to-a-service-account-in-grafana).
 
-   Tip: assigning the built-in **Editor** role is a simple option when you do not want to tune every scope; it is broader than least-privilege.
+   If you don't want to tune every scope, assign the built-in Editor role. It's broader than least privilege.
 
 {{< admonition type="note" >}}
 The environment variable `GRAFANA_API_KEY` is deprecated in favor of `GRAFANA_SERVICE_ACCOUNT_TOKEN`. The old name still works but may log warnings.
@@ -57,8 +57,8 @@ When an organization ID is provided, the MCP server will set the `X-Grafana-Org-
       "args": [],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_USERNAME": "<your username>",
-        "GRAFANA_PASSWORD": "<your password>",
+        "GRAFANA_USERNAME": "<USERNAME>",
+        "GRAFANA_PASSWORD": "<PASSWORD>",
         "GRAFANA_ORG_ID": "2"
       }
     }
@@ -80,7 +80,7 @@ You can add arbitrary HTTP headers to all Grafana API requests using the `GRAFAN
       "args": [],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your token>",
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>",
         "GRAFANA_EXTRA_HEADERS": "{\"X-Custom-Header\": \"custom-value\", \"X-Tenant-ID\": \"tenant-123\"}"
       }
     }
@@ -107,23 +107,23 @@ You can install `mcp-grafana` in several ways:
      ```bash
      docker pull grafana/mcp-grafana
      # For local Grafana:
-     docker run --rm -i -e GRAFANA_URL=http://localhost:3000 -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<your service account token> grafana/mcp-grafana -t stdio
+     docker run --rm -i -e GRAFANA_URL=http://localhost:3000 -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> grafana/mcp-grafana -t stdio
      # For Grafana Cloud:
-     docker run --rm -i -e GRAFANA_URL=https://myinstance.grafana.net -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<your service account token> grafana/mcp-grafana -t stdio
+     docker run --rm -i -e GRAFANA_URL=https://myinstance.grafana.net -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> grafana/mcp-grafana -t stdio
      ```
 
      2. **SSE Mode**: In this mode, the server runs as an HTTP server that clients connect to. You must expose port 8000 using the `-p` flag:
 
      ```bash
      docker pull grafana/mcp-grafana
-     docker run --rm -p 8000:8000 -e GRAFANA_URL=http://localhost:3000 -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<your service account token> grafana/mcp-grafana
+     docker run --rm -p 8000:8000 -e GRAFANA_URL=http://localhost:3000 -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> grafana/mcp-grafana
      ```
 
      3. **Streamable HTTP Mode**: In this mode, the server operates as an independent process that can handle multiple client connections. You must expose port 8000 using the `-p` flag: For this mode you must explicitly override the default with `-t streamable-http`
 
      ```bash
      docker pull grafana/mcp-grafana
-     docker run --rm -p 8000:8000 -e GRAFANA_URL=http://localhost:3000 -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<your service account token> grafana/mcp-grafana -t streamable-http
+     docker run --rm -p 8000:8000 -e GRAFANA_URL=http://localhost:3000 -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> grafana/mcp-grafana -t streamable-http
      ```
 
      For HTTPS streamable HTTP mode with server TLS certificates:
@@ -133,7 +133,7 @@ You can install `mcp-grafana` in several ways:
      docker run --rm -p 8443:8443 \
        -v /path/to/certs:/certs:ro \
        -e GRAFANA_URL=http://localhost:3000 \
-       -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<your service account token> \
+       -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> \
        grafana/mcp-grafana \
        -t streamable-http \
        --address :8443 \
@@ -172,7 +172,7 @@ Add the server configuration to your client configuration file. For example, for
          "args": ["mcp-grafana"],
          "env": {
            "GRAFANA_URL": "http://localhost:3000",
-           "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your service account token>"
+           "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
          }
        }
      }
@@ -189,10 +189,10 @@ Add the server configuration to your client configuration file. For example, for
          "args": [],
          "env": {
            "GRAFANA_URL": "http://localhost:3000",  // Or "https://myinstance.grafana.net" for Grafana Cloud
-           "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your service account token>",
+           "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>",
            // If using username/password authentication
-           "GRAFANA_USERNAME": "<your username>",
-           "GRAFANA_PASSWORD": "<your password>",
+           "GRAFANA_USERNAME": "<USERNAME>",
+           "GRAFANA_PASSWORD": "<PASSWORD>",
            // Optional: specify organization ID for multi-org support
            "GRAFANA_ORG_ID": "1"
          }
@@ -226,10 +226,10 @@ If you see `Error: spawn mcp-grafana ENOENT` in Claude Desktop, specify the full
       ],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",  // Or "https://myinstance.grafana.net" for Grafana Cloud
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your service account token>",
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>",
         // If using username/password authentication
-        "GRAFANA_USERNAME": "<your username>",
-        "GRAFANA_PASSWORD": "<your password>",
+        "GRAFANA_USERNAME": "<USERNAME>",
+        "GRAFANA_PASSWORD": "<PASSWORD>",
         // Optional: specify organization ID for multi-org support
         "GRAFANA_ORG_ID": "1"
       }
@@ -277,7 +277,7 @@ To use debug mode with the Claude Desktop configuration, update your config as f
       "args": ["-debug"],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",  // Or "https://myinstance.grafana.net" for Grafana Cloud
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your service account token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
@@ -306,7 +306,7 @@ To use debug mode with the Claude Desktop configuration, update your config as f
       ],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",  // Or "https://myinstance.grafana.net" for Grafana Cloud
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your service account token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
@@ -343,7 +343,7 @@ If your Grafana instance is behind mTLS or requires custom TLS certificates, con
       ],
       "env": {
         "GRAFANA_URL": "https://secure-grafana.example.com",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your service account token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
@@ -379,7 +379,7 @@ If your Grafana instance is behind mTLS or requires custom TLS certificates, con
       ],
       "env": {
         "GRAFANA_URL": "https://secure-grafana.example.com",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your service account token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
@@ -388,8 +388,8 @@ If your Grafana instance is behind mTLS or requires custom TLS certificates, con
 
 The TLS configuration is applied to all HTTP clients used by the MCP server, including:
 - The main Grafana OpenAPI client
-- Prometheus datasource clients
-- Loki datasource clients
+- Prometheus data source clients
+- Loki data source clients
 - Incident management clients
 - Alerting clients
 - Asserts clients
@@ -477,7 +477,7 @@ Docker example with server TLS:
 docker run --rm -p 8443:8443 \
   -v /path/to/certs:/certs:ro \
   -e GRAFANA_URL=http://localhost:3000 \
-  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<your service account token> \
+  -e GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> \
   grafana/mcp-grafana \
   -t streamable-http \
   --address :8443 \

@@ -16,10 +16,10 @@ aliases:
 
 This guide helps you set up the `mcp-grafana` server for VS Code with GitHub Copilot agent mode.
 
-## Prerequisites
+## Before you begin
 
 - VS Code with GitHub Copilot extension
-- Grafana 9.0+ with a service account token
+- Grafana 9.0 or later with a service account token
 - `mcp-grafana` binary installed
 
 ## Setup
@@ -46,7 +46,7 @@ VS Code starts `mcp-grafana` for you:
       "args": [],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       },
       "tools": ["*"]
     }
@@ -76,7 +76,7 @@ Or with Docker:
       ],
       "env": {
         "GRAFANA_URL": "http://host.docker.internal:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       },
       "tools": ["*"]
     }
@@ -90,7 +90,7 @@ To share one server between clients, or run it as a service, start it with the s
 
 ```bash
 export GRAFANA_URL="http://localhost:3000"
-export GRAFANA_SERVICE_ACCOUNT_TOKEN="<your-token>"
+export GRAFANA_SERVICE_ACCOUNT_TOKEN="<SERVICE_ACCOUNT_TOKEN>"
 mcp-grafana --transport streamable-http --address localhost:8000
 ```
 
@@ -112,7 +112,7 @@ The legacy SSE transport (`--transport sse`, URL `http://localhost:8000/sse`, `"
 
 ### Older `mcp.json` format
 
-Earlier VS Code versions use `.vscode/mcp.json` (or **MCP: Open User Configuration**) with a top-level `servers` key instead of `mcpServers`, and support `inputs` for prompting for the token. VS Code has deprecated this format. If you already have one, the server entries above work there with `servers` as the key. See the [VS Code MCP documentation](https://code.visualstudio.com/docs/copilot/customization/mcp-servers) for details.
+Earlier VS Code versions use `.vscode/mcp.json` (or **MCP: Open User Configuration**) with a top-level `servers` key instead of `mcpServers`, and support `inputs` for prompting for the token. VS Code has deprecated this format. If you already have one, the server entries above work there with `servers` as the key. Refer to the [VS Code MCP documentation](https://code.visualstudio.com/docs/copilot/customization/mcp-servers) for details.
 
 ## Debug mode
 
@@ -156,7 +156,7 @@ After=network.target
 [Service]
 ExecStart=/path/to/mcp-grafana --transport streamable-http --address localhost:8000
 Environment=GRAFANA_URL=http://localhost:3000
-Environment=GRAFANA_SERVICE_ACCOUNT_TOKEN=<your-token>
+Environment=GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN>
 Restart=always
 
 [Install]

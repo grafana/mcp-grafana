@@ -160,11 +160,11 @@ Refer to [Anonymous usage statistics](../../anonymous-usage-statistics/) for the
   Categories **not** in that default string are off until you add them, including: `admin`, `agento11y`, `assistant`, `dbo11y`, `elasticsearch`, `errortracking`, `cloudwatch`, `xray`, `cloudlogging`, `azuremonitor`, `sql`, `influxdb`, `quickwit`, and `runpanelquery`. Pass a full comma-separated list to replace the default entirely, or use `--disable-*` flags to turn off pieces of the default set. Back-compat aliases `clickhouse`, `snowflake`, and `athena` map to `sql`; `proxied` maps to `tempo`.
 
 - `--disable-search`: Disable search tools.
-- `--disable-datasource`: Disable datasource tools.
+- `--disable-datasource`: Disable data source tools.
 - `--disable-incident`: Disable incident tools.
 - `--disable-prometheus`: Disable Prometheus tools.
 - `--disable-write`: Disable write tools (read-only mode; refer to the following section).
-- `--disable-query`: Disable query tools (tools that execute a query against a datasource; refer to the following section).
+- `--disable-query`: Disable query tools (tools that execute a query against a data source; refer to the following section).
 - `--enable-query`: Keep the raw-SQL query tools, and `query_datasource` (a source of `render_grafana_app`), available under `--disable-write` (refer to the following section).
 - `--enable-write-tools`: Comma-separated list of individual tool names to keep registered under `--disable-write`, for example, `update_dashboard`, `query_sql`, or `generate_deeplink`. Any tool that `--disable-write` removes can be named. For a tool with a read-only variant, such as `generate_deeplink` or `grafana_api_request`, it keeps the full variant. Has no effect on a tool whose whole category is disabled, and `--disable-query` still removes query tools.
 - `--disable-loki`: Disable Loki tools.
@@ -186,7 +186,7 @@ Refer to [Anonymous usage statistics](../../anonymous-usage-statistics/) for the
 - `--disable-cloudlogging`: Disable Google Cloud Logging tools.
 - `--disable-azuremonitor`: Disable Azure Monitor tools.
 - `--disable-examples`: Disable the query schema tool.
-- `--disable-sql`: Disable SQL datasource tools (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery, Trino). Aliases `--disable-clickhouse`, `--disable-snowflake`, `--disable-athena` also work.
+- `--disable-sql`: Disable SQL data source tools (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery, Trino). Aliases `--disable-clickhouse`, `--disable-snowflake`, `--disable-athena` also work.
 - `--disable-runpanelquery`: Disable run panel query tools.
 - `--disable-graphite`: Disable Graphite tools.
 - `--disable-dsquery`: Disable the `query_datasource` source of `render_grafana_app`.
@@ -211,7 +211,7 @@ Refer to [Anonymous usage statistics](../../anonymous-usage-statistics/) for the
 - `--loki-guardrail-on-estimate-failure`: What the Loki guardrail does when it cannot assess a query (no stream selector it understands, or the index/stats estimate failed): `allow` (default) runs the query, `block` rejects it in `enforce` mode. `block` has no effect on VictoriaLogs, where such queries always run. Only applies when the guardrail is not `off`. Falls back to `GRAFANA_LOKI_GUARDRAIL_ON_ESTIMATE_FAILURE`.
 - `--loki-guardrail-max-range`: Maximum effective time range for a single `query_loki_logs` call, including range-vector durations. Defaults to `24h`; `0` disables the range check. Falls back to `GRAFANA_LOKI_GUARDRAIL_MAX_RANGE`.
 
-The guardrail's decisions are also exported as OTel counters (`mcp_loki_guardrail_admitted_total`, `_would_block_total`, `_blocked_total`, `_fail_open_total`), which is the recommended way to size the affected population before promoting from `shadow` to `enforce`. See [Observability](../../developer/observability-metrics-and-tracing/#loki-cost-guardrail-metrics).
+The guardrail's decisions are also exported as OTel counters (`mcp_loki_guardrail_admitted_total`, `_would_block_total`, `_blocked_total`, `_fail_open_total`), which is the recommended way to size the affected population before promoting from `shadow` to `enforce`. Refer to [Observability](../../developer/observability-metrics-and-tracing/#loki-cost-guardrail-metrics).
 
 - `--prometheus-guardrail-mode`: Prometheus query guardrail for `query_prometheus`, `query_prometheus_histogram`, and the Prometheus queries of `run_panel_query`: `off` (default), `shadow` (log queries that would be blocked, but let them run), or `enforce` (reject them with rewrite guidance). Falls back to the `GRAFANA_PROMETHEUS_GUARDRAIL_MODE` environment variable.
 - `--prometheus-guardrail-require-selective-labels`: Require each vector selector to include a non-empty positive label constraint beyond the metric name. Default: `false`; independent of the range and points budgets, including when both are `0`. Only applies when the guardrail mode is not `off`. Env fallback: `GRAFANA_PROMETHEUS_GUARDRAIL_REQUIRE_SELECTIVE_LABELS`. Explicit CLI values, including `false`, override the environment.
@@ -221,10 +221,10 @@ The guardrail's decisions are also exported as OTel counters (`mcp_loki_guardrai
 - `--prometheus-guardrail-cardinality-cache-ttl`: Lifetime of cached TSDB snapshots. Default: `10m`; `0` also uses `10m`. Env fallback: `GRAFANA_PROMETHEUS_GUARDRAIL_CARDINALITY_CACHE_TTL`.
 - `--prometheus-guardrail-cardinality-scope-labels`: Comma-separated labels whose non-empty exact matchers satisfy the cardinality policy. Default: `job,instance,namespace,pod,service,cluster`; empty uses these defaults. `__name__` is not allowed. Env fallback: `GRAFANA_PROMETHEUS_GUARDRAIL_CARDINALITY_SCOPE_LABELS`. Explicit CLI settings override the corresponding environment variables.
 
-The points check budgets the requested resolution, not the number of series, samples, or subquery evaluations. The range check ignores `offset` and `@`. Grafana macros such as `$__rate_interval` and `$__range` are filled in before the expression is measured. An expression the guardrail still cannot parse, such as one with a dashboard variable like `$window`, is checked against its time range and step only. Decisions are exported as `mcp_prometheus_guardrail_admitted_total`, `_would_block_total`, `_blocked_total`, and `_fail_open_total`. See [Observability](../../developer/observability-metrics-and-tracing/#prometheus-guardrail-metrics).
+The points check budgets the requested resolution, not the number of series, samples, or subquery evaluations. The range check ignores `offset` and `@`. Grafana macros such as `$__rate_interval` and `$__range` are filled in before the expression is measured. An expression the guardrail still cannot parse, such as one with a dashboard variable like `$window`, is checked against its time range and step only. Decisions are exported as `mcp_prometheus_guardrail_admitted_total`, `_would_block_total`, `_blocked_total`, and `_fail_open_total`. Refer to [Observability](../../developer/observability-metrics-and-tracing/#prometheus-guardrail-metrics).
 
 - `--dashboard-schema`: Set to `v2` to make `update_dashboard` reject a classic v1 (`panels[]`) body that would create a new dashboard when Grafana serves dashboard schema v2. The error carries a minimal v2 body to retry with. `save_chart` creates its new dashboards as v2. Existing v1 dashboards stay editable as v1, and a Grafana that does not serve v2 is unaffected. Off (empty) by default. Falls back to `GRAFANA_DASHBOARD_SCHEMA`.
-- `--dynamic-multi-org`: Allow tool calls to select a Grafana organization per call via an optional `orgId` argument. Off by default. See [Multi-organization support](../multi-organization-and-headers/).
+- `--dynamic-multi-org`: Allow tool calls to select a Grafana organization per call via an optional `orgId` argument. Off by default. Refer to [Multi-organization support](../multi-organization-and-headers/).
 
 #### Prometheus selector policy
 
@@ -269,13 +269,13 @@ This is a scope heuristic, not a series-count limit: `namespace="payments"` or `
 
 Metadata uses a cache of at most 256 entries, isolated by the request's Grafana target and authentication/tenant context. Concurrent refreshes are coalesced, with at most 8 fetches running at once. Failed fetches are cached for the smaller of the configured TTL and 30 seconds. A cache miss while all fetch slots are busy fails open. A later query can retry as soon as a slot is available. Fetches have a 2-second timeout and a 1 MiB response limit. Custom `BaseTransport` and TLS client-certificate configurations bypass the shared cache because their caller identity can change independently. Server-only TLS settings (a custom CA or skipping server-certificate verification) retain caching. A client timeout does not guarantee that the backend stops computing statistics. `off` mode or a zero cardinality threshold adds no TSDB requests. Selectors already carrying an exact scope matcher need no metadata lookup; queries with a static violation also skip metadata, including in shadow mode. Start in `shadow` mode: it records `reason="cardinality"` for would-be blocks, but still executes the query. Enforce mode rejects with guidance to add a real scope matcher. Unknown assessments use `reason="cardinality_unknown"` on the fail-open counter.
 
-For PromQL examples, cause-specific troubleshooting and the shadow-to-enforce procedure, see [Roll out the cardinality policy](../../developer/observability-metrics-and-tracing/#roll-out-the-cardinality-policy).
+For PromQL examples, cause-specific troubleshooting and the shadow-to-enforce procedure, refer to [Roll out the cardinality policy](../../developer/observability-metrics-and-tracing/#roll-out-the-cardinality-policy).
 
 ## Run without query execution
 
-`--disable-query` removes every tool that executes a query against a datasource, and leaves the metadata and discovery tools in place.
+`--disable-query` removes every tool that executes a query against a data source, and leaves the metadata and discovery tools in place.
 
-Use it when the assistant should be able to explore what exists — datasources, dashboards, metric names, labels, table schemas — without running potentially expensive or data-revealing queries; for example, with a service account that has `datasources:read` but not `datasources:query`.
+Use it when the assistant should be able to explore what exists — data sources, dashboards, metric names, labels, table schemas — without running potentially expensive or data-revealing queries; for example, with a service account that has `datasources:read` but not `datasources:query`.
 
 The following tools are not registered when the flag is set:
 
@@ -283,7 +283,7 @@ The following tools are not registered when the flag is set:
 - Rendering: `render_grafana_app`
 - Loki: `query_loki_logs`, `query_loki_patterns` (`query_loki_stats` and `analyze_loki_labels` read the index rather than returning log content, so they stay registered)
 - Elasticsearch and OpenSearch, Quickwit: `query_elasticsearch`, `query_quickwit`
-- SQL datasources: `query_sql`, `query_influxdb`
+- SQL data sources: `query_sql`, `query_influxdb`
 - Graphite: `query_graphite`, `query_graphite_density`
 - CloudWatch: `query_cloudwatch`, `query_cloudwatch_logs`
 - X-Ray: `search_xray_traces`, `get_xray_trace`
@@ -295,13 +295,13 @@ The following tools are not registered when the flag is set:
 
 The `elasticsearch`, `quickwit`, `influxdb`, `runpanelquery`, `azuremonitor`, `xray`, and `dbo11y` categories contain nothing else, so they expose no tools at all when queries are disabled. Sibling tools such as `list_prometheus_metric_names`, `list_loki_label_values`, `describe_sql_table`, `list_cloudwatch_metrics`, and `list_cloud_logging_projects` remain available.
 
-The flag gates the query tools and the `grafana_api_request` POST-to-`/api/ds/query` path, but doesn't police every route to a datasource. In read-only mode, `grafana_api_request` allows POST to `/api/ds/query` only when query tools are enabled (same gate as the raw-SQL tools — blocked by `--disable-write` unless `--enable-query` overrides). `get_panel_image`, which renders a panel server-side, is unaffected.
+The flag gates the query tools and the `grafana_api_request` POST-to-`/api/ds/query` path, but doesn't police every route to a data source. In read-only mode, `grafana_api_request` allows POST to `/api/ds/query` only when query tools are enabled (same gate as the raw-SQL tools — blocked by `--disable-write` unless `--enable-query` overrides). `get_panel_image`, which renders a panel server-side, is unaffected.
 
 ### Query execution and read-only mode
 
-The raw-SQL query tools — `query_sql` and `query_influxdb` — send the query to the datasource unfiltered, so they write whenever the datasource credentials permit it. So does `query_datasource`, a source of `render_grafana_app` for the `dsquery` category, which is on by default (`--disable-dsquery` turns it off). Read-only mode removes them along with the other write tools.
+The raw-SQL query tools — `query_sql` and `query_influxdb` — send the query to the data source unfiltered, so they write whenever the data source credentials permit it. So does `query_datasource`, a source of `render_grafana_app` for the `dsquery` category, which is on by default (`--disable-dsquery` turns it off). Read-only mode removes them along with the other write tools.
 
-`--enable-query` puts them back. For `query_datasource`, `--enable-write-tools=query_datasource` also works. Use it when the datasource credentials are known to be read-only and you want query execution in an otherwise read-only server. It doesn't re-enable any other write tool, and it has no effect alongside `--disable-query`, which always wins.
+`--enable-query` puts them back. For `query_datasource`, `--enable-write-tools=query_datasource` also works. Use it when the data source credentials are known to be read-only and you want query execution in an otherwise read-only server. It doesn't re-enable any other write tool, and it has no effect alongside `--disable-query`, which always wins.
 
 | Flags | Safe query tools | Raw-SQL query tools |
 | --- | --- | --- |
@@ -313,38 +313,38 @@ The raw-SQL query tools — `query_sql` and `query_influxdb` — send the query 
 
 ## Restrict which Prometheus series can be read
 
-- `--prometheus-enforced-matchers`: PromQL label matchers AND-ed into every native-Prometheus query to restrict which series can be read (e.g. `environment=~"prod|staging"`). Unparseable queries are rejected.
+- `--prometheus-enforced-matchers`: PromQL label matchers AND-ed into every native-Prometheus query to restrict which series can be read (for example, `environment=~"prod|staging"`). Unparseable queries are rejected.
 
 {{< admonition type="warning" >}}
 Enforcement applies only to the Prometheus query tools. Other tools can reach Prometheus metric data through paths that never touch the enforced backend, so you must also disable them for the restriction to hold:
 
-- `--disable-api`: `grafana_api_request` can query the Prometheus datasource proxy directly (full bypass).
+- `--disable-api`: `grafana_api_request` can query the Prometheus data source proxy directly (full bypass).
 - `--disable-rendering`: `get_panel_image` can render unrestricted metric data. `render_grafana_app` can also use `query_datasource` to submit Prometheus queries without these matchers. `--disable-dsquery` closes the latter path only. When `--prometheus-enforced-matchers` is set and you do not name the categories (`--enabled-tools`, or `categories` in the configuration file), the server turns `dsquery` off.
 - `--disable-assistant`: `ask_assistant` delegates to Grafana Assistant, which reads Prometheus server-side across all series. It is only registered when write tools are enabled, so `--disable-write` closes it too, unless `--enable-write-tools=ask_assistant` keeps it.
 - `--disable-dbo11y`: the Database Observability tools read Prometheus through the Database Observability API, which runs its own queries server-side without these matchers. The tools are opt-in, so they only apply if you enabled them. `--disable-query` closes them too.
 
-The server logs a warning at startup naming each of these that is still enabled. `run_panel_query` is safe: it routes on the datasource's real type resolved from its UID, so a Prometheus datasource always runs through the enforced query path even if the panel or the caller declares a different `datasourceType`. Dashboard snapshots (`--disable-snapshot`) can embed panel data captured outside enforcement.
+The server logs a warning at startup naming each of these that is still enabled. `run_panel_query` is safe: it routes on the data source's real type resolved from its UID, so a Prometheus data source always runs through the enforced query path even if the panel or the caller declares a different `datasourceType`. Dashboard snapshots (`--disable-snapshot`) can embed panel data captured outside enforcement.
 {{< /admonition >}}
 
 ## Restrict which Loki streams can be read
 
-- `--loki-enforced-matchers`: LogQL label matchers AND-ed into every native-Loki query to restrict which log streams can be read (e.g. `environment=~"prod|staging"`). Unparseable queries are rejected; VictoriaLogs datasources are refused while set.
+- `--loki-enforced-matchers`: LogQL label matchers AND-ed into every native-Loki query to restrict which log streams can be read (for example, `environment=~"prod|staging"`). Unparseable queries are rejected; VictoriaLogs data sources are refused while set.
 - `--loki-label-enumeration-fallback`: What the label-enumeration tools do when negative enforced matchers can't scope them: `reject` (default) or `unfiltered`.
 
 {{< admonition type="warning" >}}
 Enforcement applies only to the Loki query tools. Other tools can reach Loki log data through paths that never touch the enforced backend, so you must also disable them for the restriction to hold:
 
-- `--disable-api`: `grafana_api_request` can query the Loki datasource proxy directly (full bypass).
+- `--disable-api`: `grafana_api_request` can query the Loki data source proxy directly (full bypass).
 - `--disable-rendering`: `get_panel_image` renders Loki panels server-side, producing images with unrestricted log lines.
 - `--disable-assistant`: `ask_assistant` delegates to Grafana Assistant, which reads Loki server-side across all streams. It is only registered when write tools are enabled, so `--disable-write` closes it too, unless `--enable-write-tools=ask_assistant` keeps it.
 - `--disable-dbo11y`: the Database Observability tools read Loki through the Database Observability API (query text, samples, explain plans, schema and wait events), which runs its own queries server-side without these matchers. The tools are opt-in, so they only apply if you enabled them. `--disable-query` closes them too.
 
-The server logs a warning at startup naming each of these that is still enabled. `run_panel_query` is safe: it routes on the datasource's real type resolved from its UID, so a Loki datasource always runs through the enforced query path even if the panel or the caller declares a different `datasourceType`. Tempo tools expose only traces, not Loki logs, so they are not a bypass. Dashboard snapshots (`--disable-snapshot`) can embed log-panel data captured outside enforcement.
+The server logs a warning at startup naming each of these that is still enabled. `run_panel_query` is safe: it routes on the data source's real type resolved from its UID, so a Loki data source always runs through the enforced query path even if the panel or the caller declares a different `datasourceType`. Tempo tools expose only traces, not Loki logs, so they are not a bypass. Dashboard snapshots (`--disable-snapshot`) can embed log-panel data captured outside enforcement.
 {{< /admonition >}}
 
 ## Run in read-only mode
 
-`--disable-write` prevents write operations to Grafana. Use it with read-only service accounts, safer production assistants, or to avoid accidental changes. It also removes the raw-SQL query tools, which can write through the datasource; refer to the preceding section for `--enable-query`, which keeps them.
+`--disable-write` prevents write operations to Grafana. Use it with read-only service accounts, safer production assistants, or to avoid accidental changes. It also removes the raw-SQL query tools, which can write through the data source; refer to the preceding section for `--enable-query`, which keeps them.
 
 In read-only mode, `generate_deeplink` ignores `shorten=true` and returns the full URL, because Grafana creates short URLs through `POST /api/short-urls`. Add `--enable-write-tools=generate_deeplink` to keep URL shortening without re-enabling any other write tool.
 

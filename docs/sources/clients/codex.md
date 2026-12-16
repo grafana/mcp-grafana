@@ -16,10 +16,10 @@ aliases:
 
 This guide helps you set up the `mcp-grafana` server for the OpenAI Codex CLI.
 
-## Prerequisites
+## Before you begin
 
 - Codex CLI installed (`npm install -g @openai/codex`)
-- Grafana 9.0+ with a service account token
+- Grafana 9.0 or later with a service account token
 - `mcp-grafana` binary in your PATH
 
 ## Important: TOML format
@@ -39,7 +39,7 @@ Add environment variables:
 ```bash
 codex mcp add grafana \
   --env GRAFANA_URL=http://localhost:3000 \
-  --env GRAFANA_SERVICE_ACCOUNT_TOKEN=<your-token> \
+  --env GRAFANA_SERVICE_ACCOUNT_TOKEN=<SERVICE_ACCOUNT_TOKEN> \
   -- mcp-grafana
 ```
 
@@ -51,7 +51,7 @@ Create or edit `~/.codex/config.toml`:
 [mcp_servers.grafana]
 command = "mcp-grafana"
 args = []
-env = { GRAFANA_URL = "http://localhost:3000", GRAFANA_SERVICE_ACCOUNT_TOKEN = "<your-token>" }
+env = { GRAFANA_URL = "http://localhost:3000", GRAFANA_SERVICE_ACCOUNT_TOKEN = "<SERVICE_ACCOUNT_TOKEN>" }
 ```
 
 **Note:** Use `mcp_servers` (underscore, not hyphen).
@@ -62,7 +62,7 @@ env = { GRAFANA_URL = "http://localhost:3000", GRAFANA_SERVICE_ACCOUNT_TOKEN = "
 [mcp_servers.grafana]
 command = "mcp-grafana"
 args = ["-debug"]
-env = { GRAFANA_URL = "http://localhost:3000", GRAFANA_SERVICE_ACCOUNT_TOKEN = "<your-token>" }
+env = { GRAFANA_URL = "http://localhost:3000", GRAFANA_SERVICE_ACCOUNT_TOKEN = "<SERVICE_ACCOUNT_TOKEN>" }
 ```
 
 ## Docker setup
@@ -71,7 +71,7 @@ env = { GRAFANA_URL = "http://localhost:3000", GRAFANA_SERVICE_ACCOUNT_TOKEN = "
 [mcp_servers.grafana]
 command = "docker"
 args = ["run", "--rm", "-i", "-e", "GRAFANA_URL", "-e", "GRAFANA_SERVICE_ACCOUNT_TOKEN", "grafana/mcp-grafana", "-t", "stdio"]
-env = { GRAFANA_URL = "http://host.docker.internal:3000", GRAFANA_SERVICE_ACCOUNT_TOKEN = "<your-token>" }
+env = { GRAFANA_URL = "http://host.docker.internal:3000", GRAFANA_SERVICE_ACCOUNT_TOKEN = "<SERVICE_ACCOUNT_TOKEN>" }
 ```
 
 ## Verify configuration
@@ -97,7 +97,7 @@ If Grafana operations take time, increase timeout:
 [mcp_servers.grafana]
 command = "mcp-grafana"
 args = []
-env = { GRAFANA_URL = "http://localhost:3000", GRAFANA_SERVICE_ACCOUNT_TOKEN = "<your-token>" }
+env = { GRAFANA_URL = "http://localhost:3000", GRAFANA_SERVICE_ACCOUNT_TOKEN = "<SERVICE_ACCOUNT_TOKEN>" }
 startup_timeout_ms = 20000
 tool_timeout_ms = 120000
 ```
@@ -128,7 +128,7 @@ env = { GRAFANA_URL = "http://localhost:3000" }
 [mcp_servers.grafana]
 command = "mcp-grafana"
 args = ["--disable-write"]
-env = { GRAFANA_URL = "http://localhost:3000", GRAFANA_SERVICE_ACCOUNT_TOKEN = "<your-token>" }
+env = { GRAFANA_URL = "http://localhost:3000", GRAFANA_SERVICE_ACCOUNT_TOKEN = "<SERVICE_ACCOUNT_TOKEN>" }
 ```
 
 ## Next steps

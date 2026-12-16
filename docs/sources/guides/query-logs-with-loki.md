@@ -1,7 +1,7 @@
 ---
 title: Query logs with Loki
 menuTitle: Query logs with Loki
-description: Use the MCP server to run LogQL queries against a Loki datasource from your AI assistant.
+description: Use the MCP server to run LogQL queries against a Loki data source from your AI assistant.
 keywords:
   - Loki
   - LogQL
@@ -14,7 +14,7 @@ aliases:
 
 # Query logs with Loki
 
-Use the Grafana MCP server so your AI assistant can run LogQL log and metric queries against a Loki datasource in Grafana. You can also list label names and values and retrieve log patterns.
+Use the Grafana MCP server so your AI assistant can run LogQL log and metric queries against a Loki data source in Grafana. You can also list label names and values and retrieve log patterns.
 
 ## What you'll achieve
 
@@ -23,11 +23,17 @@ You ask your assistant to search logs or run a LogQL expression; the assistant u
 ## Before you begin
 
 - The server [set up](../../set-up/) and [configured](../../configure/authentication/) with access to Grafana.
-- A Loki datasource configured in Grafana. The service account must have `datasources:query` and scope for that datasource.
+- A Loki data source configured in Grafana. The service account must have `datasources:query` and scope for that data source.
 
 ## Run a LogQL query
 
-In your MCP client, ask the assistant to query Loki. For example, “Show me recent error logs from the Loki datasource” or “Run this LogQL: {job=\"myapp\"} |= \"error\".” The assistant uses the server’s Loki query tool with the datasource UID, time range, and limit. You can run log queries (streams of log lines) or metric queries (counts, rates, etc.).
+In your MCP client, ask the assistant to query Loki, for example:
+
+> Show me recent error logs from the Loki data source
+
+> Run this LogQL: `{job="myapp"} |= "error"`
+
+The assistant uses the server’s Loki query tool with the data source UID, time range, and limit. You can run log queries (streams of log lines) or metric queries (counts, rates, etc.).
 
 ## Read results in Loki's format
 

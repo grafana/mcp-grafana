@@ -15,10 +15,10 @@ aliases:
 
 This guide helps you set up the `mcp-grafana` server for the Zed editor.
 
-## Prerequisites
+## Before you begin
 
 - Zed editor installed
-- Grafana 9.0+ with a service account token
+- Grafana 9.0 or later with a service account token
 - `mcp-grafana` binary in your PATH
 
 ## Configuration
@@ -44,7 +44,7 @@ Open Zed settings (Cmd+,) and add:
       "args": [],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
@@ -74,7 +74,7 @@ Open Zed settings (Cmd+,) and add:
       ],
       "env": {
         "GRAFANA_URL": "http://host.docker.internal:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
@@ -91,7 +91,7 @@ Open Zed settings (Cmd+,) and add:
       "args": ["-debug"],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
@@ -101,13 +101,11 @@ Open Zed settings (Cmd+,) and add:
 ## Verify configuration
 
 1. Open Agent Panel settings
-2. Check indicator next to **grafana**
-   - Green = server active
-   - Other colors = check tooltip for status
+2. Check the indicator next to **grafana**. Green means the server is active. For any other color, hover over the indicator to read the status.
 3. Open Agent Panel chat
 4. Ask: "List my Grafana dashboards"
 
-**Tip:** Mention "grafana" in your prompt to help the model pick the right tools.
+To help the model pick the right tools, mention "grafana" in your prompt.
 
 ## Tool permissions
 
@@ -127,7 +125,7 @@ Use with caution – this enables all MCP tools without confirmation.
 
 **Server not starting:**
 
-- Check Zed logs: Cmd+Shift+P -> **zed: open logs**
+- Check the Zed logs: open the command palette with Cmd+Shift+P and run **zed: open logs**.
 - Verify binary path: `which mcp-grafana`
 - Restart Zed after configuration changes
 
@@ -182,7 +180,7 @@ Alternative using `mcp-remote` shim:
       "args": ["--disable-write"],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
