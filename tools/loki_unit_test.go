@@ -449,28 +449,25 @@ func TestLokiBudgetHints(t *testing.T) {
 		return strings.Join(append(append([]string{h.Summary}, h.PossibleCauses...), h.SuggestedActions...), "\n")
 	}
 	t.Run("clip only does not blame the budget", func(t *testing.T) {
-		got := joined(lokiBudgetHints(16384, 2, 1, false, false, "backward"))
+		got := joined(lokiBudgetHints(16384, 2, 1, false, false))
 		assert.NotContains(t, got, "budget")
 		assert.NotContains(t, got, "fits in one response")
 		assert.NotContains(t, got, "next page")
 	})
 	t.Run("loki syntax", func(t *testing.T) {
-		got := joined(lokiBudgetHints(16384, 11, 0, true, false, "backward"))
+		got := joined(lokiBudgetHints(16384, 11, 0, true, false))
 		assert.Contains(t, got, "|=")
 		assert.Contains(t, got, "line_format")
 	})
 	t.Run("victorialogs syntax", func(t *testing.T) {
-		got := joined(lokiBudgetHints(16384, 11, 0, true, true, "backward"))
+		got := joined(lokiBudgetHints(16384, 11, 0, true, true))
 		assert.NotContains(t, got, "|=")
 		assert.NotContains(t, got, "line_format")
 		assert.Contains(t, got, "| fields")
 	})
-	t.Run("backward pages with the end bound", func(t *testing.T) {
-		got := joined(lokiBudgetHints(16384, 11, 0, true, false, "backward"))
-		assert.Contains(t, got, "setting endRfc3339")
-	})
-	t.Run("forward pages with the start bound", func(t *testing.T) {
-		got := joined(lokiBudgetHints(16384, 11, 0, true, false, "forward"))
-		assert.Contains(t, got, "setting startRfc3339")
+	t.Run("no timestamp paging advice", func(t *testing.T) {
+		got := joined(lokiBudgetHints(16384, 11, 0, true, false))
+		assert.NotContains(t, got, "Rfc3339 to the last")
+		assert.Contains(t, got, "Lower limit")
 	})
 }
