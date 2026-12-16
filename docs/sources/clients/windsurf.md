@@ -94,22 +94,7 @@ The `--add-host` arguments map `host.docker.internal` to your machine on Linux w
 
 ## Debug mode
 
-Add `--debug` to `args` to log HTTP requests and responses between the server and Grafana:
-
-```json
-{
-  "mcpServers": {
-    "grafana": {
-      "command": "mcp-grafana",
-      "args": ["--debug"],
-      "env": {
-        "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
-      }
-    }
-  }
-}
-```
+To log HTTP requests and responses between the server and Grafana, add `--debug` to `args`. For an example, refer to [Client configuration examples](../../set-up/client-configuration-examples/#enable-debug-mode).
 
 ## Verify configuration
 
@@ -131,22 +116,7 @@ Windsurf limits total MCP tools to 100. If you hit the limit:
 
 ## Read-only mode
 
-Add `--disable-write` to `args` to block every write operation, so the assistant can read from Grafana but not change it:
-
-```json
-{
-  "mcpServers": {
-    "grafana": {
-      "command": "mcp-grafana",
-      "args": ["--disable-write"],
-      "env": {
-        "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
-      }
-    }
-  }
-}
-```
+To block every write operation, so the assistant can read from Grafana but not change it, add `--disable-write` to `args`. For details, refer to [Enable and disable tools](../../configure/enable-and-disable-tools/#run-in-read-only-mode).
 
 ## Troubleshooting
 

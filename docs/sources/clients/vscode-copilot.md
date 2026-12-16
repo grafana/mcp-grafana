@@ -120,11 +120,7 @@ Earlier VS Code versions use `.vscode/mcp.json` (or **MCP: Open User Configurati
 
 ## Debug mode
 
-Start the server with debug logging:
-
-```bash
-mcp-grafana --transport streamable-http --address localhost:8000 --debug
-```
+To log HTTP requests and responses between the server and Grafana, add `--debug` to `args`, or to the `mcp-grafana` command if you run the server separately. For an example, refer to [Client configuration examples](../../set-up/client-configuration-examples/#enable-debug-mode).
 
 ## Verify configuration
 
@@ -164,11 +160,7 @@ systemctl --user enable --now mcp-grafana
 
 ## Read-only mode
 
-Start the server with `--disable-write` to block every write operation, so the assistant can read from Grafana but not change it:
-
-```bash
-mcp-grafana --transport streamable-http --address localhost:8000 --disable-write
-```
+To block every write operation, so the assistant can read from Grafana but not change it, add `--disable-write` to `args`, or to the `mcp-grafana` command if you run the server separately. For details, refer to [Enable and disable tools](../../configure/enable-and-disable-tools/#run-in-read-only-mode).
 
 ## Troubleshooting
 
