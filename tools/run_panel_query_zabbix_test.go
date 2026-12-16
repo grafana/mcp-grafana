@@ -127,10 +127,16 @@ func TestRunSinglePanelQuery_Zabbix(t *testing.T) {
 				"host":      map[string]interface{}{"filter": "$host"},
 				"item":      map[string]interface{}{"filter": "CPU idle time"},
 				"options":   map[string]interface{}{"showDisabledItems": false},
-				"functions": []interface{}{map[string]interface{}{
-					"def":    map[string]interface{}{"name": "groupBy"},
-					"params": []interface{}{"$__range_s", "avg"},
-				}},
+				"functions": []interface{}{
+					map[string]interface{}{
+						"def":    map[string]interface{}{"name": "groupBy"},
+						"params": []interface{}{"$__range_s", "avg"},
+					},
+					map[string]interface{}{
+						"def":    map[string]interface{}{"name": "setAlias"},
+						"params": []interface{}{"$host $group"},
+					},
+				},
 			},
 			check: func(t *testing.T, q map[string]interface{}) {
 				assert.Equal(t, "0", q["queryType"])
@@ -139,6 +145,8 @@ func TestRunSinglePanelQuery_Zabbix(t *testing.T) {
 				assert.Equal(t, "CPU idle time", zabbixFilter(t, q, "item"))
 				fn := q["functions"].([]interface{})[0].(map[string]interface{})
 				assert.Equal(t, []interface{}{"3600", "avg"}, fn["params"])
+				alias := q["functions"].([]interface{})[1].(map[string]interface{})
+				assert.Equal(t, []interface{}{"{web.1,web.2} Linux servers"}, alias["params"], "multi-value params use Grafana's glob")
 				assert.Equal(t, map[string]interface{}{"showDisabledItems": false}, q["options"], "other fields pass through")
 			},
 			wantQuery: `group: /^Linux servers$/, host: /^(web\.1|web\.2)$/, item: CPU idle time`,

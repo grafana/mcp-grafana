@@ -54,6 +54,13 @@ var zabbixItemIDsFormat = datasourceFormat{
 	},
 }
 
+// zabbixParamFormat is Grafana's default replace, which the plugin's replaceVariablesInFuncParams
+// uses: several selected values become a {a,b} glob.
+var zabbixParamFormat = datasourceFormat{
+	explicit:    formatTemplateVariable,
+	unformatted: func(values []string, _ bool) string { return formatTemplateVariable(values, "glob") },
+}
+
 var zabbixRegexSpecialRE = regexp.MustCompile(`[\\^$*+?.()|\[\]{}/]`)
 
 func zabbixEscapeRegex(s string) string {
@@ -115,7 +122,7 @@ func executeZabbixPanelQuery(ctx context.Context, datasourceUID, datasourceType 
 		for _, f := range funcs {
 			if fn, ok := f.(map[string]interface{}); ok && fn["params"] != nil {
 				fn["params"] = mapStrings(fn["params"], func(s string) string {
-					return interp.interpolate(substituteGrafanaMacros(s, startTime, endTime, panelData.Interval))
+					return interp.substitute(substituteGrafanaMacros(s, startTime, endTime, panelData.Interval), zabbixParamFormat)
 				})
 			}
 		}
