@@ -412,8 +412,8 @@ func queryTempoMetrics(ctx context.Context, args QueryTempoMetricsParams) (*mcp.
 		queryType = "range"
 	}
 	if args.Step != "" {
-		if _, err := time.ParseDuration(args.Step); err != nil {
-			return mcpgrafana.NewToolResultError(fmt.Sprintf("invalid step %q: must be a duration such as '30s' or '5m'", args.Step)), nil
+		if d, err := time.ParseDuration(args.Step); err != nil || d <= 0 {
+			return mcpgrafana.NewToolResultError(fmt.Sprintf("invalid step %q: must be a positive duration such as '30s', '5m' or '24h'", args.Step)), nil
 		}
 	} else if queryType == "range" {
 		from, to, err := tempoTimeRange(args.Start, args.End)
@@ -511,7 +511,7 @@ func tempoMetricsNotes(body string, args QueryTempoMetricsParams) string {
 		return body
 	}
 	if tempoHistogramFuncPattern.MatchString(args.Query) {
-		body = setTempoNote(body, "quantile_over_time and histogram_over_time return no series for attributes with floating-point values; only integer attributes and duration work. For a float attribute, use avg_over_time, min_over_time or max_over_time instead.")
+		body = setTempoNote(body, "If no spans matched, check the selector and time range. If the attribute holds floating-point values, Tempo returns no series for quantile_over_time and histogram_over_time over it, while avg_over_time, min_over_time and max_over_time work.")
 	}
 	return tempoDefaultWindowNote(body, "series", args.Start)
 }

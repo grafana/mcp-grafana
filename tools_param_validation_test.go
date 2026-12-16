@@ -172,7 +172,7 @@ func TestResolveArgumentAliases(t *testing.T) {
 		{"startTime on loki", lokiLogs, []string{"startTime", "endTime"}, []string{"endRfc3339", "startRfc3339"}},
 		{"query_type", lokiLogs, []string{"query_type"}, []string{"queryType"}},
 		{"expr on loki", lokiLogs, []string{"expr"}, []string{"logql"}},
-		{"step on loki", lokiLogs, []string{"step"}, []string{"stepSeconds"}},
+		{"step is not stepSeconds", lokiLogs, []string{"step"}, []string{"step"}},
 		{"label", lokiValues, []string{"label"}, []string{"labelName"}},
 		{"name", lokiValues, []string{"name"}, []string{"labelName"}},
 		{"metric", promValues, []string{"metric"}, []string{"matches"}},
@@ -183,7 +183,8 @@ func TestResolveArgumentAliases(t *testing.T) {
 		{"Rfc3339 on prometheus query", promQuery, []string{"startRfc3339", "query"}, []string{"expr", "startTime"}},
 		{"datasource_uid", promQuery, []string{"datasource_uid"}, []string{"datasourceUid"}},
 		{"datasourceUID", promQuery, []string{"datasourceUID"}, []string{"datasourceUID"}}, // case-only: decoded as is
-		{"uid", promQuery, []string{"uid"}, []string{"datasourceUid"}},
+		{"uid is not datasourceUid", promQuery, []string{"uid"}, []string{"uid"}},
+		{"datasource", promQuery, []string{"datasource"}, []string{"datasourceUid"}},
 		{"from and to", tempoSearch, []string{"from", "to"}, []string{"end", "start"}},
 
 		// Left alone for the unknown-argument check.

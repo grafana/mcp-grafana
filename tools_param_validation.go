@@ -80,10 +80,10 @@ var argumentAliases = map[string][]string{
 	"to":    {"end"},
 	"until": {"end"},
 
-	"uid":          {"datasourceuid"},
-	"datasource":   {"datasourceuid"},
-	"datasourceid": {"datasourceuid"},
-	"dsuid":        {"datasourceuid"},
+	// Not uid, which as often means a dashboard or folder UID, nor
+	// datasourceId, which is Grafana's numeric ID.
+	"datasource": {"datasourceuid"},
+	"dsuid":      {"datasourceuid"},
 
 	"query":       {"expr", "logql", "filterquery"},
 	"expr":        {"query", "logql"},
@@ -119,8 +119,9 @@ var argumentAliases = map[string][]string{
 	"metricregex": {"regex"},
 	"pattern":     {"regex"},
 
-	"interval": {"step", "stepseconds"},
-	"step":     {"stepseconds"},
+	// Not to stepSeconds: callers send durations such as "30s", which an
+	// integer argument would reject with a less useful error.
+	"interval": {"step"},
 }
 
 // normaliseArgumentName lowercases name and drops everything but letters and

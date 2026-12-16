@@ -1024,6 +1024,12 @@ func TestTempoMetricsStep(t *testing.T) {
 	}))
 	require.NoError(t, err)
 	assert.True(t, result.IsError)
+
+	result, err = call(makeTempoRequest("query_tempo_metrics", map[string]any{
+		"datasourceUid": "test-tempo", "query": `{ } | rate()`, "step": "0s",
+	}))
+	require.NoError(t, err)
+	assert.True(t, result.IsError, "a zero step is rejected")
 }
 
 func TestTempoMetricsDefaultStep(t *testing.T) {
@@ -1062,6 +1068,7 @@ func TestTempoMetricsEmptyQuantileNote(t *testing.T) {
 	var body map[string]any
 	require.NoError(t, json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &body))
 	assert.Contains(t, body["note"], "floating-point")
+	assert.Contains(t, body["note"], "check the selector")
 	assert.NotContains(t, body["note"], "default time range", "an explicit range must not get the default-window note")
 }
 

@@ -135,7 +135,7 @@ func Resolve(ctx context.Context, uid, kind string, matches func(dsType string) 
 	}
 	candidates, err := matching(ctx, matches)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("datasourceUid is required: could not list datasources to pick a default: %w", err)
 	}
 	if len(candidates) == 1 {
 		return ByUID(ctx, candidates[0].UID)
