@@ -771,3 +771,24 @@ func TestQueryLokiLogsToolAppliesByteBudget(t *testing.T) {
 		})
 	}
 }
+
+// A long line under the budget is clipped without saying the budget was hit.
+func TestQueryLokiLogsToolClipOnlyHint(t *testing.T) {
+	server, _ := lokiQueryStub(
+		[2]string{"1705312800000000002", strings.Repeat("z", 3000)},
+		[2]string{"1705312800000000001", "short"},
+	)
+	defer server.Close()
+	args := QueryLokiLogsParams{
+		DatasourceUID: "loki", LogQL: `{app="a"}`, Limit: 10,
+		StartRFC3339: "2024-01-15T10:00:00Z", EndRFC3339: "2024-01-15T10:00:01Z",
+	}
+	out, err := queryLokiLogsTool(enforceTestCtx(server, false), args)
+	require.NoError(t, err)
+	res := out.(*QueryLokiLogsResult)
+	assert.False(t, res.Metadata.ResultsTruncated)
+	assert.Equal(t, 1, res.Metadata.LinesClipped)
+	require.NotNil(t, res.Hints)
+	assert.NotContains(t, res.Hints.Summary, "budget")
+	assert.Contains(t, res.Hints.Summary, "clipped")
+}

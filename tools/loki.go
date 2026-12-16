@@ -877,9 +877,13 @@ func queryLokiLogs(ctx context.Context, args QueryLokiLogsParams) (*QueryLokiLog
 	}
 
 	if overBudget || clipped > 0 {
+		summary := fmt.Sprintf("%d log lines longer than %d bytes were clipped.", clipped, maxLokiLineBytes)
+		if overBudget {
+			summary = fmt.Sprintf("The result was cut to fit the %d-byte response budget: %d lines returned, %d long lines clipped.",
+				args.byteBudget, len(entries), clipped)
+		}
 		out.Hints = &EmptyResultHints{
-			Summary: fmt.Sprintf("The result was cut to fit the %d-byte response budget: %d lines returned, %d long lines clipped.",
-				args.byteBudget, len(entries), clipped),
+			Summary:        summary,
 			PossibleCauses: []string{"The query matched more log text than fits in one response."},
 			SuggestedActions: []string{
 				"Narrow the time range with startRfc3339 and endRfc3339.",
