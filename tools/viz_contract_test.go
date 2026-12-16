@@ -61,7 +61,6 @@ func TestIsInstant(t *testing.T) {
 	assert.Equal(t, 3, vizSummary(frame(`[5,6,5]`))["rowCountTotal"])
 }
 
-// The Go constants are those of registry/constants.json of the pinned contract.
 func TestIsClassicHistogram(t *testing.T) {
 	bucket := func(le, labels string) string {
 		return `{"schema":{"meta":{"type":"timeseries-multi"},"fields":[{"name":"Time","type":"time"},{"name":"Value","type":"number","labels":{` + labels + `"le":"` + le + `"}}]},"data":{"values":[[1],[1]]}}`
@@ -94,6 +93,7 @@ func TestIsClassicHistogram(t *testing.T) {
 	}
 }
 
+// The Go constants are those of registry/constants.json of the pinned contract.
 func TestVizContractConstants(t *testing.T) {
 	data, err := fs.ReadFile(vizcontract.Registry(), "constants.json")
 	require.NoError(t, err)
