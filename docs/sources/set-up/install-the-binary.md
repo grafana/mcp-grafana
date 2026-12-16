@@ -36,6 +36,8 @@ Verify that the binary is available:
 
 ## Download a release from GitHub
 
+To install a prebuilt binary:
+
 1. Open the [releases page](https://github.com/grafana/mcp-grafana/releases) on GitHub.
 2. Download the archive for your platform.
 3. Extract the binary and place it in a directory that is in your `$PATH`.

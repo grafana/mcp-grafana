@@ -31,6 +31,8 @@ Each block runs the server locally over stdio. For Grafana Cloud, set `GRAFANA_U
 
 ### uvx
 
+If you have `uv` installed:
+
 ```json
 {
   "mcpServers": {
@@ -47,6 +49,8 @@ Each block runs the server locally over stdio. For Grafana Cloud, set `GRAFANA_U
 ```
 
 ### Binary
+
+If `mcp-grafana` is in your `$PATH`:
 
 ```json
 {

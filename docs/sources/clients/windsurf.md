@@ -33,6 +33,8 @@ Configuration file location:
 
 ### Add using the UI
 
+To add the server from the Windsurf settings:
+
 1. Open the command palette with Cmd+Shift+P and run **Open Windsurf Settings**.
 2. Scroll to Cascade section
 3. Click **Add Server** or **View raw config**
@@ -57,6 +59,8 @@ Create or edit `~/.codeium/windsurf/mcp_config.json`:
 ```
 
 ### Docker configuration
+
+To run the server in Docker, use this configuration. The `-t stdio` argument overrides the image's default SSE transport:
 
 ```json
 {
@@ -86,12 +90,14 @@ Create or edit `~/.codeium/windsurf/mcp_config.json`:
 
 ## Debug mode
 
+Add `--debug` to `args` to log HTTP requests and responses between the server and Grafana:
+
 ```json
 {
   "mcpServers": {
     "grafana": {
       "command": "mcp-grafana",
-      "args": ["-debug"],
+      "args": ["--debug"],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
         "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
@@ -102,6 +108,8 @@ Create or edit `~/.codeium/windsurf/mcp_config.json`:
 ```
 
 ## Verify configuration
+
+To check that Windsurf can use the server:
 
 1. Click the refresh button after adding the server
 2. Open Cascade view
@@ -119,6 +127,8 @@ Windsurf limits total MCP tools to 100. If you hit the limit:
 
 ## Read-only mode
 
+Add `--disable-write` to `args` to block every write operation, so the assistant can read from Grafana but not change it:
+
 ```json
 {
   "mcpServers": {
@@ -135,6 +145,8 @@ Windsurf limits total MCP tools to 100. If you hit the limit:
 ```
 
 ## Troubleshooting
+
+Try these fixes for common problems:
 
 **Server not connecting:**
 

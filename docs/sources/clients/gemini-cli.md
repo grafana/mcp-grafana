@@ -47,6 +47,8 @@ Create or edit `~/.gemini/settings.json`:
 
 ### CLI commands
 
+Manage configured servers with the `gemini mcp` commands:
+
 ```bash
 # List configured servers
 gemini mcp list
@@ -56,6 +58,8 @@ gemini mcp remove grafana
 ```
 
 ## Docker configuration
+
+To run the server in Docker, use this configuration. The `-t stdio` argument overrides the image's default SSE transport:
 
 ```json
 {
@@ -85,12 +89,14 @@ gemini mcp remove grafana
 
 ## Debug mode
 
+Add `--debug` to `args` to log HTTP requests and responses between the server and Grafana:
+
 ```json
 {
   "mcpServers": {
     "grafana": {
       "command": "mcp-grafana",
-      "args": ["-debug"],
+      "args": ["--debug"],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
         "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
@@ -101,6 +107,8 @@ gemini mcp remove grafana
 ```
 
 ## Verify configuration
+
+To check that Gemini CLI can use the server:
 
 1. Start Gemini CLI:
    ```bash
@@ -134,6 +142,8 @@ For HTTP-based connection:
 
 ## Read-only mode
 
+Add `--disable-write` to `args` to block every write operation, so the assistant can read from Grafana but not change it:
+
 ```json
 {
   "mcpServers": {
@@ -150,6 +160,8 @@ For HTTP-based connection:
 ```
 
 ## Troubleshooting
+
+Try these fixes for common problems:
 
 **Tools not appearing:**
 

@@ -28,7 +28,11 @@ Codex uses **TOML** configuration, not JSON. Configuration file: `~/.codex/confi
 
 ## Configuration
 
+Add the server with the Codex CLI or by editing `~/.codex/config.toml`.
+
 ### CLI setup (recommended)
+
+Register the server with `codex mcp add`:
 
 ```bash
 codex mcp add grafana -- mcp-grafana
@@ -58,14 +62,18 @@ env = { GRAFANA_URL = "http://localhost:3000", GRAFANA_SERVICE_ACCOUNT_TOKEN = "
 
 ## Debug mode
 
+Add `--debug` to `args` to log HTTP requests and responses between the server and Grafana:
+
 ```toml
 [mcp_servers.grafana]
 command = "mcp-grafana"
-args = ["-debug"]
+args = ["--debug"]
 env = { GRAFANA_URL = "http://localhost:3000", GRAFANA_SERVICE_ACCOUNT_TOKEN = "<SERVICE_ACCOUNT_TOKEN>" }
 ```
 
 ## Docker setup
+
+To run the server in Docker, use this configuration. The `-t stdio` argument overrides the image's default SSE transport:
 
 ```toml
 [mcp_servers.grafana]
@@ -75,6 +83,8 @@ env = { GRAFANA_URL = "http://host.docker.internal:3000", GRAFANA_SERVICE_ACCOUN
 ```
 
 ## Verify configuration
+
+List the configured servers, then start Codex to test the connection:
 
 ```bash
 # List configured servers
@@ -104,6 +114,8 @@ tool_timeout_ms = 120000
 
 ## Read-only mode
 
+Add `--disable-write` to `args` to block every write operation, so the assistant can read from Grafana but not change it:
+
 ```toml
 [mcp_servers.grafana]
 command = "mcp-grafana"
@@ -112,6 +124,8 @@ env = { GRAFANA_URL = "http://localhost:3000", GRAFANA_SERVICE_ACCOUNT_TOKEN = "
 ```
 
 ## Troubleshooting
+
+Try these fixes for common problems:
 
 **Server not found in Codex:**
 

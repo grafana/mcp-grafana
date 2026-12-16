@@ -59,6 +59,8 @@ Grafana **9.0 or later** is required for full functionality. Some features, part
 
 ## Explore the docs
 
+The documentation is organized into these sections:
+
 - [Clients](clients/) – Cursor, Claude Desktop, VS Code, and more.
 - [Set up](set-up/) – uvx, Docker, binary, Helm, and [client configuration examples](set-up/client-configuration-examples/).
 - [Configure](configure/) – Authentication, [command-line flags](configure/command-line-flags/), transports, TLS, and tools.

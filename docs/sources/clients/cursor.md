@@ -32,6 +32,8 @@ Two options for configuration location:
 
 ### Add using the UI
 
+To add the server from Cursor's settings:
+
 1. Open Cursor Settings > **Tools & Integrations**
 2. Click **New MCP Server**
 3. This opens `~/.cursor/mcp.json` for editing
@@ -56,6 +58,8 @@ Create or edit `~/.cursor/mcp.json`:
 ```
 
 ### Docker configuration
+
+To run the server in Docker, use this configuration. The `-t stdio` argument overrides the image's default SSE transport:
 
 ```json
 {
@@ -85,12 +89,14 @@ Create or edit `~/.cursor/mcp.json`:
 
 ## Debug mode
 
+Add `--debug` to `args` to log HTTP requests and responses between the server and Grafana:
+
 ```json
 {
   "mcpServers": {
     "grafana": {
       "command": "mcp-grafana",
-      "args": ["-debug"],
+      "args": ["--debug"],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
         "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
@@ -102,6 +108,8 @@ Create or edit `~/.cursor/mcp.json`:
 
 ## Verify configuration
 
+To check that Cursor can use the server:
+
 1. Go to Cursor Settings > **Tools & Integrations**
 2. Find **grafana** in the MCP servers list
 3. Click the refresh button if needed
@@ -109,6 +117,8 @@ Create or edit `~/.cursor/mcp.json`:
 5. Open Composer and ask: "List my Grafana dashboards"
 
 ## Read-only mode
+
+Add `--disable-write` to `args` to block every write operation, so the assistant can read from Grafana but not change it:
 
 ```json
 {
@@ -127,6 +137,8 @@ Create or edit `~/.cursor/mcp.json`:
 
 ## Troubleshooting
 
+Try these fixes for common problems:
+
 **Server not appearing:**
 
 - Check JSON syntax (trailing commas break it)
@@ -137,7 +149,7 @@ Create or edit `~/.cursor/mcp.json`:
 
 - Click refresh button in MCP settings
 - Check Grafana token permissions
-- Enable `-debug` flag and check output
+- Enable `--debug` flag and check output
 
 ## Next steps
 

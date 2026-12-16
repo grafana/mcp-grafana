@@ -28,7 +28,9 @@ You run the server in a container and connect your MCP client. You can use stdio
 
 For direct integration with AI assistants, use STDIO mode. Pass `-t stdio` and `-i` so the container keeps stdin open.
 
-### Local Grafana:
+### Local Grafana
+
+To connect to a local Grafana instance:
 ```bash
 docker pull grafana/mcp-grafana
 docker run --rm -i \
@@ -38,6 +40,8 @@ docker run --rm -i \
 ```
 
 ### Grafana Cloud
+
+To connect to Grafana Cloud, use your instance URL:
 ```bash
 docker pull grafana/mcp-grafana
 docker run --rm -i \

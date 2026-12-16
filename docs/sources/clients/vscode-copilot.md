@@ -119,10 +119,12 @@ Earlier VS Code versions use `.vscode/mcp.json` (or **MCP: Open User Configurati
 Start the server with debug logging:
 
 ```bash
-mcp-grafana --transport streamable-http --address localhost:8000 -debug
+mcp-grafana --transport streamable-http --address localhost:8000 --debug
 ```
 
 ## Verify configuration
+
+To check that VS Code can use the server:
 
 1. Run **MCP: List Servers** from the Command Palette and check that **grafana** is listed.
 2. Open Copilot Chat (Ctrl+Alt+I) and switch to **Agent** mode.
@@ -158,11 +160,15 @@ systemctl --user enable --now mcp-grafana
 
 ## Read-only mode
 
+Start the server with `--disable-write` to block every write operation, so the assistant can read from Grafana but not change it:
+
 ```bash
 mcp-grafana --transport streamable-http --address localhost:8000 --disable-write
 ```
 
 ## Troubleshooting
+
+Try these fixes for common problems:
 
 **Server not connecting:**
 

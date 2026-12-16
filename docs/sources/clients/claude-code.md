@@ -24,6 +24,8 @@ This guide helps you set up the `mcp-grafana` server for the Claude Code CLI.
 
 ## One-command setup
 
+Add the server with a single `claude mcp add-json` command:
+
 ```bash
 claude mcp add-json "grafana" '{"command":"mcp-grafana","args":[],"env":{"GRAFANA_URL":"http://localhost:3000","GRAFANA_SERVICE_ACCOUNT_TOKEN":"<SERVICE_ACCOUNT_TOKEN>"}}'
 ```
@@ -63,6 +65,8 @@ claude mcp add grafana --scope local -- mcp-grafana
 
 ## Full configuration with environment variables
 
+You can also split the JSON across lines, which makes it easier to edit:
+
 ```bash
 claude mcp add-json "grafana" '{
   "command": "mcp-grafana",
@@ -75,6 +79,8 @@ claude mcp add-json "grafana" '{
 ```
 
 ## Docker setup
+
+To run the server in Docker, use this configuration. The `-t stdio` argument overrides the image's default SSE transport:
 
 ```bash
 claude mcp add-json "grafana" '{
@@ -89,10 +95,12 @@ claude mcp add-json "grafana" '{
 
 ## Debug mode
 
+Add `--debug` to `args` to log HTTP requests and responses between the server and Grafana:
+
 ```bash
 claude mcp add-json "grafana" '{
   "command": "mcp-grafana",
-  "args": ["-debug"],
+  "args": ["--debug"],
   "env": {
     "GRAFANA_URL": "http://localhost:3000",
     "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
@@ -108,6 +116,8 @@ claude --debug
 
 ## Verify configuration
 
+To check that Claude Code can use the server:
+
 1. Start a new Claude Code session:
 
    ```bash
@@ -119,11 +129,15 @@ claude --debug
 
 ## View current configuration
 
+To list the MCP servers Claude Code has configured:
+
 ```bash
 claude mcp list --json
 ```
 
 ## Read-only mode
+
+Add `--disable-write` to `args` to block every write operation, so the assistant can read from Grafana but not change it:
 
 ```bash
 claude mcp add-json "grafana" '{
@@ -137,6 +151,8 @@ claude mcp add-json "grafana" '{
 ```
 
 ## Troubleshooting
+
+Try these fixes for common problems:
 
 **Server not found:**
 

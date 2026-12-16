@@ -23,6 +23,8 @@ This guide helps you set up the `mcp-grafana` server for Claude Desktop.
 
 ## Installation
 
+Install the server with one of these methods.
+
 ### Install the desktop extension (.mcpb)
 
 Download `mcp-grafana_<version>.mcpb` from [GitHub Releases](https://github.com/grafana/mcp-grafana/releases) and open it with Claude Desktop. The bundle carries the server binary for every supported platform, and Claude Desktop prompts you for your Grafana URL and credentials, so you don't need to edit any configuration file. Skip the rest of this page if you install this way.
@@ -30,6 +32,8 @@ Download `mcp-grafana_<version>.mcpb` from [GitHub Releases](https://github.com/
 Bundles aren't code-signed, and the copy listed in Claude Desktop's extension directory may lag behind the latest release.
 
 ### Install with Go
+
+If you have a Go toolchain, build and install the binary:
 
 ```bash
 GOBIN="$HOME/go/bin" go install github.com/grafana/mcp-grafana/cmd/mcp-grafana@latest
@@ -54,6 +58,8 @@ Edit your Claude Desktop configuration file:
 | Linux   | `~/.config/Claude/claude_desktop_config.json`                     |
 
 ### Binary configuration
+
+If you installed the binary, add this block:
 
 ```json
 {
@@ -89,6 +95,8 @@ If you get `ENOENT`, use the full path:
 
 ### Docker configuration
 
+To run the server in Docker, use this configuration. The `-t stdio` argument overrides the image's default SSE transport:
+
 ```json
 {
   "mcpServers": {
@@ -117,14 +125,14 @@ If you get `ENOENT`, use the full path:
 
 ## Debug mode
 
-Add `-debug` to args for verbose logging:
+Add `--debug` to args for verbose logging:
 
 ```json
 {
   "mcpServers": {
     "grafana": {
       "command": "mcp-grafana",
-      "args": ["-debug"],
+      "args": ["--debug"],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
         "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
@@ -135,6 +143,8 @@ Add `-debug` to args for verbose logging:
 ```
 
 ## Verify configuration
+
+To check that Claude Desktop can use the server:
 
 1. Fully quit Claude Desktop (Cmd+Q on macOS)
 2. Restart Claude Desktop

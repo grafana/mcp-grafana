@@ -27,6 +27,8 @@ Zed uses `context_servers` in `settings.json`, not `mcpServers`.
 
 ### Add using the UI
 
+To add the server from the Agent Panel:
+
 1. Open Agent Panel (Cmd+Shift+A)
 2. Click Settings (gear icon)
 3. Click **Add Custom Server**
@@ -54,6 +56,8 @@ Open Zed settings (Cmd+,) and add:
 **Note:** Zed uses `context_servers`, not `mcpServers`.
 
 ## Docker configuration
+
+To run the server in Docker, use this configuration. The `-t stdio` argument overrides the image's default SSE transport:
 
 ```json
 {
@@ -83,12 +87,14 @@ Open Zed settings (Cmd+,) and add:
 
 ## Debug mode
 
+Add `--debug` to `args` to log HTTP requests and responses between the server and Grafana:
+
 ```json
 {
   "context_servers": {
     "grafana": {
       "command": "mcp-grafana",
-      "args": ["-debug"],
+      "args": ["--debug"],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
         "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
@@ -99,6 +105,8 @@ Open Zed settings (Cmd+,) and add:
 ```
 
 ## Verify configuration
+
+To check that Zed can use the server:
 
 1. Open Agent Panel settings
 2. Check the indicator next to **grafana**. Green means the server is active. For any other color, hover over the indicator to read the status.
@@ -123,6 +131,8 @@ Use with caution – this enables all MCP tools without confirmation.
 
 ## Read-only mode
 
+Add `--disable-write` to `args` to block every write operation, so the assistant can read from Grafana but not change it:
+
 ```json
 {
   "context_servers": {
@@ -139,6 +149,8 @@ Use with caution – this enables all MCP tools without confirmation.
 ```
 
 ## Troubleshooting
+
+Try these fixes for common problems:
 
 **Server not starting:**
 
