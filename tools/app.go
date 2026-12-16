@@ -106,7 +106,7 @@ const appToolName = "render_grafana_app"
 const datasourceChartHint = ". For the datasource chart schema, select this source with empty arguments."
 
 // Advertise interactive datasource charts only when query_datasource is available.
-const datasourceChartDescription = "Displays interactive Grafana datasource charts with toolName query_datasource. For other views, toolName selects the source. Supply the source's inputs in arguments."
+const datasourceChartDescription = "Displays interactive Grafana datasource charts in Grafana Beyond with toolName query_datasource. For other views, toolName selects the source. Supply the source's inputs in arguments."
 
 // schemaAnswerMarker is in the text of the schema answer. The App reads it to tell that answer from a failed query
 // (SCHEMA_ANSWER in ui/mcp-apps/app/appHostState.ts), so the two must stay the same.
