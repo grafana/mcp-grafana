@@ -59,8 +59,8 @@ var vizLabelPairs = func() [][2]string {
 	}
 	return pairs
 }()
-// vizLabelNames are the names of the hasLabelName keys that the registry conditions use. The summary reads only these
-// labels, so its work does not grow with the number of labels of a field.
+// vizLabelNames are the names of the hasLabelName keys that the registry conditions use. When this list is not empty, the
+// summary decodes all labels of each number field, then looks up only these names.
 var vizLabelNames = vizConditionLabelNames()
 
 func vizConditionLabelNames() []string {
