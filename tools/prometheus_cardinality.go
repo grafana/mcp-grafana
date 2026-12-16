@@ -153,7 +153,7 @@ type promCardinalityEntry struct {
 	expires time.Time
 	stats   map[string]uint64
 	err     error
-	retry   bool // The caller running the refresh was canceled.
+	retry   bool // The refresh ended with its caller's cancellation or shortened budget.
 }
 
 type promCardinalityCache struct {
@@ -205,6 +205,7 @@ func (c *promCardinalityCache) get(ctx context.Context, key [32]byte, ttl time.D
 	defer cancel()
 	// If the caller fetching the snapshot leaves, active waiters can share
 	// another attempt within their original metadata timeout.
+	waited := false
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -219,6 +220,7 @@ func (c *promCardinalityCache) get(ctx context.Context, key [32]byte, ttl time.D
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		case <-e.ready:
+			waited = true
 			if !e.retry {
 				return e.stats, e.err
 			}
@@ -270,11 +272,14 @@ func (c *promCardinalityCache) get(ctx context.Context, key [32]byte, ttl time.D
 			ttl = min(ttl, promCardinalityFailureTTL)
 		}
 		entry.expires = time.Now().Add(ttl)
-		if parentErr := parent.Err(); parentErr != nil {
-			// A backend failure can race with cancellation. Keep its failure
-			// TTL unless the fetch returned the cancellation or its cause.
-			entry.retry = errors.Is(err, parentErr) || errors.Is(err, context.Cause(parent))
-			if entry.retry || err == nil {
+		// The budget belongs to this caller when it was canceled, or when an
+		// earlier wait left less than a full timeout. Others retry with their
+		// own budgets instead of sharing its timeout. A backend failure can
+		// race with that, so keep its failure TTL unless the fetch returned
+		// the context's error or cause.
+		if ctxErr := ctx.Err(); ctxErr != nil && (parent.Err() != nil || waited) {
+			entry.retry = errors.Is(err, ctxErr) || errors.Is(err, context.Cause(ctx))
+			if entry.retry || (err == nil && parent.Err() != nil) {
 				delete(c.entries, key)
 			}
 		}
