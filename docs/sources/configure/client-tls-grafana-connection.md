@@ -46,6 +46,8 @@ mcp-grafana \
 
 With Docker, mount the cert directory and pass the paths inside the container (for example, `/certs/client.crt`).
 
+The server applies these settings to every client it uses to call Grafana.
+
 ## Next steps
 
 - [Client configuration examples](../../set-up/client-configuration-examples/) for full MCP JSON (binary and Docker) with TLS flags.

@@ -32,6 +32,8 @@ Two options for configuration location:
 
 ### Add using the UI
 
+To add the server from Cursor's settings:
+
 1. Open Cursor Settings > **Tools & Integrations**
 2. Click **New MCP Server**
 3. This opens `~/.cursor/mcp.json` for editing
@@ -57,6 +59,8 @@ Create or edit `~/.cursor/mcp.json`:
 
 ### Docker configuration
 
+To run the server in Docker, use this configuration. The `-t stdio` argument overrides the image's default SSE transport:
+
 ```json
 {
   "mcpServers": {
@@ -66,6 +70,8 @@ Create or edit `~/.cursor/mcp.json`:
         "run",
         "--rm",
         "-i",
+        "--add-host",
+        "host.docker.internal:host-gateway",
         "-e",
         "GRAFANA_URL",
         "-e",
@@ -83,24 +89,15 @@ Create or edit `~/.cursor/mcp.json`:
 }
 ```
 
+The `--add-host` arguments map `host.docker.internal` to your machine on Linux with Docker Engine. Drop them if you use Docker Desktop or connect to a remote Grafana instance.
+
 ## Debug mode
 
-```json
-{
-  "mcpServers": {
-    "grafana": {
-      "command": "mcp-grafana",
-      "args": ["-debug"],
-      "env": {
-        "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
-      }
-    }
-  }
-}
-```
+To log HTTP requests and responses between the server and Grafana, add `--debug` to `args`. For an example, refer to [Client configuration examples](../../set-up/client-configuration-examples/#enable-debug-mode).
 
 ## Verify configuration
+
+To check that Cursor can use the server:
 
 1. Go to Cursor Settings > **Tools & Integrations**
 2. Find **grafana** in the MCP servers list
@@ -110,22 +107,11 @@ Create or edit `~/.cursor/mcp.json`:
 
 ## Read-only mode
 
-```json
-{
-  "mcpServers": {
-    "grafana": {
-      "command": "mcp-grafana",
-      "args": ["--disable-write"],
-      "env": {
-        "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
-      }
-    }
-  }
-}
-```
+To block every write operation, so the assistant can read from Grafana but not change it, add `--disable-write` to `args`. For details, refer to [Enable and disable tools](../../configure/enable-and-disable-tools/#run-in-read-only-mode).
 
 ## Troubleshooting
+
+Try these fixes for common problems:
 
 **Server not appearing:**
 
@@ -137,7 +123,7 @@ Create or edit `~/.cursor/mcp.json`:
 
 - Click refresh button in MCP settings
 - Check Grafana token permissions
-- Enable `-debug` flag and check output
+- Enable `--debug` flag and check output
 
 ## Next steps
 

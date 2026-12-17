@@ -27,6 +27,8 @@ Zed uses `context_servers` in `settings.json`, not `mcpServers`.
 
 ### Add using the UI
 
+To add the server from the Agent Panel:
+
 1. Open Agent Panel (Cmd+Shift+A)
 2. Click Settings (gear icon)
 3. Click **Add Custom Server**
@@ -55,6 +57,8 @@ Open Zed settings (Cmd+,) and add:
 
 ## Docker configuration
 
+To run the server in Docker, use this configuration. The `-t stdio` argument overrides the image's default SSE transport:
+
 ```json
 {
   "context_servers": {
@@ -64,6 +68,8 @@ Open Zed settings (Cmd+,) and add:
         "run",
         "--rm",
         "-i",
+        "--add-host",
+        "host.docker.internal:host-gateway",
         "-e",
         "GRAFANA_URL",
         "-e",
@@ -81,24 +87,15 @@ Open Zed settings (Cmd+,) and add:
 }
 ```
 
+The `--add-host` arguments map `host.docker.internal` to your machine on Linux with Docker Engine. Drop them if you use Docker Desktop or connect to a remote Grafana instance.
+
 ## Debug mode
 
-```json
-{
-  "context_servers": {
-    "grafana": {
-      "command": "mcp-grafana",
-      "args": ["-debug"],
-      "env": {
-        "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
-      }
-    }
-  }
-}
-```
+To log HTTP requests and responses between the server and Grafana, add `--debug` to `args`. For an example, refer to [Client configuration examples](../../set-up/client-configuration-examples/#enable-debug-mode).
 
 ## Verify configuration
+
+To check that Zed can use the server:
 
 1. Open Agent Panel settings
 2. Check the indicator next to **grafana**. Green means the server is active. For any other color, hover over the indicator to read the status.
@@ -123,22 +120,11 @@ Use with caution – this enables all MCP tools without confirmation.
 
 ## Read-only mode
 
-```json
-{
-  "context_servers": {
-    "grafana": {
-      "command": "mcp-grafana",
-      "args": ["--disable-write"],
-      "env": {
-        "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
-      }
-    }
-  }
-}
-```
+To block every write operation, so the assistant can read from Grafana but not change it, add `--disable-write` to `args`. For details, refer to [Enable and disable tools](../../configure/enable-and-disable-tools/#run-in-read-only-mode).
 
 ## Troubleshooting
+
+Try these fixes for common problems:
 
 **Server not starting:**
 

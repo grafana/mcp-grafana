@@ -66,6 +66,8 @@ Or with Docker:
         "run",
         "--rm",
         "-i",
+        "--add-host",
+        "host.docker.internal:host-gateway",
         "-e",
         "GRAFANA_URL",
         "-e",
@@ -83,6 +85,8 @@ Or with Docker:
   }
 }
 ```
+
+The `--add-host` arguments map `host.docker.internal` to your machine on Linux with Docker Engine. Drop them if you use Docker Desktop or connect to a remote Grafana instance.
 
 ### Connect to a running server
 
@@ -116,13 +120,11 @@ Earlier VS Code versions use `.vscode/mcp.json` (or **MCP: Open User Configurati
 
 ## Debug mode
 
-Start the server with debug logging:
-
-```bash
-mcp-grafana --transport streamable-http --address localhost:8000 -debug
-```
+To log HTTP requests and responses between the server and Grafana, add `--debug` to `args`, or to the `mcp-grafana` command if you run the server separately. For an example, refer to [Client configuration examples](../../set-up/client-configuration-examples/#enable-debug-mode).
 
 ## Verify configuration
+
+To check that VS Code can use the server:
 
 1. Run **MCP: List Servers** from the Command Palette and check that **grafana** is listed.
 2. Open Copilot Chat (Ctrl+Alt+I) and switch to **Agent** mode.
@@ -158,11 +160,11 @@ systemctl --user enable --now mcp-grafana
 
 ## Read-only mode
 
-```bash
-mcp-grafana --transport streamable-http --address localhost:8000 --disable-write
-```
+To block every write operation, so the assistant can read from Grafana but not change it, add `--disable-write` to `args`, or to the `mcp-grafana` command if you run the server separately. For details, refer to [Enable and disable tools](../../configure/enable-and-disable-tools/#run-in-read-only-mode).
 
 ## Troubleshooting
+
+Try these fixes for common problems:
 
 **Server not connecting:**
 

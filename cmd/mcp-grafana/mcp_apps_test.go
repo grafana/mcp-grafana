@@ -117,7 +117,7 @@ func TestDSQueryCategoryFollowsItsSource(t *testing.T) {
 			// The line is first, before Rendering, so a client that cuts long instructions keeps it (#1853).
 			viewer := slices.Contains(enabled, "rendering")
 			require.Equal(t, tc.active && !viewer, strings.Contains(tc.config.buildInstructions(), "Data source queries: Get values directly"))
-			require.Equal(t, tc.active && viewer, strings.Contains(tc.config.buildInstructions(), "Available Capabilities:\n- Grafana Beyond:"))
+			require.Equal(t, tc.active && viewer, strings.Contains(tc.config.buildInstructions(), "Available Capabilities:\n- Interactive charts:"))
 		})
 	}
 }
@@ -160,7 +160,7 @@ func TestVizRendererToolFollowsQueryDatasource(t *testing.T) {
 	}
 }
 
-// dsquery is on by default (Grafana Beyond): render_grafana_app names query_datasource without its schema, and the
+// dsquery is on by default: render_grafana_app names query_datasource without its schema, and the
 // server lists save_chart for the model and the App (save.25).
 func TestDsqueryIsOnByDefaultWithoutTheSchema(t *testing.T) {
 	listed := toolsWithConfig(t, "", disabledTools{})

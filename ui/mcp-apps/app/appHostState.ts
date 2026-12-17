@@ -683,7 +683,7 @@ export function createAppHostState(app: App): AppHostState {
     set({ vizSave: { saving: true, saved: vizSave?.saved, defaults: vizSave?.defaults } });
     const outcome = await runVizSave(
       (args) => callServerTool({ name: 'save_chart', arguments: withOrg(args) }),
-      saveChartArgs(vizArgs, shownChart(viz, vizChart), target),
+      saveChartArgs(vizArgs, viz, shownChart(viz, vizChart), target),
       {
         timeoutMs: constants.saveTimeoutMs.value,
         stale,

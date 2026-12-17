@@ -88,7 +88,7 @@ mise run test-integration
 mise run test-cloud
 ```
 
-**Note**: Cloud tests are automatically configured in CI. For local development, you'll need to set up your own Grafana Cloud instance and credentials.
+Cloud tests are automatically configured in CI. For local development, you'll need to set up your own Grafana Cloud instance and credentials.
 
 For the full integration suite, start the supporting services first (Grafana and its dependencies on port 3000):
 
@@ -100,6 +100,8 @@ mise run test-integration
 If you add tools, add integration tests; existing tests are a good template.
 
 ## Run linters
+
+Run all linters with `mise run lint`:
 
 ```bash
 mise run lint
