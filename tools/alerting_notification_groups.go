@@ -102,12 +102,18 @@ func (o *GetAlertGroupsOpts) queryValues() url.Values {
 // GetAlertGroups fetches notification groups from the Grafana built-in
 // Alertmanager, the same data the /alerting/groups page shows.
 func (c *alertingClient) GetAlertGroups(ctx context.Context, opts *GetAlertGroupsOpts) ([]*models.AlertGroup, error) {
+	return c.getAlertGroups(ctx, alertmanagerBasePath, opts)
+}
+
+// getAlertGroups fetches notification groups from the Alertmanager at basePath,
+// which may be Grafana's built-in Alertmanager or an external datasource proxy.
+func (c *alertingClient) getAlertGroups(ctx context.Context, basePath string, opts *GetAlertGroupsOpts) ([]*models.AlertGroup, error) {
 	var params url.Values
 	if opts != nil {
 		params = opts.queryValues()
 	}
 	var out []*models.AlertGroup
-	if err := c.alertmanagerRequest(ctx, http.MethodGet, alertmanagerBasePath+"/alerts/groups", params, nil, &out); err != nil {
+	if err := c.alertmanagerRequest(ctx, http.MethodGet, basePath+"/alerts/groups", params, nil, &out); err != nil {
 		return nil, fmt.Errorf("failed to get alert groups: %w", err)
 	}
 	return out, nil
