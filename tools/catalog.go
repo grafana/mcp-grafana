@@ -254,7 +254,7 @@ var catalog = []category{
 		},
 	},
 	{name: "dsquery", description: "Interactive charts: For chart requests, use Grafana Beyond via render_grafana_app. Select the dedicated app source for Prometheus metrics or Tempo traces when available. For charts from query_datasource, select toolName query_datasource. For values or analysis alone, call the selected query tool directly.", tools: []toolSpec{
-		asAppSource(writeQuery(queryDatasourceValues)), asAppCompanion(write(SaveChart)), asAppCompanion(read(GetChartOptions)),
+		asAppSource(withFallbacks(writeQuery(queryDatasourceValues), query(newDatasourceValues(saveListing{restricted: true})))), asAppCompanion(write(SaveChart)), asAppCompanion(read(GetChartOptions)),
 	}},
 	{name: "plugin", description: "Plugins: Check whether Grafana plugins are installed and fetch plugin details.", tools: []toolSpec{
 		read(SearchPlugins), read(GetPlugin),

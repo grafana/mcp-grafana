@@ -218,9 +218,9 @@ These flags select which tools the server registers:
 - `--disable-datasource`: Disable data source tools.
 - `--disable-incident`: Disable incident tools.
 - `--disable-prometheus`: Disable Prometheus tools.
-- `--disable-write`: Disable write tools (read-only mode; refer to the following section).
+- `--disable-write`: Disable write tools (read-only mode; refer to the following section). Direct and charted `query_datasource` calls support only instant and range queries against data sources with plugin type `prometheus`. Amazon and Azure Managed Prometheus plugins are excluded.
 - `--disable-query`: Disable query tools (tools that execute a query against a data source; refer to the following section).
-- `--enable-query`: Keep the raw-SQL query tools, and `query_datasource` (a source of `render_grafana_app`), available under `--disable-write` (refer to the following section).
+- `--enable-query`: Under `--disable-write`, restore unrestricted `query_datasource` execution and the raw-SQL tools (`query_sql`, `query_influxdb`). `--disable-query` takes precedence.
 - `--enable-write-tools`: Comma-separated list of individual tool names to keep registered under `--disable-write`, for example, `update_dashboard`, `query_sql`, or `generate_deeplink`. Any tool that `--disable-write` removes can be named. For a tool with a read-only variant, such as `generate_deeplink` or `grafana_api_request`, it keeps the full variant. Has no effect on a tool whose whole category is disabled, and `--disable-query` still removes query tools.
 - `--disable-loki`: Disable Loki tools.
 - `--disable-elasticsearch`: Disable Elasticsearch tools.
@@ -374,9 +374,9 @@ The flag gates the query tools and the `grafana_api_request` POST-to-`/api/ds/qu
 
 ### Query execution and read-only mode
 
-The raw-SQL query tools — `query_sql` and `query_influxdb` — send the query to the data source unfiltered, so they write whenever the data source credentials permit it. So does `query_datasource`, a source of `render_grafana_app` for the `dsquery` category, which is on by default (`--disable-dsquery` turns it off). Read-only mode removes them along with the other write tools.
+The raw-SQL query tools — `query_sql` and `query_influxdb` — send the query to the data source unfiltered, so they write whenever the data source credentials permit it. So does `query_datasource`, a source of `render_grafana_app` for the `dsquery` category, which is on by default (`--disable-dsquery` turns it off). Read-only mode removes the raw-SQL tools and restricts direct and charted `query_datasource` calls to Prometheus instant and range queries.
 
-`--enable-query` puts them back. For `query_datasource`, `--enable-write-tools=query_datasource` also works. Use it when the data source credentials are known to be read-only and you want query execution in an otherwise read-only server. It doesn't re-enable any other write tool, and it has no effect alongside `--disable-query`, which always wins.
+`--enable-query` restores the raw-SQL tools and lifts the Prometheus-only restriction. To lift only that restriction, use `--enable-write-tools=query_datasource`. Use it when the data source credentials are known to be read-only and you want query execution in an otherwise read-only server. It doesn't re-enable any other write tool, and it has no effect alongside `--disable-query`, which always wins.
 
 | Flags | Safe query tools | Raw-SQL query tools |
 | --- | --- | --- |
@@ -396,8 +396,8 @@ These flags limit which Prometheus series the query tools can read:
 Enforcement applies only to the Prometheus query tools. Other tools can reach Prometheus metric data through paths that never touch the enforced backend, so you must also disable them for the restriction to hold:
 
 - `--disable-api`: `grafana_api_request` can query the Prometheus data source proxy directly (full bypass).
-- `--disable-rendering`: `get_panel_image` can render unrestricted metric data. `render_grafana_app` can also use `query_datasource` to submit Prometheus queries without these matchers. `--disable-dsquery` closes the latter path only. When `--prometheus-enforced-matchers` is set and you don't name the categories (`--enabled-tools`, or `categories` in the configuration file), the server turns `dsquery` off.
-- `--disable-assistant`: `ask_assistant` delegates to Grafana Assistant, which reads Prometheus server-side across all series. It's only registered when write tools are enabled, so `--disable-write` closes it too, unless `--enable-write-tools=ask_assistant` keeps it.
+- `--disable-rendering`: `get_panel_image` can render unrestricted metric data. `render_grafana_app` can also use unrestricted `query_datasource` to submit Prometheus queries without these matchers. `--disable-dsquery` closes the latter path only. Restricted `query_datasource` applies the matchers. When unrestricted queries are enabled, `--prometheus-enforced-matchers` is set and you do not name the categories (`--enabled-tools`, or `categories` in the configuration file), the server turns `dsquery` off.
+- `--disable-assistant`: `ask_assistant` delegates to Grafana Assistant, which reads Prometheus server-side across all series. It is only registered when write tools are enabled, so `--disable-write` closes it too, unless `--enable-write-tools=ask_assistant` keeps it.
 - `--disable-dbo11y`: the Database Observability tools read Prometheus through the Database Observability API, which runs its own queries server-side without these matchers. The tools are opt-in, so they only apply if you enabled them. `--disable-query` closes them too.
 
 The server logs a warning at startup naming each of these that is still enabled. `run_panel_query` is safe: it routes on the data source's real type resolved from its UID, so a Prometheus data source always runs through the enforced query path even if the panel or the caller declares a different `datasourceType`. Dashboard snapshots (`--disable-snapshot`) can embed panel data captured outside enforcement.
