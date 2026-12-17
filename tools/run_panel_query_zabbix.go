@@ -145,6 +145,13 @@ func executeZabbixPanelQuery(ctx context.Context, datasourceUID, datasourceType 
 	}
 	// The plugin backend reads queryType as a string or a number.
 	target["queryType"] = queryType
+	// Without these the plugin groups series over 100 points by 1s, filling empty buckets with nulls.
+	maxDataPoints := panelData.Interval.maxDataPoints
+	if maxDataPoints <= 0 {
+		maxDataPoints = defaultMaxDataPoints
+	}
+	target["maxDataPoints"] = maxDataPoints
+	target["intervalMs"] = macroInterval(startTime, endTime, panelData.Interval).Milliseconds()
 	return queryStructuredTarget(ctx, datasourceUID, datasourceType, target, startTime, endTime)
 }
 

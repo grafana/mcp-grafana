@@ -264,3 +264,32 @@ func TestRunSinglePanelQuery_UnsupportedTypeStillErrors(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, strings.Contains(err.Error(), "not supported by run_panel_query"), err.Error())
 }
+
+// Without intervalMs the plugin groups series over maxDataPoints by 1s and pads the gaps with nulls.
+func TestRunSinglePanelQuery_ZabbixSendsInterval(t *testing.T) {
+	for _, tt := range []struct {
+		end        string
+		intervalMs float64
+	}{
+		{"2024-01-15T11:00:00Z", 30000},
+		{"2024-01-16T10:00:00Z", 900000},
+		{"2024-01-22T10:00:00Z", 7200000},
+	} {
+		t.Run(tt.end, func(t *testing.T) {
+			var payload map[string]interface{}
+			calls := 0
+			ts := zabbixDSQueryServer(t, &payload, &calls)
+			defer ts.Close()
+			ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: ts.URL})
+
+			_, err := runSinglePanelQuery(ctx, singlePanelQueryParams{
+				DB: zabbixDB(zabbixPanel(map[string]interface{}{"queryType": "0", "item": map[string]interface{}{"filter": "CPU idle time"}})), PanelID: 7,
+				Start: "2024-01-15T10:00:00Z", End: tt.end,
+			})
+			require.NoError(t, err)
+			q := sentZabbixQuery(t, payload)
+			assert.EqualValues(t, tt.intervalMs, q["intervalMs"])
+			assert.EqualValues(t, defaultMaxDataPoints, q["maxDataPoints"])
+		})
+	}
+}
