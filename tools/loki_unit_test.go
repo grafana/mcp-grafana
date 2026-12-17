@@ -473,24 +473,28 @@ func TestLokiBudgetHints(t *testing.T) {
 	})
 }
 
-// compact and loki write each stream's labels once, so with many labels they fill the
-// budget instead of being cut at a fraction of it.
+// compact and loki write each stream's labels, and compact its constant metadata, once, so
+// they fill the budget instead of being cut at a fraction of it.
 func TestApplyLogByteBudgetSizesPerFormat(t *testing.T) {
 	labels := map[string]string{}
 	for _, k := range []string{"app", "cluster", "container", "instance", "job", "namespace", "node", "pod", "service", "stream", "team", "zone"} {
 		labels[k] = k + "-value-0123456789"
 	}
+	metadata := map[string]string{"service_name": "checkout", "detected_level": "info", "trace_flags": "01"}
 	budget := MaxLokiResponseBytes
 	for _, lineBytes := range []int{150, 300, 600} {
-		for _, format := range []string{"compact", "loki"} {
+		for _, format := range []string{"full", "compact", "loki"} {
 			t.Run(fmt.Sprintf("%s/%dB", format, lineBytes), func(t *testing.T) {
 				entries := make([]LogEntry, 100)
 				for i := range entries {
-					entries[i] = LogEntry{Timestamp: fmt.Sprintf("17053128000000%05d", i), Line: strings.Repeat("x", lineBytes), Labels: labels}
+					entries[i] = LogEntry{Timestamp: fmt.Sprintf("17053128000000%05d", i), Line: strings.Repeat("x", lineBytes), Labels: labels, StructuredMetadata: metadata}
 				}
 				kept, _, dropped := applyLogByteBudget(entries, budget, format)
 				require.True(t, dropped)
-				var out any = compactLogEntries(kept)
+				var out any = kept
+				if format == "compact" {
+					out = compactLogEntries(kept)
+				}
 				if format == "loki" {
 					native, err := newLokiNativeData("streams", kept)
 					require.NoError(t, err)
@@ -499,7 +503,7 @@ func TestApplyLogByteBudgetSizesPerFormat(t *testing.T) {
 				b, err := json.Marshal(out)
 				require.NoError(t, err)
 				assert.Greater(t, len(b), budget*85/100, "output uses most of the budget")
-				assert.LessOrEqual(t, len(b), budget+256, "only the format's own wrapper goes over")
+				assert.LessOrEqual(t, len(b), budget)
 			})
 		}
 	}

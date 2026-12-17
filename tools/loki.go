@@ -522,64 +522,43 @@ func clipLogLine(line string, maxBytes int) (string, bool) {
 	return fmt.Sprintf("%s...[clipped %d bytes]", line[:cut], len(line)-cut), true
 }
 
-// applyLogByteBudget clips long lines and keeps entries until their size in format reaches
-// budget. The first entry is always kept. It returns the kept entries, the clipped line
-// count and whether entries were dropped.
+// applyLogByteBudget clips long lines and keeps the longest run of entries whose output in
+// format fits budget. The first entry is always kept. It returns the kept entries, the
+// clipped line count and whether entries were dropped.
 func applyLogByteBudget(entries []LogEntry, budget int, format string) ([]LogEntry, int, bool) {
-	clipped, used := 0, 0
-	streams := map[string]bool{}
+	cut := make([]bool, len(entries))
 	for i := range entries {
-		e := entries[i]
-		var cut bool
-		e.Line, cut = clipLogLine(e.Line, maxLokiLineBytes)
-		size := logEntrySize(e, format, streams)
-		if i > 0 && used+size > budget {
-			return entries[:i], clipped, true
-		}
-		if cut {
-			entries[i].Line = e.Line
+		entries[i].Line, cut[i] = clipLogLine(entries[i].Line, maxLokiLineBytes)
+	}
+	// Output only grows as entries are added, so binary search the prefix length:
+	// O(n log n) instead of rendering every prefix.
+	kept := sort.Search(len(entries), func(i int) bool {
+		return logOutputSize(entries[:i+1], format) > budget
+	})
+	kept = max(kept, min(len(entries), 1))
+	clipped := 0
+	for _, c := range cut[:kept] {
+		if c {
 			clipped++
 		}
-		used += size
 	}
-	return entries, clipped, false
+	return entries[:kept], clipped, kept < len(entries)
 }
 
-// logEntrySize is e's share of the JSON output in format. compact and loki write a stream's
-// labels once, so only the first entry of each stream pays for them.
-func logEntrySize(e LogEntry, format string, streams map[string]bool) int {
-	var entry, stream any
+// logOutputSize is the JSON size of entries as format writes them.
+func logOutputSize(entries []LogEntry, format string) int {
+	var out any = entries
 	switch format {
 	case "compact":
-		entry = CompactLine{Timestamp: e.Timestamp, Line: e.Line, StructuredMetadata: e.StructuredMetadata, Parsed: e.Parsed}
-		if key := labelsKey(e.Labels); !streams[key] {
-			streams[key] = true
-			stream = CompactStream{Labels: e.Labels}
-		}
+		out = compactLogEntries(entries)
 	case "loki":
-		labels := maps.Clone(e.Labels)
-		if labels == nil {
-			labels = map[string]string{}
+		native, err := newLokiNativeData("streams", entries)
+		if err != nil {
+			return 0
 		}
-		maps.Copy(labels, e.StructuredMetadata)
-		maps.Copy(labels, e.Parsed)
-		entry = [2]string{e.Timestamp, e.Line}
-		if key := labelsKey(labels); !streams[key] {
-			streams[key] = true
-			stream = lokiNativeStream{Stream: labels}
-		}
-	default:
-		entry = e
+		out = native
 	}
-	return jsonSize(entry) + jsonSize(stream) + 1 // +1 for the separating comma
-}
-
-// jsonSize is the length of v as JSON, 0 for nil.
-func jsonSize(v any) int {
-	if v == nil {
-		return 0
-	}
-	b, err := json.Marshal(v)
+	b, err := json.Marshal(out)
 	if err != nil {
 		return 0
 	}
