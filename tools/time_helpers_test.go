@@ -166,6 +166,45 @@ func TestParseEndTime(t *testing.T) {
 	}
 }
 
+func TestQueryTimeBoundFormats(t *testing.T) {
+	parsers := []struct {
+		name  string
+		parse func(string) (time.Time, error)
+	}{
+		{"start", parseStartTime},
+		{"end", parseEndTime},
+		{"shared start", parseTime},
+	}
+	tests := []struct {
+		name  string
+		input string
+		want  time.Time
+	}{
+		{"Unix nanoseconds", "1705312800123456789", time.Unix(1705312800, 123456789)},
+		{"nanosecond cutoff", "100000000000000000", time.Unix(0, 100_000_000_000_000_000)},
+		{"before epoch", "-100000000000000000", time.Unix(0, -100_000_000_000_000_000)},
+		{"below cutoff stays milliseconds", "99999999999999999", time.UnixMilli(99_999_999_999_999_999)},
+		{"Unix milliseconds", "1705312800123", time.UnixMilli(1705312800123)},
+	}
+	for _, parser := range parsers {
+		t.Run(parser.name, func(t *testing.T) {
+			for _, tt := range tests {
+				t.Run(tt.name, func(t *testing.T) {
+					got, err := parser.parse(tt.input)
+					require.NoError(t, err)
+					assert.True(t, got.Equal(tt.want), "got %s, want %s", got, tt.want)
+				})
+			}
+			t.Run("relative time", func(t *testing.T) {
+				want := time.Now().Add(-time.Hour)
+				got, err := parser.parse("now-1h")
+				require.NoError(t, err)
+				assert.WithinDuration(t, want, got, 5*time.Second)
+			})
+		})
+	}
+}
+
 func TestResolveTimeRange(t *testing.T) {
 	t.Run("defaults to the last hour", func(t *testing.T) {
 		from, to, err := resolveTimeRange("", "")

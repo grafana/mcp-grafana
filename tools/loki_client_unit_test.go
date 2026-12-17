@@ -171,6 +171,50 @@ func TestQueryLokiLogsPreservesNanosecondBounds(t *testing.T) {
 	assert.Equal(t, []string{"a-at-start", "a-inside"}, lines)
 }
 
+func TestQueryLokiLogsAcceptsReturnedTimestampBound(t *testing.T) {
+	server, payload := lokiQueryStub(
+		[2]string{"1705312800000000004", "a-newest"},
+		[2]string{"1705312800000000003", "a-boundary"},
+		[2]string{"1705312800000000002", "a-older"},
+		[2]string{"1705312800000000001", "a-oldest"},
+	)
+	t.Cleanup(server.Close)
+	ctx := enforceTestCtx(server, false)
+	call := func(args QueryLokiLogsParams) []LogEntry {
+		t.Helper()
+		raw, err := json.Marshal(args)
+		require.NoError(t, err)
+		result, err := QueryLokiLogs.Handler(ctx, &mcp.CallToolRequest{
+			Params: &mcp.CallToolParamsRaw{Name: "query_loki_logs", Arguments: raw},
+		})
+		require.NoError(t, err)
+		require.Len(t, result.Content, 1)
+		text := result.Content[0].(*mcp.TextContent).Text
+		require.False(t, result.IsError, text)
+		var page QueryLokiLogsResult
+		require.NoError(t, json.Unmarshal([]byte(text), &page))
+		return page.Data
+	}
+
+	args := QueryLokiLogsParams{
+		DatasourceUID: "loki", LogQL: `{app="a"}`, Direction: "backward", Limit: 2,
+		StartRFC3339: "2024-01-15T10:00:00Z", EndRFC3339: "2024-01-15T10:00:00.000000005Z",
+	}
+	first := call(args)
+	require.Len(t, first, 2)
+	assert.Equal(t, "1705312800000000003", first[1].Timestamp)
+
+	args.EndRFC3339 = first[1].Timestamp
+	next := call(args)
+
+	// Grafana's query API receives a widened millisecond range. The MCP
+	// tool still excludes the exact end timestamp inside that millisecond.
+	assert.Equal(t, "1705312800000", (*payload)["from"])
+	assert.Equal(t, "1705312800001", (*payload)["to"])
+	require.Len(t, next, 2)
+	assert.Equal(t, []string{"a-older", "a-oldest"}, []string{next[0].Line, next[1].Line})
+}
+
 // Loki applies maxLines to the widened range, so lines in the extra
 // millisecond past end can fill the page. Paging backward from a boundary
 // timestamp must still return a full page and flag truncation.

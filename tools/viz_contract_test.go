@@ -77,12 +77,14 @@ func TestIsClassicHistogram(t *testing.T) {
 	one := bucket("0.1", "") + "," + bucket("+Inf", "")
 	assert.True(t, vizIsClassicHistogram(results(one)))
 	assert.True(t, vizIsClassicHistogram(results(one, "")), "an entry with no frames")
+	assert.True(t, vizIsClassicHistogram(results(bucket("1e-400", "")+","+one)), "an underflow is 0")
 	assert.True(t, vizIsClassicHistogram(results(one+","+`{"schema":{"meta":{"type":"timeseries-multi","dataTopic":"annotations"},"fields":[{"name":"Time","type":"time"}]}}`)), "an annotation frame")
 	for name, r := range map[string]map[string]vizResult{
 		"no +Inf":           results(bucket("0.1", "") + "," + bucket("0.5", "")),
 		"only +Inf":         results(bucket("+Inf", "")),
 		"a bound two times": results(bucket("0.1", "") + "," + one),
 		"not a number":      results(bucket("x", "") + "," + bucket("+Inf", "")),
+		"an overflow":       results(bucket("1e400", "") + "," + bucket("+Inf", "")),
 		"a hex bound":       results(bucket("0x10", "") + "," + bucket("+Inf", "")),
 		"a space":           results(bucket(" 0.1", "") + "," + bucket("+Inf", "")),
 		"two groups":        results(bucket("0.1", `"job":"a",`) + "," + bucket("+Inf", `"job":"a",`) + "," + bucket("0.1", `"job":"b",`) + "," + bucket("+Inf", `"job":"b",`)),

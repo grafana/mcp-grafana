@@ -4,7 +4,7 @@ import type { App } from '@modelcontextprotocol/ext-apps';
 
 import { extractToolPayload } from './parsePrometheusResult';
 import { forChart, toolError } from './vizRefresh';
-import type { VizArgs, VizResult } from './vizSpec';
+import { chartQueries, type VizArgs, type VizResult } from './vizSpec';
 
 // A save of the chart to a dashboard (viz-contract 9-save.md, save.46 to save.58).
 
@@ -73,9 +73,12 @@ export function saveKinds(result: VizResult | undefined): SaveKind[] {
   return (['dashboard', 'notebook'] as const).filter((kind) => save[kind] === true);
 }
 
-/** The arguments of save_chart: the target, and the last tool arguments with the chart on screen as type (save.48). */
-export function saveChartArgs(args: VizArgs, chart: string, target: SaveTarget): Record<string, unknown> {
-  return { ...target, chart: forChart(args, chart) };
+/**
+ * The arguments of save_chart: the target, and the last tool arguments with the chart on screen as type, and with
+ * the queries of that chart (save.48, tool.86).
+ */
+export function saveChartArgs(args: VizArgs, result: VizResult, chart: string, target: SaveTarget): Record<string, unknown> {
+  return { ...target, chart: { ...forChart(args, chart), queries: chartQueries(args, result, chart) } };
 }
 
 const SAVE_CHAT_PATTERN = registry.messages.find((m) => m.code === 'save-chart')!.message;
@@ -115,7 +118,12 @@ export type SaveSearchKind = 'dashboard' | 'folder' | 'notebook';
  */
 export function parseSearchHits(payload: unknown, kind: SaveSearchKind): SaveSearchHit[] | undefined {
   if (kind === 'notebook') {
-    const notebooks = Array.isArray(payload) ? payload : isObject(payload) ? payload.notebooks : undefined;
+    let notebooks: unknown;
+    if (Array.isArray(payload)) {
+      notebooks = payload;
+    } else if (isObject(payload)) {
+      notebooks = payload.notebooks;
+    }
     if (!Array.isArray(notebooks)) return undefined;
     return notebooks
       .filter((hit): hit is Record<string, unknown> => isObject(hit) && typeof hit.uid === 'string' && !!hit.uid)

@@ -218,9 +218,9 @@ func TestGenerateDeeplink(t *testing.T) {
 		params := GenerateDeeplinkParams{
 			ResourceType: "dashboard",
 			DashboardUID: stringPtr("abc123"),
-			QueryParams: map[string]string{
-				"var-datasource": "prometheus",
-				"refresh":        "30s",
+			QueryParams: map[string]StringOrSlice{
+				"var-datasource": {"prometheus"},
+				"refresh":        {"30s"},
 			},
 		}
 
@@ -229,6 +229,31 @@ func TestGenerateDeeplink(t *testing.T) {
 		assert.Contains(t, result, "http://localhost:3000/d/abc123")
 		assert.Contains(t, result, "var-datasource=prometheus")
 		assert.Contains(t, result, "refresh=30s")
+	})
+
+	t.Run("Query params accept a string or an array per key", func(t *testing.T) {
+		var params GenerateDeeplinkParams
+		require.NoError(t, json.Unmarshal([]byte(`{
+			"resourceType": "dashboard",
+			"dashboardUid": "abc123",
+			"queryParams": {"var-instance": ["server1", "server2"], "refresh": "30s", "var-unset": []}
+		}`), &params))
+
+		result, err := generateDeeplink(ctx, params)
+		require.NoError(t, err)
+		assert.Equal(t, "http://localhost:3000/d/abc123?refresh=30s&var-instance=server1&var-instance=server2", result)
+	})
+
+	t.Run("Query params with only empty arrays add nothing", func(t *testing.T) {
+		params := GenerateDeeplinkParams{
+			ResourceType: "dashboard",
+			DashboardUID: stringPtr("abc123"),
+			QueryParams:  map[string]StringOrSlice{"var-unset": {}},
+		}
+
+		result, err := generateDeeplink(ctx, params)
+		require.NoError(t, err)
+		assert.Equal(t, "http://localhost:3000/d/abc123", result)
 	})
 
 	t.Run("Uses public URL from GrafanaClient when available", func(t *testing.T) {
@@ -954,4 +979,24 @@ func TestGenerateDeeplink_EscapesDashboardUID(t *testing.T) {
 			assert.Contains(t, err.Error(), "invalid dashboardUid")
 		}
 	})
+}
+
+func TestGenerateDeeplink_QueryParamsSchemaMatchesPanelImageVariables(t *testing.T) {
+	property := func(tool mcpgrafana.Tool, name string) json.RawMessage {
+		raw, err := json.Marshal(tool.Tool.InputSchema)
+		require.NoError(t, err)
+		var schema struct {
+			Properties map[string]struct {
+				AdditionalProperties json.RawMessage `json:"additionalProperties"`
+			} `json:"properties"`
+		}
+		require.NoError(t, json.Unmarshal(raw, &schema))
+		return schema.Properties[name].AdditionalProperties
+	}
+
+	want := `{"oneOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]}`
+	for _, tool := range []mcpgrafana.Tool{GenerateDeeplink, GenerateDeeplinkReadOnly} {
+		assert.JSONEq(t, want, string(property(tool, "queryParams")))
+	}
+	assert.JSONEq(t, want, string(property(GetPanelImage, "variables")))
 }

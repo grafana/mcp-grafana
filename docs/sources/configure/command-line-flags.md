@@ -328,6 +328,23 @@ Metadata uses a cache of at most 256 entries, isolated by the request's Grafana 
 
 For PromQL examples, cause-specific troubleshooting and the shadow-to-enforce procedure, refer to [Roll out the cardinality policy](../../developer/observability-metrics-and-tracing/#roll-out-the-cardinality-policy).
 
+## Limit concurrent datasource queries
+
+- `--datasource-max-concurrent-queries` sets the number of execution slots per Grafana base URL, configured organization ID, and datasource UID. The default `0` disables admission control. The flag overrides `GRAFANA_DATASOURCE_MAX_CONCURRENT_QUERIES`.
+- `--datasource-queue-timeout` sets the maximum time to wait before dispatch (default `30s`). Set it to `0` to reject immediately. An earlier caller deadline still applies. The HTTP client timeout starts separately on dispatch.
+
+Each server process maintains its own limits. With N replicas the total capacity can reach N times the configured limit. Aliases for the same backend have separate budgets.
+
+Requests through the shared `/api/ds/query` helper reserve one slot per query entry until the response has been read. A batch reserves all its UIDs together. If a batch exceeds the limit for a UID, it uses all slots for that UID and runs intact. The limit therefore does not bound the number of backend operations within a request.
+Use explicit UIDs for legacy numeric references. Resolving the default datasource may require permission to list datasources.
+
+Up to 128 requests can wait per UID. A batch counts once against each affected queue. Requests sharing a UID are served in arrival order.
+Immediate rejection, a full queue, and an expired queue wait return `datasource_busy`. Retry with bounded backoff or send queries one at a time.
+Tune the limit against backend capacity and query duration. Long queries can exhaust the wait budget even with a short queue. Monitor [queue events and wait time](../../developer/observability-metrics-and-tracing/#datasource-query-metrics).
+
+CloudWatch Logs holds slots separately for startup and each poll. The server's own `StopQuery` cleanup skips admission so it can stop an abandoned query during saturation.
+Discovery requests through proxy and resource routes are outside this limit. The raw `grafana_api_request` tool can also send requests independently. Use `--disable-api` to disable it.
+
 ## Run without query execution
 
 `--disable-query` removes every tool that executes a query against a data source, and leaves the metadata and discovery tools in place.
@@ -347,6 +364,7 @@ The following tools aren't registered when the flag is set:
 - Google Cloud Logging: `query_cloud_logging`
 - Azure Monitor: `query_azure_log_analytics`, `query_azure_resource_graph`, `query_azure_monitor_metrics`
 - Pyroscope: `query_pyroscope`
+- Tempo: `search_tempo_traces`, `query_tempo_metrics`, `get_tempo_trace`, `diff_tempo_traces`, `query_tempo_exceptions`
 - Database Observability: `list_dbo11y_instances`, `get_dbo11y_instance`, `get_dbo11y_instance_detail`, `list_dbo11y_top_queries`, `get_dbo11y_query_detail`, `list_dbo11y_recommendations`
 - Panels: `run_panel_query`
 

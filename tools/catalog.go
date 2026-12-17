@@ -142,10 +142,11 @@ var catalog = []category{
 	},
 	{
 		name:               "oncall",
-		description:        "OnCall: View and manage on-call schedules, shifts, teams, and users.",
-		reducedDescription: "OnCall: View on-call schedules, shifts, teams, users, and alert groups.",
+		description:        "OnCall: View and manage on-call schedules, shifts, teams, and users. View escalation chains, integrations with routes, and outgoing webhooks.",
+		reducedDescription: "OnCall: View on-call schedules, shifts, teams, users, alert groups, escalation chains, integrations with routes, and outgoing webhooks.",
 		tools: []toolSpec{
 			read(ListOnCallSchedules), read(GetOnCallShift), read(GetCurrentOnCallUsers), read(ListOnCallTeams), read(ListOnCallUsers), read(ListAlertGroups), read(GetAlertGroup),
+			read(ListOnCallEscalationChains), read(ListOnCallIntegrations), read(ListOnCallOutgoingWebhooks),
 			write(UpdateAlertGroup),
 		},
 	},
@@ -173,10 +174,15 @@ var catalog = []category{
 			withFallbacks(write(GenerateDeeplink), read(GenerateDeeplinkReadOnly)),
 		},
 	},
-	{name: "tempo", description: "Tempo: Search traces with TraceQL, compute trace-derived metrics, group exceptions from error spans, fetch and diff traces, and explore trace attributes.", tools: []toolSpec{
-		query(SearchTempoTracesTool), query(QueryTempoMetricsTool), asAppSource(query(GetTempoTraceTool)), query(DiffTempoTracesTool),
-		query(QueryTempoExceptionsTool), query(ListTempoAttributeNamesTool), query(ListTempoAttributeValuesTool), query(GetTempoTraceQLDocsTool),
-	}},
+	{
+		name:               "tempo",
+		description:        "Tempo: Search traces with TraceQL, compute trace-derived metrics, group exceptions from error spans, fetch and diff traces, and explore trace attributes.",
+		reducedDescription: "Tempo: Explore trace attribute names/values and read the TraceQL reference. Trace search and query execution are disabled.",
+		tools: []toolSpec{
+			query(SearchTempoTracesTool), query(QueryTempoMetricsTool), asAppSource(query(GetTempoTraceTool)), query(DiffTempoTracesTool),
+			query(QueryTempoExceptionsTool), read(ListTempoAttributeNamesTool), read(ListTempoAttributeValuesTool), read(GetTempoTraceQLDocsTool),
+		},
+	},
 	{
 		name:               "annotations",
 		description:        "Annotations: Create and manage dashboard annotations.",

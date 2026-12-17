@@ -316,9 +316,19 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 	if err := interp.checkAllSelections(references, datasourceType); err != nil {
 		return nil, err
 	}
-	panelData.Interval.delegatePrometheusInterval = nativePrometheus &&
+	// Executors receive the expression with frontend macros and variables substituted.
+	options := panelData.Interval
+	options.delegatePrometheusInterval = nativePrometheus &&
 		delegatePrometheusPanelInterval(ctx, interp, startTime, endTime, panelData.Interval)
-	query := preparePanelExpression(interp, panelData.Query, datasourceType, startTime, endTime, panelData.Interval)
+	if normalizeDatasourceType(datasourceType) == "prometheus" && !options.delegatePrometheusInterval {
+		// The Prometheus executor runs at panelPrometheusStep, so $__interval
+		// is substituted with that step rather than the calculateInterval
+		// value the panel options produce. Delegated panels are the
+		// exception: Grafana expands their interval macros itself, so they
+		// get no local substitution.
+		options = options.withExecutionStep(ctx, startTime, endTime)
+	}
+	query := preparePanelExpression(interp, panelData.Query, datasourceType, startTime, endTime, options)
 
 	// Route to appropriate datasource and execute query
 	var results interface{}
@@ -1031,6 +1041,10 @@ type intervalOptions struct {
 	// The panel's min interval never sets it. Other data sources leave it zero
 	// and keep a fixed 1m.
 	scrapeInterval time.Duration
+	// executionStep, when positive, is the step the executor will run the
+	// query at; substituteGrafanaMacros then uses it for $__interval instead
+	// of the calculateInterval value.
+	executionStep time.Duration
 	// The native Prometheus backend can expand $__interval and $__interval_ms.
 	delegatePrometheusInterval bool
 }
@@ -1082,6 +1096,17 @@ func prometheusScrapeInterval(minStep string, jsonData interface{}) time.Duratio
 	return 0
 }
 
+// withExecutionStep records the step the Prometheus executor will run a query
+// over [start, end] at. The executor's step is panelPrometheusStep, not
+// Grafana's calculateInterval value, so $__interval must be substituted with
+// the step, as Grafana's own backend substitutes the step it runs: the
+// calculateInterval value is smaller than the step on short ranges, and a
+// rate() window at the scrape interval silently returns no data.
+func (o intervalOptions) withExecutionStep(ctx context.Context, start, end time.Time) intervalOptions {
+	o.executionStep = time.Duration(panelPrometheusStep(ctx, end.Sub(start))) * time.Second
+	return o
+}
+
 // datasourceMinInterval is the plugin's DataSourceApi.interval: jsonData.timeInterval,
 // else 15s for Prometheus and 1m for the SQL datasources. Other plugins set none.
 func datasourceMinInterval(datasourceType string, jsonData interface{}) string {
@@ -1117,15 +1142,47 @@ var grafanaTemporalMacroRE = regexp.MustCompile(`\$(?:\{__\w+\}|__\w+\b)`)
 func substituteGrafanaMacros(query string, start, end time.Time, options intervalOptions) string {
 	duration := end.Sub(start)
 	interval := macroInterval(start, end, options)
+	// $__rate_interval is derived from the calculateInterval value, not from
+	// the execution step substituted for $__interval below: changing it is
+	// #1523's decision, so this substitution leaves it exactly as it was.
+	rateBase := interval
 	intervalStr := grafanaSecondsToHms(interval.Seconds())
+	if options.executionStep > 0 {
+		interval = options.executionStep
+		// Grafana's backend also computes a rounded "safe" interval for
+		// the range (roundInterval over the same points limit the step
+		// comes from) and runs the query at the larger value, so the
+		// substitution must not sit below it either. grafanaIntervalMs
+		// folds in the panel/datasource min interval as its floor, which
+		// the substituted window must likewise never drop below: a rate()
+		// window under the scrape interval is the same silent no-data
+		// failure this substitution exists to fix.
+		if safe := time.Duration(grafanaIntervalMs(duration, prometheusMaxPointsPerSeries, options.minInterval)) * time.Millisecond; safe > interval {
+			interval = safe
+		}
+		// The query's Min step is a lower limit for $__interval too, and it
+		// is the scrape cadence $__rate_interval derives from: a Min step
+		// above the step would leave the substituted window below that
+		// cadence, holding at most one sample. A Min step of $__interval
+		// does not parse here; it is the interval itself, not a floor.
+		if minStep, err := gtime.ParseIntervalStringToTimeDuration(options.minStep); err == nil && minStep > interval {
+			interval = minStep
+		}
+		// The step is a raw range/max-points division, not a roundInterval
+		// value, so grafanaSecondsToHms would truncate it to its largest
+		// whole unit (236s -> "3m") while $__interval_ms carries the exact
+		// step. Format it exactly, the way $__range is formatted, so the
+		// string and millisecond forms of the interval agree.
+		intervalStr = formatPrometheusDuration(interval)
+	}
 	rateInterval := time.Minute
 	if scrape := options.scrapeInterval; scrape > 0 {
 		if options.minStep == "$__interval" || options.minStep == "${__interval}" {
-			scrape = interval
+			scrape = rateBase
 		}
 		// The Prometheus data source's calculateRateInterval: at least four scrapes, and
 		// one scrape more than the interval.
-		rateInterval = max(interval+scrape, 4*scrape)
+		rateInterval = max(rateBase+scrape, 4*scrape)
 	}
 	values := map[string]string{
 		"__range_ms":         fmt.Sprintf("%d", duration.Milliseconds()),

@@ -20,11 +20,12 @@ func TestRunSinglePanelQuery_PrometheusIntervalMacros(t *testing.T) {
 		guardrail  string
 		panelLimit float64
 		wantMacros bool
+		wantExpr   string
 	}{
 		{name: "Grafana expands intervals", panelLimit: 15000, wantMacros: true},
 		{name: "local expansion for label matchers", panelLimit: 15000, matchers: true},
 		{name: "local expansion for guardrail", panelLimit: 15000, guardrail: mcpgrafana.PrometheusGuardrailEnforce},
-		{name: "local expansion for a coarser panel interval", panelLimit: 100},
+		{name: "local expansion for a coarser panel interval", panelLimit: 100, wantExpr: `rate(requests_total{job="web"}[5m]) + 300000`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			type request struct {
@@ -77,6 +78,8 @@ func TestRunSinglePanelQuery_PrometheusIntervalMacros(t *testing.T) {
 			assert.Contains(t, expr, `job="web"`)
 			if tc.wantMacros {
 				assert.Equal(t, `rate(requests_total{job="web"}[$__interval]) + ${__interval_ms}`, expr)
+			} else if tc.wantExpr != "" {
+				assert.Equal(t, tc.wantExpr, expr)
 			} else {
 				assert.NotContains(t, expr, "__interval")
 			}
