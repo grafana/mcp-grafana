@@ -265,7 +265,6 @@ func TestAppRejectsUnavailableSourcesAndInvalidArguments(t *testing.T) {
 		source string
 		args   map[string]any
 	}{
-		{name: "retired chart source", source: "query_prometheus", args: map[string]any{"expr": "up", "datasourceUid": "prom"}},
 		{name: "arbitrary tool", source: "delete_dashboard", args: map[string]any{"uid": "prod"}},
 		{name: "recursive call", source: "render_grafana_app", args: map[string]any{}},
 		{name: "unknown input", source: "get_tempo_trace", args: map[string]any{"unexpected": true}},
@@ -281,6 +280,13 @@ func TestAppRejectsUnavailableSourcesAndInvalidArguments(t *testing.T) {
 	}
 }
 
+func TestAddAppToolRejectsRetiredPrometheusSource(t *testing.T) {
+	s := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	require.PanicsWithValue(t, "query_prometheus is no longer a Grafana App source; use QueryDatasource for charts", func() {
+		AddAppTool(s, QueryPrometheus)
+	})
+}
+
 // AddAppTool adds the tool that declares the viz Renderer only with the source that the Renderer draws (#1654).
 func TestAddAppToolDeclaresVizRenderer(t *testing.T) {
 	listed := func(sources ...mcpgrafana.Tool) bool {
@@ -293,6 +299,6 @@ func TestAddAppToolDeclaresVizRenderer(t *testing.T) {
 		}
 		return false
 	}
-	require.True(t, listed(QueryPrometheus, QueryDatasource), "query_datasource is a source")
-	require.False(t, listed(QueryPrometheus, GetTempoTraceTool), "no source draws with the Renderer")
+	require.True(t, listed(GetTempoTraceTool, QueryDatasource), "query_datasource is a source")
+	require.False(t, listed(GetTempoTraceTool), "no source draws with the Renderer")
 }

@@ -314,12 +314,10 @@ func exploreTimeRangeForQuery(args QueryPrometheusParams) *TimeRange {
 	}
 }
 
-// maxMetricsViewBytes bounds the payload handed to the metrics app, matching the
-// trace viewer's budget. Past it the tool keeps its text output and no
-// interactive view, rather than handing a host something it cannot render.
+// maxMetricsViewBytes caps structuredContent on direct query_prometheus results.
 const maxMetricsViewBytes = 1 << 20
 
-// queryPrometheusTool returns text and structured data shared by query and chart calls.
+// queryPrometheusTool returns Prometheus query data and its Explore link.
 func queryPrometheusTool(ctx context.Context, args QueryPrometheusParams) (*mcp.CallToolResult, error) {
 	args = withDefaultEndTime(args)
 	if args.DatasourceUID == "" {
@@ -347,13 +345,7 @@ func queryPrometheusTool(ctx context.Context, args QueryPrometheusParams) (*mcp.
 	return newMetricsAppResult(result)
 }
 
-// newMetricsAppResult builds the tool result: the JSON payload as a text block —
-// what the model reads, and what a host without MCP Apps support falls back to —
-// then, within the view budget, the same payload as structured content for the
-// app. The tool definition's _meta.ui.resourceUri is what tells the host to
-// render it.
-//
-// Separate from the query so the shape is testable without a Grafana.
+// newMetricsAppResult returns JSON text and includes the same result as structuredContent within the size limit.
 func newMetricsAppResult(result *QueryPrometheusResult) (*mcp.CallToolResult, error) {
 	body, err := json.Marshal(result)
 	if err != nil {

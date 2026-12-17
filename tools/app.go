@@ -79,6 +79,7 @@ func appText(toolName string, content any, debug []string) string {
 
 // AddAppTool registers one explicit viewer for the supplied enabled query tools.
 // Sources retain ownership of their input contracts, execution and permissions.
+// Passing QueryPrometheus panics. Register it directly for analysis and use QueryDatasource for charts.
 func AddAppTool(s *mcp.Server, sources ...mcpgrafana.Tool) {
 	if len(sources) == 0 {
 		return
@@ -125,6 +126,9 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 	// A source whose queries can mutate data makes the viewer mutating too.
 	readOnly := true
 	for _, source := range sources {
+		if source.Tool.Name == "query_prometheus" {
+			panic("query_prometheus is no longer a Grafana App source; use QueryDatasource for charts")
+		}
 		if a := source.Tool.Annotations; a == nil || !a.ReadOnlyHint {
 			readOnly = false
 		}
