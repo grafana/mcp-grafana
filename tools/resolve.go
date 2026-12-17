@@ -17,6 +17,8 @@ type Policy struct {
 	Categories []string
 	// ReadOnly removes the tools that write, except those named in Allow.
 	ReadOnly bool
+	// RestrictDatasourceQueries limits dsquery to its read-only variants even when Allow names a write tool.
+	RestrictDatasourceQueries bool
 	// NoQuery removes the tools that run a datasource query. Allow does not
 	// bring them back.
 	NoQuery bool
@@ -113,6 +115,11 @@ func Resolve(p Policy) Selection {
 			continue
 		}
 		r := resolvedCategory{category: &catalog[i]}
+		categoryPolicy := p
+		if r.name == "dsquery" && p.RestrictDatasourceQueries {
+			categoryPolicy.ReadOnly = true
+			categoryPolicy.Allow = nil
+		}
 		// A denied tool shortens the description only once no tool behind
 		// a gate is left, as when the gate itself removes them.
 		deniedGated, keptGated := false, false
@@ -126,7 +133,7 @@ func Resolve(p Policy) Selection {
 				deniedGated = deniedGated || gated
 				continue
 			}
-			picked := slices.IndexFunc(spec.variants, p.allows)
+			picked := slices.IndexFunc(spec.variants, categoryPolicy.allows)
 			r.reduced = r.reduced || picked != 0
 			keptGated = keptGated || gated && picked == 0
 			if picked < 0 {

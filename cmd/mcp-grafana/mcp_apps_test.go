@@ -174,22 +174,39 @@ func TestDsqueryIsOnByDefaultWithoutTheSchema(t *testing.T) {
 	require.NotContains(t, listed["save_chart"].Meta, "ui", "the model can call save_chart")
 }
 
-// query_datasource sends PromQL unfiltered, so the default set has no dsquery with --prometheus-enforced-matchers.
-func TestPrometheusEnforcementTurnsDefaultDsqueryOff(t *testing.T) {
+func TestPrometheusEnforcementWithDefaultCategories(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
+		flags         disabledTools
 		matchers      string
 		categoriesSet bool
-		listed        bool
+		wantSource    bool
+		wantReadOnly  bool
+		wantSave      bool
 	}{
-		{"no matchers", "", false, true},
-		{"matchers, default categories", `namespace="a"`, false, false},
-		{"matchers, categories named", `namespace="a"`, true, true},
+		{"no matchers", disabledTools{}, "", false, true, false, true},
+		{"default categories", disabledTools{}, `namespace="a"`, false, true, true, false},
+		{"write override", disabledTools{write: true, enableQuery: true}, `namespace="a"`, false, true, true, false},
+		{"explicit categories", disabledTools{}, `namespace="a"`, true, true, false, true},
+		{"dsquery disabled", disabledTools{dsquery: true}, `namespace="a"`, false, false, false, false},
+		{"queries disabled", disabledTools{query: true}, `namespace="a"`, false, false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dt := withConfig(t, "", disabledTools{})
+			dt := withConfig(t, "", tc.flags)
 			dt.keepPrometheusEnforcement(tc.matchers, tc.categoriesSet)
-			require.Equal(t, tc.listed, listTools(t, dt)["save_chart"] != nil)
+			listed := listTools(t, dt)
+			require.Equal(t, tc.wantSave, listed["save_chart"] != nil)
+			source := listed["query_datasource"]
+			require.Equal(t, tc.wantSource, source != nil)
+			if tc.wantSource {
+				require.Equal(t, tc.wantReadOnly, source.Annotations.ReadOnlyHint)
+				app := listed["render_grafana_app"]
+				require.NotNil(t, app)
+				require.Equal(t, tc.wantReadOnly, app.Annotations.ReadOnlyHint)
+				schema, err := json.Marshal(app.InputSchema)
+				require.NoError(t, err)
+				require.Contains(t, string(schema), `"query_datasource"`)
+			}
 		})
 	}
 }
