@@ -173,10 +173,15 @@ var catalog = []category{
 			withFallbacks(write(GenerateDeeplink), read(GenerateDeeplinkReadOnly)),
 		},
 	},
-	{name: "tempo", description: "Tempo: Search traces with TraceQL, compute trace-derived metrics, group exceptions from error spans, fetch and diff traces, and explore trace attributes.", tools: []toolSpec{
-		query(SearchTempoTracesTool), query(QueryTempoMetricsTool), asAppSource(query(GetTempoTraceTool)), query(DiffTempoTracesTool),
-		query(QueryTempoExceptionsTool), query(ListTempoAttributeNamesTool), query(ListTempoAttributeValuesTool), query(GetTempoTraceQLDocsTool),
-	}},
+	{
+		name:               "tempo",
+		description:        "Tempo: Search traces with TraceQL, compute trace-derived metrics, group exceptions from error spans, fetch and diff traces, and explore trace attributes.",
+		reducedDescription: "Tempo: Explore trace attribute names/values and read the TraceQL reference. Trace search and query execution are disabled.",
+		tools: []toolSpec{
+			query(SearchTempoTracesTool), query(QueryTempoMetricsTool), asAppSource(query(GetTempoTraceTool)), query(DiffTempoTracesTool),
+			query(QueryTempoExceptionsTool), read(ListTempoAttributeNamesTool), read(ListTempoAttributeValuesTool), read(GetTempoTraceQLDocsTool),
+		},
+	},
 	{
 		name:               "annotations",
 		description:        "Annotations: Create and manage dashboard annotations.",

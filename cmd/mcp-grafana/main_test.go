@@ -2224,8 +2224,8 @@ func TestCategoryReportHonoursWriteAndQueryGates(t *testing.T) {
 	})
 
 	t.Run("query-only categories are empty without query tools", func(t *testing.T) {
-		queryOnlyCategories := []string{"elasticsearch", "quickwit", "influxdb", "runpanelquery", "tempo", "azuremonitor", "xray", "dbo11y"}
-		dt := disabledTools{enabledTools: strings.Join(queryOnlyCategories, ",") + ",search", query: true}
+		queryOnlyCategories := []string{"elasticsearch", "quickwit", "influxdb", "runpanelquery", "azuremonitor", "xray", "dbo11y"}
+		dt := disabledTools{enabledTools: strings.Join(queryOnlyCategories, ",") + ",search,tempo", query: true}
 		enabled, _ := dt.categoryReport()
 
 		for _, category := range queryOnlyCategories {
@@ -2233,6 +2233,7 @@ func TestCategoryReportHonoursWriteAndQueryGates(t *testing.T) {
 		}
 		// A category that is not query-only still registers its other tools.
 		assert.Contains(t, enabled, "search")
+		assert.Contains(t, enabled, "tempo")
 	})
 
 	t.Run("agrees with the capabilities advertised to the agent", func(t *testing.T) {
