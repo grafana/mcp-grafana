@@ -2831,3 +2831,22 @@ func TestPrometheusCardinalityFlagsAndEnv(t *testing.T) {
 		})
 	}
 }
+
+func TestApplyDatasourceLimit(t *testing.T) {
+	const env = "GRAFANA_DATASOURCE_MAX_CONCURRENT_QUERIES"
+	cfg := grafanaConfig{datasourceQueueTimeout: 30 * time.Second}
+	t.Setenv(env, "4")
+	require.NoError(t, cfg.applyDatasourceLimit(nil))
+	require.Equal(t, 4, cfg.datasourceLimit)
+	cfg.datasourceQueueTimeout = -time.Second
+	require.ErrorContains(t, cfg.applyDatasourceLimit(nil), "--datasource-queue-timeout")
+	cfg.datasourceQueueTimeout = 0
+	require.NoError(t, cfg.applyDatasourceLimit(nil))
+	cfg.datasourceLimit = 0
+	t.Setenv(env, "bad")
+	require.NoError(t, cfg.applyDatasourceLimit(map[string]bool{"datasource-max-concurrent-queries": true}))
+	require.Zero(t, cfg.datasourceLimit)
+	require.Error(t, cfg.applyDatasourceLimit(nil))
+	t.Setenv(env, "-1")
+	require.Error(t, cfg.applyDatasourceLimit(nil))
+}
