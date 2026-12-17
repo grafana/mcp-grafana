@@ -266,7 +266,7 @@ func searchTempoTraces(ctx context.Context, args SearchTempoTracesParams) (*mcp.
 		if err != nil {
 			return mcpgrafana.NewToolResultError(annotateTempoRangeError(err.Error())), nil
 		}
-		traces, ok, err := tempoSearchFromFrames(frames)
+		traces, metrics, ok, err := tempoSearchFromFrames(frames)
 		if err != nil {
 			return mcpgrafana.NewToolResultError(err.Error()), nil
 		}
@@ -275,7 +275,11 @@ func searchTempoTraces(ctx context.Context, args SearchTempoTracesParams) (*mcp.
 			// which return time series (or nothing) instead of traces.
 			return mcpgrafana.NewToolResultError("no trace search results: TraceQL metrics queries such as '{ } | rate()' return time series, not traces; run them as metrics queries instead"), nil
 		}
-		out, err := json.Marshal(map[string]any{"traces": traces})
+		resp := map[string]any{"traces": traces}
+		if note := tempoPartialSearchNote(metrics.CompletedJobs, metrics.TotalJobs, len(traces), limit); note != "" {
+			resp["note"] = note
+		}
+		out, err := json.Marshal(resp)
 		if err != nil {
 			return mcpgrafana.NewToolResultError(err.Error()), nil
 		}
@@ -386,12 +390,8 @@ func tidyTempoSearchResults(body string, limit int) string {
 	metrics, _ := resp["metrics"].(map[string]any)
 	completed, _ := toFloat(metrics["completedJobs"])
 	total, _ := toFloat(metrics["totalJobs"])
-	if completed < total {
-		if len(traces) >= limit {
-			resp["note"] = fmt.Sprintf("Partial results: the search stopped after %d of %d jobs because it reached the limit of %d traces. Raise limit or narrow the query or time range to see more matches.", int(completed), int(total), limit)
-		} else {
-			resp["note"] = fmt.Sprintf("Partial results: only %d of %d search jobs completed, so some matching traces may be missing.", int(completed), int(total))
-		}
+	if note := tempoPartialSearchNote(completed, total, len(traces), limit); note != "" {
+		resp["note"] = note
 	}
 
 	out, err := json.Marshal(resp)
@@ -399,6 +399,18 @@ func tidyTempoSearchResults(body string, limit int) string {
 		return body
 	}
 	return string(out)
+}
+
+// tempoPartialSearchNote explains a search that ran only completed of its total
+// jobs. It returns "" for a complete search.
+func tempoPartialSearchNote(completed, total float64, traces, limit int) string {
+	if completed >= total {
+		return ""
+	}
+	if traces >= limit {
+		return fmt.Sprintf("Partial results: the search stopped after %d of %d jobs because it reached the limit of %d traces. Raise limit or narrow the query or time range to see more matches.", int(completed), int(total), limit)
+	}
+	return fmt.Sprintf("Partial results: only %d of %d search jobs completed, so some matching traces may be missing.", int(completed), int(total))
 }
 
 func queryTempoMetrics(ctx context.Context, args QueryTempoMetricsParams) (*mcp.CallToolResult, error) {
@@ -445,7 +457,7 @@ func queryTempoMetrics(ctx context.Context, args QueryTempoMetricsParams) (*mcp.
 		if err != nil {
 			return mcpgrafana.NewToolResultError(annotateTraceQLParseError(err.Error())), nil
 		}
-		if _, isSearch, _ := tempoSearchFromFrames(frames); isSearch {
+		if _, _, isSearch, _ := tempoSearchFromFrames(frames); isSearch {
 			return mcpgrafana.NewToolResultError("not a TraceQL metrics query: Grafana ran it as a trace search. Metrics queries pipe a spanset into a function such as rate(), count_over_time() or quantile_over_time()."), nil
 		}
 		out, err := json.Marshal(map[string]any{"series": tempoMetricsFromFrames(frames, queryType == "instant")})
