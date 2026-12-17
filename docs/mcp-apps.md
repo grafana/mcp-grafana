@@ -6,7 +6,7 @@ MCP Apps render interactive views inside compatible MCP hosts. Metrics and trace
 mcp-grafana --enabled-tools=tempo,dsquery,prometheus,rendering
 ```
 
-Add other categories to the comma-separated list as needed. `--disable-query` removes source queries and the App tool. Disabling a source category removes it from the App tool; the App tool is omitted when no supported source remains. `--disable-rendering` leaves data queries available. `--disable-write` removes the datasource chart source and retains the read-only trace source.
+Add other categories to the comma-separated list as needed. `--disable-query` removes source queries and the App tool. Disabling a source category removes it from the App tool; the App tool is omitted when no supported source remains. `--disable-rendering` leaves data queries available. `--disable-write` keeps the trace source and restricts datasource charts to built-in Prometheus instant and range queries, unless unrestricted queries are explicitly enabled.
 
 ## Tools
 
@@ -33,6 +33,8 @@ Use the interactive App for datasource chart requests. Use image rendering for a
 The chart-specific schema is available on demand. `render_grafana_app` lists the name, with a one-line hint in the description of `toolName`. When a user asks to chart datasource data and the model needs the chart schema, the model calls `render_grafana_app` with `toolName: "query_datasource"` and empty `arguments`. The answer is a tool error that carries the schema, and the model calls again with real arguments. The server lists `save_chart` for the model and the App, as before.
 
 `query_datasource` applies Prometheus policy to `prometheus` and `grafana-*prometheus-datasource`. In unrestricted mode, other plugins, including VictoriaMetrics, receive their queries unchanged. When `--prometheus-enforced-matchers` is set and the operator does not name the categories, the server restricts `dsquery` to built-in Prometheus instant and range queries. Both direct queries and charts apply the matchers.
+
+**Migrating from the Metrics App.** With plain `--disable-write`, or enforced matchers and default categories, Beyond charts require a datasource whose resolved Grafana plugin type is exactly `prometheus`. The old Metrics App could also chart Grafana Prometheus-flavor plugins (such as `grafana-amazonprometheus-datasource`), the VictoriaMetrics plugin, and Google Cloud Monitoring (`stackdriver`). Those plugin types lose interactive Prometheus charts in restricted mode. Use `query_prometheus` for direct analysis with those datasources. A backend configured in Grafana through the built-in `prometheus` plugin still qualifies for restricted charts.
 
 The `query_datasource` view draws with the viz Renderer, which is not in the App HTML. On its first chart the App reads the Renderer resource through the host (`resources/read`) and runs it as an inline script, so the trace view never loads it. This needs a host that passes resource reads to the server (the `serverResources` host capability). Claude Desktop, Cursor and VS Code do. In a host without it, the view shows an error and keeps the link to open the query in Grafana.
 
