@@ -1108,6 +1108,7 @@ func TestTempoAttributeValuesNotes(t *testing.T) {
 	assert.Contains(t, got, "whole storage blocks")
 	assert.Contains(t, got, "'{ } | count_over_time() by (span.country)'")
 	assert.Contains(t, got, "instant query")
+	assert.NotContains(t, got, "query_tempo_metrics", "the tool is not registered under --disable-query")
 
 	got = text(map[string]any{"start": "2026-01-01T00:00:00Z", "end": "2026-01-01T01:00:00Z", "filter-query": `{ resource.service.name = "shipping" }`})
 	assert.Contains(t, got, `{ resource.service.name = \"shipping\" } | count_over_time() by (span.country)`, "the cross-check keeps the caller's filter")

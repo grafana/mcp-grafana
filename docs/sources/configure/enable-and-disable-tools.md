@@ -55,7 +55,7 @@ Refer to [Command-line flags](../command-line-flags/) for the default list.
 
 Use `--disable-<category>` to turn off a whole category (for example, `--disable-oncall`, `--disable-alerting`, `--disable-dashboard`). For every flag, read-only behavior, and TLS-related flags, refer to [Command-line flags](../command-line-flags/).
 
-Tempo tools can be disabled with `--disable-tempo` or removed from `--enabled-tools`. They also respect `--disable-query`.
+Tempo tools can be disabled with `--disable-tempo` or removed from `--enabled-tools`. With `--disable-query`, only the attribute name and value tools and the TraceQL reference stay registered.
 
 ## Run in read-only mode
 

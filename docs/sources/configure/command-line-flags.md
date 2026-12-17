@@ -364,6 +364,7 @@ The following tools aren't registered when the flag is set:
 - Google Cloud Logging: `query_cloud_logging`
 - Azure Monitor: `query_azure_log_analytics`, `query_azure_resource_graph`, `query_azure_monitor_metrics`
 - Pyroscope: `query_pyroscope`
+- Tempo: `search_tempo_traces`, `query_tempo_metrics`, `get_tempo_trace`, `diff_tempo_traces`, `query_tempo_exceptions`
 - Database Observability: `list_dbo11y_instances`, `get_dbo11y_instance`, `get_dbo11y_instance_detail`, `list_dbo11y_top_queries`, `get_dbo11y_query_detail`, `list_dbo11y_recommendations`
 - Panels: `run_panel_query`
 
