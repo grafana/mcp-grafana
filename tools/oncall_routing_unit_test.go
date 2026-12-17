@@ -130,7 +130,7 @@ func TestListOnCallEscalationChainsPublicAPI(t *testing.T) {
 			serveOnCallJSON(t, w, map[string]any{
 				"next": "http://oncall.example/api/v1/escalation_policies?page=2",
 				"results": []map[string]any{
-					{"id": "P2", "escalation_chain_id": "CH1", "position": 1, "type": "notify_persons", "important": true, "persons_to_notify": []string{"U1", "U2"}},
+					{"id": "P2", "escalation_chain_id": "CH1", "position": 4, "type": "notify_persons", "important": true, "persons_to_notify": []string{"U1", "U2"}},
 					// An OnCall that ignores the chain filter returns other chains' policies.
 					{"id": "PX", "escalation_chain_id": "OTHER", "position": 0, "type": "wait", "duration": 60},
 				},
@@ -138,7 +138,7 @@ func TestListOnCallEscalationChainsPublicAPI(t *testing.T) {
 		case "2":
 			serveOnCallJSON(t, w, map[string]any{"results": []map[string]any{
 				{"id": "P1", "escalation_chain_id": "CH1", "position": 0, "type": "wait", "duration": 300},
-				{"id": "P3", "escalation_chain_id": "CH1", "position": 2, "type": "trigger_webhook", "action_to_trigger": "W1"},
+				{"id": "P3", "escalation_chain_id": "CH1", "position": 9, "type": "trigger_webhook", "action_to_trigger": "W1"},
 			}})
 		default:
 			t.Errorf("unexpected page %q", r.URL.Query().Get("page"))
@@ -153,6 +153,7 @@ func TestListOnCallEscalationChainsPublicAPI(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, detail, 1)
 	assert.Equal(t, "Primary", detail[0].Name)
+	// OnCall's own positions have gaps (0, 4, 9); the output counts the steps.
 	assert.Equal(t, []*OnCallEscalationPolicy{
 		{ID: "P1", Position: 0, Type: "wait", DurationSeconds: 300},
 		{ID: "P2", Position: 1, Type: "notify_persons", Important: true, UserIDs: []string{"U1", "U2"}},
@@ -185,7 +186,7 @@ func TestListOnCallIntegrationsPublicAPI(t *testing.T) {
 	mux.HandleFunc("GET /api/v1/routes", func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "INT1", r.URL.Query().Get("integration_id"))
 		serveOnCallJSON(t, w, map[string]any{"results": []map[string]any{
-			{"id": "R_DEF", "integration_id": "INT1", "escalation_chain_id": "CH_DEF", "position": 1, "routing_regex": "", "routing_type": "regex", "is_the_last_route": true},
+			{"id": "R_DEF", "integration_id": "INT1", "escalation_chain_id": "CH_DEF", "position": 7, "routing_regex": "", "routing_type": "regex", "is_the_last_route": true},
 			{"id": "R1", "integration_id": "INT1", "escalation_chain_id": "CH1", "position": 0, "routing_regex": "severity=critical", "routing_type": "jinja2"},
 		}})
 	})

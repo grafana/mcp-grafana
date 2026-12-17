@@ -68,8 +68,9 @@ type OnCallEscalationChain struct {
 	Policies []*OnCallEscalationPolicy `json:"policies,omitempty"`
 }
 
-// OnCallEscalationPolicy is one step of an escalation chain. Which of the
-// optional fields is set depends on Type.
+// OnCallEscalationPolicy is one step of an escalation chain, with Position
+// its index in escalation order from 0. Which of the optional fields is set
+// depends on Type.
 type OnCallEscalationPolicy struct {
 	ID                 string   `json:"id"`
 	Position           int      `json:"position"`
@@ -181,6 +182,11 @@ func amixrListChainPolicies(client *aapi.Client, chainID string) ([]*OnCallEscal
 		}
 	}
 	sort.SliceStable(policies, func(i, j int) bool { return policies[i].Position < policies[j].Position })
+	// OnCall keeps the old numbers when a step is deleted, which leaves gaps
+	// that look like missing steps. Report the index, as the proxy path does.
+	for i, p := range policies {
+		p.Position = i
+	}
 	return policies, nil
 }
 
@@ -324,8 +330,8 @@ type OnCallIntegration struct {
 }
 
 // OnCallRoute decides which escalation chain handles an integration's alerts.
-// Routes are tried in order and the default route, which has no filtering
-// term, comes last.
+// Routes are tried in the order of Position, an index from 0, and the default
+// route, which has no filtering term, comes last.
 type OnCallRoute struct {
 	ID                string `json:"id"`
 	Position          int    `json:"position"`
@@ -451,6 +457,9 @@ func amixrListIntegrationRoutes(client *aapi.Client, integrationID string) ([]*O
 		}
 	}
 	sort.SliceStable(routes, func(i, j int) bool { return routes[i].Position < routes[j].Position })
+	for i, r := range routes {
+		r.Position = i
+	}
 	return routes, nil
 }
 

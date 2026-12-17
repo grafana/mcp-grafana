@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync/atomic"
 	"testing"
 
@@ -268,4 +269,106 @@ func TestOnCallTransportUnderOverrideRefusesRedirectOffOnCallHost(t *testing.T) 
 	_, err = client.Get(oncall.URL + "/redirect/")
 	require.ErrorContains(t, err, "grafana URL override blocked request outside selected target")
 	assert.Zero(t, thirdHits.Load())
+}
+
+// newOnCallSettingsServer serves each plugin's settings endpoint with the
+// status given in settingsStatus, where 200 returns this server as the OnCall
+// API URL, plus a public API escalation chain list. It records every request,
+// and answers any other path with 418 so a stray request fails the test.
+func newOnCallSettingsServer(t *testing.T, settingsStatus map[string]int) (context.Context, *[]string) {
+	t.Helper()
+
+	var requests []string
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, r.Method+" "+r.URL.Path)
+		for plugin, status := range settingsStatus {
+			if r.URL.Path != "/api/plugins/"+plugin+"/settings" {
+				continue
+			}
+			if status != http.StatusOK {
+				http.Error(w, "settings unavailable", status)
+				return
+			}
+			serveOnCallJSON(t, w, map[string]any{"jsonData": map[string]string{"onCallApiUrl": server.URL}})
+			return
+		}
+		if r.URL.Path == "/api/v1/escalation_chains/" {
+			serveOnCallJSON(t, w, map[string]any{"results": []map[string]any{{"id": "CH1", "name": "Primary"}}})
+			return
+		}
+		http.Error(w, "unexpected request: "+r.URL.Path, http.StatusTeapot)
+	}))
+	t.Cleanup(server.Close)
+
+	return mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{
+		URL:    server.URL,
+		APIKey: "oncall-token",
+	}), &requests
+}
+
+// Self-hosted Grafana may run the legacy grafana-oncall-app plugin, which has
+// no grafana-irm-app settings endpoint.
+func TestOnCallSettingsFallBackToLegacyPluginOn404(t *testing.T) {
+	ctx, requests := newOnCallSettingsServer(t, map[string]int{
+		"grafana-irm-app":    http.StatusNotFound,
+		"grafana-oncall-app": http.StatusOK,
+	})
+
+	chains, err := listOnCallEscalationChains(ctx, ListOnCallEscalationChainsParams{})
+	require.NoError(t, err)
+	assert.Equal(t, []*OnCallEscalationChain{{ID: "CH1", Name: "Primary"}}, chains)
+	assert.Equal(t, []string{
+		"GET /api/plugins/grafana-irm-app/settings",
+		"GET /api/plugins/grafana-oncall-app/settings",
+		"GET /api/v1/escalation_chains/",
+	}, *requests)
+}
+
+func TestOnCallSettingsPreferIRMPlugin(t *testing.T) {
+	ctx, requests := newOnCallSettingsServer(t, map[string]int{
+		"grafana-irm-app":    http.StatusOK,
+		"grafana-oncall-app": http.StatusOK,
+	})
+
+	_, err := listOnCallEscalationChains(ctx, ListOnCallEscalationChainsParams{})
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"GET /api/plugins/grafana-irm-app/settings",
+		"GET /api/v1/escalation_chains/",
+	}, *requests)
+}
+
+// Only a missing plugin falls back: a stack that has IRM but refuses the
+// lookup must report that, not quietly use another plugin's settings.
+func TestOnCallSettingsDoNotFallBackOnOtherErrors(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusInternalServerError} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			ctx, requests := newOnCallSettingsServer(t, map[string]int{
+				"grafana-irm-app":    status,
+				"grafana-oncall-app": http.StatusOK,
+			})
+
+			_, err := getOnCallURLFromSettings(ctx, mcpgrafana.GrafanaConfigFromContext(ctx))
+			require.Error(t, err)
+			assert.ErrorContains(t, err, "unexpected status code from settings API: "+strconv.Itoa(status))
+			assert.Equal(t, []string{"GET /api/plugins/grafana-irm-app/settings"}, *requests)
+		})
+	}
+}
+
+func TestOnCallSettingsNoPluginInstalled(t *testing.T) {
+	ctx, requests := newOnCallSettingsServer(t, map[string]int{
+		"grafana-irm-app":    http.StatusNotFound,
+		"grafana-oncall-app": http.StatusNotFound,
+	})
+
+	_, err := getOnCallURLFromSettings(ctx, mcpgrafana.GrafanaConfigFromContext(ctx))
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "grafana-irm-app, grafana-oncall-app")
+	assert.ErrorContains(t, err, "unexpected status code from settings API: 404")
+	assert.Equal(t, []string{
+		"GET /api/plugins/grafana-irm-app/settings",
+		"GET /api/plugins/grafana-oncall-app/settings",
+	}, *requests)
 }
