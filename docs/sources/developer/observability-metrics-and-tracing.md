@@ -90,6 +90,18 @@ histogram_quantile(0.95, sum by (backend) (rate(mcp_metric_names_response_size_b
 
 These metrics use Native Histograms, so the scraper must also support native histograms.
 
+### Datasource query metrics
+
+When [datasource query limits](../../configure/command-line-flags/#limit-concurrent-datasource-queries) are enabled, each request counts once, including batches. Metrics omit datasource UIDs, URLs, and organization IDs to bound label cardinality.
+
+| Metric | Type | Meaning |
+| --- | --- | --- |
+| `mcp_datasource_query_in_flight` | Gauge | Requests currently holding slots |
+| `mcp_datasource_query_queue_wait_seconds` | Histogram | Time queued before admission, cancellation, or timeout |
+| `mcp_datasource_query_queue_events_total` | Counter | Events by `outcome`: `queued`, `rejected` (zero wait), `queue_full`, or `timed_out` |
+
+A wait that expires increments both `queued` and `timed_out`. Count busy responses by summing only `rejected`, `queue_full`, and `timed_out`. A caller cancellation does not count as a busy response.
+
 ### Loki cost guardrail metrics
 
 When the [Loki query cost guardrail](../../configure/command-line-flags/) is enabled (`--loki-guardrail-mode` is `shadow` or `enforce`), every `query_loki_logs` call it evaluates increments exactly one of four counters:

@@ -142,10 +142,11 @@ var catalog = []category{
 	},
 	{
 		name:               "oncall",
-		description:        "OnCall: View and manage on-call schedules, shifts, teams, and users.",
-		reducedDescription: "OnCall: View on-call schedules, shifts, teams, users, and alert groups.",
+		description:        "OnCall: View and manage on-call schedules, shifts, teams, and users. View escalation chains, integrations with routes, and outgoing webhooks.",
+		reducedDescription: "OnCall: View on-call schedules, shifts, teams, users, alert groups, escalation chains, integrations with routes, and outgoing webhooks.",
 		tools: []toolSpec{
 			read(ListOnCallSchedules), read(GetOnCallShift), read(GetCurrentOnCallUsers), read(ListOnCallTeams), read(ListOnCallUsers), read(ListAlertGroups), read(GetAlertGroup),
+			read(ListOnCallEscalationChains), read(ListOnCallIntegrations), read(ListOnCallOutgoingWebhooks),
 			write(UpdateAlertGroup),
 		},
 	},
@@ -173,10 +174,15 @@ var catalog = []category{
 			withFallbacks(write(GenerateDeeplink), read(GenerateDeeplinkReadOnly)),
 		},
 	},
-	{name: "tempo", description: "Tempo: Search traces with TraceQL, compute trace-derived metrics, group exceptions from error spans, fetch and diff traces, and explore trace attributes.", tools: []toolSpec{
-		query(SearchTempoTracesTool), query(QueryTempoMetricsTool), asAppSource(query(GetTempoTraceTool)), query(DiffTempoTracesTool),
-		query(QueryTempoExceptionsTool), query(ListTempoAttributeNamesTool), query(ListTempoAttributeValuesTool), query(GetTempoTraceQLDocsTool),
-	}},
+	{
+		name:               "tempo",
+		description:        "Tempo: Search traces with TraceQL, compute trace-derived metrics, group exceptions from error spans, fetch and diff traces, and explore trace attributes.",
+		reducedDescription: "Tempo: Explore trace attribute names/values and read the TraceQL reference. Trace search and query execution are disabled.",
+		tools: []toolSpec{
+			query(SearchTempoTracesTool), query(QueryTempoMetricsTool), asAppSource(query(GetTempoTraceTool)), query(DiffTempoTracesTool),
+			query(QueryTempoExceptionsTool), read(ListTempoAttributeNamesTool), read(ListTempoAttributeValuesTool), read(GetTempoTraceQLDocsTool),
+		},
+	},
 	{
 		name:               "annotations",
 		description:        "Annotations: Create and manage dashboard annotations.",
@@ -248,7 +254,7 @@ var catalog = []category{
 		},
 	},
 	{name: "dsquery", description: "Interactive charts: For chart requests, use Grafana Beyond via render_grafana_app. Select the dedicated app source for Prometheus metrics or Tempo traces when available. For charts from query_datasource, select toolName query_datasource. For values or analysis alone, call the selected query tool directly.", tools: []toolSpec{
-		asAppSource(writeQuery(queryDatasourceValues)), asAppCompanion(write(SaveChart)), asAppCompanion(read(GetChartOptions)),
+		asAppSource(withFallbacks(writeQuery(queryDatasourceValues), query(newDatasourceValues(saveListing{restricted: true})))), asAppCompanion(write(SaveChart)), asAppCompanion(read(GetChartOptions)),
 	}},
 	{name: "plugin", description: "Plugins: Check whether Grafana plugins are installed and fetch plugin details.", tools: []toolSpec{
 		read(SearchPlugins), read(GetPlugin),

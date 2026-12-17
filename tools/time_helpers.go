@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/grafana/grafana-plugin-sdk-go/backend/gtime"
@@ -11,6 +12,17 @@ import (
 
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 )
+
+// parseUnixNanoBound recognizes the scale used by current Loki timestamps.
+// Smaller integers retain the existing gtime interpretation as milliseconds.
+func parseUnixNanoBound(value string) (time.Time, bool) {
+	const minUnixNanoMagnitude = 100_000_000_000_000_000
+	ns, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || (ns > -minUnixNanoMagnitude && ns < minUnixNanoMagnitude) {
+		return time.Time{}, false
+	}
+	return time.Unix(0, ns).UTC(), true
+}
 
 // timeParamHint returns the canonical phrase appended to time-parameter parse
 // errors. It warns callers that naive timestamps (no timezone offset) are
@@ -25,6 +37,9 @@ func timeParamHint() string {
 func parseStartTime(timeStr string) (time.Time, error) {
 	if timeStr == "" {
 		return time.Time{}, nil
+	}
+	if t, ok := parseUnixNanoBound(timeStr); ok {
+		return t, nil
 	}
 	if t, err := time.Parse(time.RFC3339Nano, timeStr); err == nil {
 		return t, nil
@@ -46,6 +61,9 @@ func parseStartTime(timeStr string) (time.Time, error) {
 func parseEndTime(timeStr string) (time.Time, error) {
 	if timeStr == "" {
 		return time.Time{}, nil
+	}
+	if t, ok := parseUnixNanoBound(timeStr); ok {
+		return t, nil
 	}
 	if t, err := time.Parse(time.RFC3339Nano, timeStr); err == nil {
 		return t, nil

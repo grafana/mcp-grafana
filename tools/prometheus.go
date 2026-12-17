@@ -98,6 +98,9 @@ type QueryPrometheusResult struct {
 }
 
 func parseTime(timeStr string) (time.Time, error) {
+	if t, ok := parseUnixNanoBound(timeStr); ok {
+		return t, nil
+	}
 	tr := gtime.TimeRange{
 		From: timeStr,
 		Now:  time.Now(),

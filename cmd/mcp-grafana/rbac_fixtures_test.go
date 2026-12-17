@@ -373,6 +373,10 @@ var rbacFixtures = map[string]rbacFixture{
 	"get_oncall_shift":         {skip: "needs a live on-call shift ID"},
 	"get_current_oncall_users": {skip: "needs a live on-call schedule ID"},
 
+	"list_oncall_escalation_chains": {args: map[string]any{}},
+	"list_oncall_integrations":      {args: map[string]any{}},
+	"list_oncall_outgoing_webhooks": {args: map[string]any{}},
+
 	"get_assertions": {args: map[string]any{"startTime": "now-1h", "endTime": "now", "entityType": "Service", "entityName": "mcp-rbac-test"}},
 
 	"list_all_roles":           {args: map[string]any{}},

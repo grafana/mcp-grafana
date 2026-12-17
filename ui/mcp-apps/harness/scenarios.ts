@@ -67,7 +67,8 @@ export function saveResult(params: URLSearchParams, name: string, args: Record<s
   }
   if (name === 'save_chart' && (args.notebookUid || args.notebookTitle)) {
     const uid = typeof args.notebookUid === 'string' ? args.notebookUid : 'nb-new';
-    const title = uid === 'nb-1' ? 'Latency investigation' : uid === 'nb-2' ? 'Error budget' : String(args.notebookTitle);
+    const knownTitles: Record<string, string> = { 'nb-1': 'Latency investigation', 'nb-2': 'Error budget' };
+    const title = knownTitles[uid] ?? String(args.notebookTitle);
     return { content: [{ type: 'text', text: `Saved to the notebook ${uid}.` }], structuredContent: {
       notebook: { uid, title, url: `http://localhost:3000/notebooks/${uid}?from=now-15m&to=now` },
       panel: { id: 1, type: 'timeseries' }, dropped: [],

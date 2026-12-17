@@ -1108,6 +1108,7 @@ func TestTempoAttributeValuesNotes(t *testing.T) {
 	assert.Contains(t, got, "whole storage blocks")
 	assert.Contains(t, got, "'{ } | count_over_time() by (span.country)'")
 	assert.Contains(t, got, "instant query")
+	assert.NotContains(t, got, "query_tempo_metrics", "the tool is not registered under --disable-query")
 
 	got = text(map[string]any{"start": "2026-01-01T00:00:00Z", "end": "2026-01-01T01:00:00Z", "filter-query": `{ resource.service.name = "shipping" }`})
 	assert.Contains(t, got, `{ resource.service.name = \"shipping\" } | count_over_time() by (span.country)`, "the cross-check keeps the caller's filter")
@@ -1205,14 +1206,17 @@ func TestTempoTools_RegistersAllTools(t *testing.T) {
 	assert.Len(t, tools, len(expectedTools))
 }
 
-func TestTempoTools_DisableQueryRegistersNothing(t *testing.T) {
+func TestTempoTools_DisableQueryKeepsDiscovery(t *testing.T) {
 	tools := listTempoTools(t, false)
-	for name := range tools {
-		assert.False(t, strings.HasPrefix(name, "search_tempo") || strings.HasPrefix(name, "query_tempo") ||
-			strings.HasPrefix(name, "get_tempo") || strings.HasPrefix(name, "diff_tempo") ||
-			strings.HasPrefix(name, "list_tempo"),
-			"no tempo tools should be registered when query disabled, found %q", name)
-	}
+	assert.Equal(t, map[string]bool{
+		"list_tempo_attribute_names":  true,
+		"list_tempo_attribute_values": true,
+		"get_tempo_traceql_docs":      true,
+	}, tools)
+
+	sel := Resolve(Policy{Categories: []string{"tempo"}, NoQuery: true})
+	require.Len(t, sel.Categories, 1)
+	assert.Contains(t, sel.Categories[0].Description, "query execution are disabled")
 }
 
 func TestTempoAPIError_499EmptyBody(t *testing.T) {

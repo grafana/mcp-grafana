@@ -105,7 +105,7 @@ func (b *openSearchBackend) Search(ctx context.Context, index, query string, sta
 	}
 
 	if isQueryDSL(query) {
-		return b.searchViaResource(ctx, index, query, startTime, endTime, limit)
+		return b.searchViaResource(ctx, query, startTime, endTime, limit)
 	}
 
 	// Determine time range
@@ -178,14 +178,16 @@ func (b *openSearchBackend) Search(ctx context.Context, index, query string, sta
 // expression such as logs-*:*, and a wider pattern than an exact name. So the
 // search is pinned to the configured index, as on /api/ds/query. The time
 // range and sort follow the plugin's own requests.
-func (b *openSearchBackend) searchViaResource(ctx context.Context, index, query string, startTime, endTime time.Time, limit int) ([]ElasticsearchDocument, error) {
+func (b *openSearchBackend) searchViaResource(ctx context.Context, query string, startTime, endTime time.Time, limit int) ([]ElasticsearchDocument, error) {
 	// The plugin expands a time-based pattern such as [logstash-]YYYY.MM.DD
 	// into the indices of the time range, which _msearch can't do.
 	if b.interval != "" {
 		return nil, fmt.Errorf("query DSL is not supported for a datasource with a time-based index pattern (%s, %q); use Lucene query syntax", b.interval, b.configuredIndex)
 	}
-	if b.configuredIndex != "" {
-		index = b.configuredIndex
+	// With no configured index there is nothing to pin the search to, and the
+	// caller's index would reach whatever the datasource credentials can read.
+	if b.configuredIndex == "" {
+		return nil, fmt.Errorf("query DSL is not supported for a datasource with no configured index; use Lucene query syntax")
 	}
 
 	body := esSearchQuery{
@@ -198,7 +200,7 @@ func (b *openSearchBackend) searchViaResource(ctx context.Context, index, query 
 		rangeEpochMillis: true,
 	}.build()
 	// Results hold whole documents, so the limit is that of /api/ds/query.
-	docs, err := executeMSearchWithLimit(ctx, b.httpClient, b.baseURL+"/api/datasources/uid/"+url.PathEscape(b.datasourceUID)+"/resources/_msearch", index, body, b.timeField, rawDocumentResponseLimit)
+	docs, err := executeMSearchWithLimit(ctx, b.httpClient, b.baseURL+"/api/datasources/uid/"+url.PathEscape(b.datasourceUID)+"/resources/_msearch", b.configuredIndex, body, b.timeField, rawDocumentResponseLimit)
 	if err != nil {
 		return nil, fmt.Errorf("querying OpenSearch: %w", err)
 	}

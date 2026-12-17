@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -12,10 +13,32 @@ import (
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 )
 
+// onCallSettingsPluginIDs are the plugins that can serve OnCall's settings, in
+// the order they are tried: IRM on Grafana Cloud, then the legacy OnCall plugin
+// that self-hosted Grafana may still run.
+var onCallSettingsPluginIDs = []string{"grafana-irm-app", "grafana-oncall-app"}
+
+// errPluginNotInstalled marks a 404 from a plugin's settings endpoint.
+var errPluginNotInstalled = errors.New("plugin not installed")
+
 // getOnCallURLFromSettings retrieves the OnCall API URL from the Grafana settings endpoint.
+// It asks each of onCallSettingsPluginIDs in turn and moves on only when a plugin
+// is not installed (404); any other failure is returned as it is.
 // Only used for the public API fallback path (when no OBO tokens are available).
 func getOnCallURLFromSettings(ctx context.Context, cfg mcpgrafana.GrafanaConfig) (string, error) {
-	settingsURL := fmt.Sprintf("%s/api/plugins/grafana-irm-app/settings", cfg.URL)
+	var err error
+	for _, pluginID := range onCallSettingsPluginIDs {
+		var oncallURL string
+		oncallURL, err = getOnCallURLFromPluginSettings(ctx, cfg, pluginID)
+		if !errors.Is(err, errPluginNotInstalled) {
+			return oncallURL, err
+		}
+	}
+	return "", fmt.Errorf("OnCall plugin not found (tried %s): %w", strings.Join(onCallSettingsPluginIDs, ", "), err)
+}
+
+func getOnCallURLFromPluginSettings(ctx context.Context, cfg mcpgrafana.GrafanaConfig, pluginID string) (string, error) {
+	settingsURL := fmt.Sprintf("%s/api/plugins/%s/settings", cfg.URL, pluginID)
 
 	req, err := http.NewRequestWithContext(ctx, "GET", settingsURL, nil)
 	if err != nil {
@@ -36,6 +59,9 @@ func getOnCallURLFromSettings(ctx context.Context, cfg mcpgrafana.GrafanaConfig)
 		_ = resp.Body.Close()
 	}()
 
+	if resp.StatusCode == http.StatusNotFound {
+		return "", fmt.Errorf("unexpected status code from settings API: %d: %w", resp.StatusCode, errPluginNotInstalled)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("unexpected status code from settings API: %d", resp.StatusCode)
 	}
@@ -186,7 +212,7 @@ var ListOnCallSchedules = mcpgrafana.MustTool(
 	mcpgrafana.WithReadOnlyHintAnnotation(true),
 	mcpgrafana.WithDestructiveHintAnnotation(false),
 	mcpgrafana.WithOpenWorldHintAnnotation(false),
-	mcpgrafana.RequiresPermissions("plugins.app:access", "grafana-irm-app.schedules:read"),
+	mcpgrafana.RequiresPermissions(onCallActions("schedules:read")...),
 )
 
 // --- Shifts ---
@@ -239,7 +265,7 @@ var GetOnCallShift = mcpgrafana.MustTool(
 	mcpgrafana.WithReadOnlyHintAnnotation(true),
 	mcpgrafana.WithDestructiveHintAnnotation(false),
 	mcpgrafana.WithOpenWorldHintAnnotation(false),
-	mcpgrafana.RequiresPermissions("plugins.app:access", "grafana-irm-app.schedules:read"),
+	mcpgrafana.RequiresPermissions(onCallActions("schedules:read")...),
 )
 
 // --- Current On-Call Users ---
@@ -310,9 +336,7 @@ var GetCurrentOnCallUsers = mcpgrafana.MustTool(
 	mcpgrafana.WithReadOnlyHintAnnotation(true),
 	mcpgrafana.WithDestructiveHintAnnotation(false),
 	mcpgrafana.WithOpenWorldHintAnnotation(false),
-	mcpgrafana.RequiresPermissions(
-		"plugins.app:access", "grafana-irm-app.schedules:read", "grafana-irm-app.user-settings:read",
-	),
+	mcpgrafana.RequiresPermissions(onCallActions("schedules:read", "user-settings:read")...),
 )
 
 // --- Teams ---
@@ -366,7 +390,7 @@ var ListOnCallTeams = mcpgrafana.MustTool(
 	mcpgrafana.WithReadOnlyHintAnnotation(true),
 	mcpgrafana.WithDestructiveHintAnnotation(false),
 	mcpgrafana.WithOpenWorldHintAnnotation(false),
-	mcpgrafana.RequiresPermissions("plugins.app:access", "grafana-irm-app.user-settings:read"),
+	mcpgrafana.RequiresPermissions(onCallActions("user-settings:read")...),
 )
 
 // --- Users ---
@@ -439,7 +463,7 @@ var ListOnCallUsers = mcpgrafana.MustTool(
 	mcpgrafana.WithReadOnlyHintAnnotation(true),
 	mcpgrafana.WithDestructiveHintAnnotation(false),
 	mcpgrafana.WithOpenWorldHintAnnotation(false),
-	mcpgrafana.RequiresPermissions("plugins.app:access", "grafana-irm-app.user-settings:read"),
+	mcpgrafana.RequiresPermissions(onCallActions("user-settings:read")...),
 )
 
 // --- Alert Groups ---
@@ -531,7 +555,7 @@ var ListAlertGroups = mcpgrafana.MustTool(
 	mcpgrafana.WithReadOnlyHintAnnotation(true),
 	mcpgrafana.WithDestructiveHintAnnotation(false),
 	mcpgrafana.WithOpenWorldHintAnnotation(false),
-	mcpgrafana.RequiresPermissions("plugins.app:access", "grafana-irm-app.alert-groups:read"),
+	mcpgrafana.RequiresPermissions(onCallActions("alert-groups:read")...),
 )
 
 type GetAlertGroupParams struct {
@@ -605,7 +629,7 @@ var GetAlertGroup = mcpgrafana.MustTool(
 	mcpgrafana.WithReadOnlyHintAnnotation(true),
 	mcpgrafana.WithDestructiveHintAnnotation(false),
 	mcpgrafana.WithOpenWorldHintAnnotation(false),
-	mcpgrafana.RequiresPermissions("plugins.app:access", "grafana-irm-app.alert-groups:read"),
+	mcpgrafana.RequiresPermissions(onCallActions("alert-groups:read")...),
 )
 
 type UpdateAlertGroupParams struct {
@@ -713,9 +737,7 @@ var UpdateAlertGroup = mcpgrafana.MustTool(
 	mcpgrafana.WithReadOnlyHintAnnotation(false),
 	mcpgrafana.WithDestructiveHintAnnotation(true),
 	mcpgrafana.WithOpenWorldHintAnnotation(false),
-	mcpgrafana.RequiresPermissions(
-		"plugins.app:access", "grafana-irm-app.alert-groups:read", "grafana-irm-app.alert-groups:write",
-	),
+	mcpgrafana.RequiresPermissions(onCallActions("alert-groups:read", "alert-groups:write")...),
 )
 
 // helpers for converting amixr pointer types

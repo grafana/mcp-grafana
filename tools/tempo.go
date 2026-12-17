@@ -728,7 +728,7 @@ func listTempoAttributeValues(ctx context.Context, args ListTempoAttributeValues
 	if (args.Start != "" || args.End != "") && !tempoResultEmpty(body, "tagValues") {
 		// Tempo picks whole blocks that overlap the range and returns every
 		// value in them, so values from just outside it show up too.
-		body = setTempoNote(body, fmt.Sprintf("Values come from whole storage blocks overlapping the time range, so some may only occur shortly outside it. To cross-check, run query_tempo_metrics on the same datasource as an instant query over the same range: '%s | count_over_time() by (%s)'.", tempoAttributeValuesSelector(args.FilterQuery), args.Name))
+		body = setTempoNote(body, fmt.Sprintf("Values come from whole storage blocks overlapping the time range, so some may only occur shortly outside it. To cross-check, run a TraceQL metrics instant query over the same range: '%s | count_over_time() by (%s)'.", tempoAttributeValuesSelector(args.FilterQuery), args.Name))
 	}
 	return tempoToolResult(tempoDefaultWindowNote(body, "tagValues", args.Start), "attribute-values", "json"), nil
 }

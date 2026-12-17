@@ -101,6 +101,7 @@ func Resolve(p Policy) Selection {
 	var sel Selection
 	var sources []mcpgrafana.Tool
 	saveListed := false
+	restrictedQueries := false
 	var companions []mcpgrafana.Tool
 	var resolved []resolvedCategory
 	for i := range catalog {
@@ -134,6 +135,9 @@ func Resolve(p Policy) Selection {
 			tool := spec.variants[picked].tool
 			if spec.kind == appSource {
 				sources = append(sources, tool)
+				if tool.Tool.Name == QueryDatasource.Tool.Name {
+					restrictedQueries = picked > 0
+				}
 			}
 			if spec.kind == appCompanion {
 				if tool.Tool.Name == SaveChart.Tool.Name {
@@ -153,7 +157,7 @@ func Resolve(p Policy) Selection {
 	viewerBuilt := !slices.Contains(p.Deny, appToolName) && len(sources) > 0 && slices.ContainsFunc(resolved, func(r resolvedCategory) bool { return r.hostsViewer })
 	save := saveListed && viewerBuilt
 	sel.Tools, sources = withListing(sel.Tools, sources, saveListing{
-		dashboard: save, notebook: save && notebookSaveListed(sel.Tools), noChartOptions: len(companions) == 0,
+		restricted: restrictedQueries, dashboard: save, notebook: save && notebookSaveListed(sel.Tools), noChartOptions: len(companions) == 0,
 		metricNames: slices.ContainsFunc(sel.Tools, func(t mcpgrafana.Tool) bool { return t.Tool.Name == ListPrometheusMetricNames.Tool.Name }),
 		labelValues: slices.ContainsFunc(sel.Tools, func(t mcpgrafana.Tool) bool { return t.Tool.Name == ListPrometheusLabelValues.Tool.Name }),
 		querySchema: slices.ContainsFunc(sel.Tools, func(t mcpgrafana.Tool) bool { return t.Tool.Name == GetQuerySchema.Tool.Name }),
@@ -171,8 +175,14 @@ func Resolve(p Policy) Selection {
 			continue
 		}
 		description := r.description
+		if r.name == "dsquery" && restrictedQueries {
+			description = "Interactive charts: Use Grafana Beyond to chart Prometheus instant and range queries with render_grafana_app (toolName query_datasource). When the user names Grafana Beyond, use it, not another chart tool. Get values directly with query_datasource."
+		}
 		if r.name == "dsquery" && !viewerBuilt {
 			description = "Data source queries: Get values directly with query_datasource."
+			if restrictedQueries {
+				description = "Data source queries: Run Prometheus instant and range queries directly with query_datasource."
+			}
 		}
 		if r.reduced && r.reducedDescription != "" {
 			description = r.reducedDescription

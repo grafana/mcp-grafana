@@ -37,7 +37,7 @@ func (s *StringOrSlice) UnmarshalJSON(data []byte) error {
 	// Try to unmarshal as an array of strings.
 	var arr []string
 	if err := json.Unmarshal(data, &arr); err != nil {
-		return fmt.Errorf("variables value must be a string or array of strings, got: %s", string(data))
+		return fmt.Errorf("value must be a string or array of strings, got: %s", string(data))
 	}
 	*s = StringOrSlice(arr)
 	return nil
