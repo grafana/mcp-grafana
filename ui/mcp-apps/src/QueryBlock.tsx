@@ -14,6 +14,8 @@ export type QueryBlockProps = {
   /** The tooltip of the chip, for example the UID when the chip shows the name. Defaults to datasource. */
   datasourceTitle?: string;
   queries: QueryBlockQuery[];
+  /** Subtle timestamp or note shown next to the datasource chip in the header. */
+  timestamp?: string;
   /** A line under the expanded queries, for example the time range and the count of series. */
   meta?: string;
   /** Asks the model about the queries. With none, the block shows no Ask in chat. */
@@ -32,11 +34,11 @@ const COPY = {
 } as const;
 
 /**
- * The queries behind a chart. Collapsed, it shows them on one line; expanded, each query as written, with its refId
- * when there are several, then the meta line. Copy puts the text of all queries on the clipboard; Ask in chat, when
- * given, asks the model about them.
+ * The queries behind a chart. Collapsed, it shows only the datasource (and optional timestamp) in a compact bar;
+ * expanded, each query as written, with its refId when there are several, then the meta line. Copy puts the text of
+ * all queries on the clipboard; Ask in chat, when given, asks the model about them.
  */
-export function QueryBlock({ datasource, datasourceTitle, queries, meta, onAsk, askBusy }: QueryBlockProps) {
+export function QueryBlock({ datasource, datasourceTitle, queries, timestamp, meta, onAsk, askBusy }: QueryBlockProps) {
   const styles = getQueryBlockStyles();
   const [expanded, setExpanded] = useState(false);
   const [copy, setCopy] = useState<keyof typeof COPY>('idle');
@@ -62,7 +64,7 @@ export function QueryBlock({ datasource, datasourceTitle, queries, meta, onAsk, 
           className={styles.iconButton}
           aria-label={expanded ? 'Collapse query' : 'Expand query'}
           aria-expanded={expanded}
-          aria-controls={bodyId}
+          aria-controls={expanded ? bodyId : undefined}
           onClick={() => setExpanded(!expanded)}
         >
           <Chevron size={14} aria-hidden="true" />
@@ -71,6 +73,7 @@ export function QueryBlock({ datasource, datasourceTitle, queries, meta, onAsk, 
           <Database size={12} aria-hidden="true" />
           <span className={styles.chipText}>{datasource}</span>
         </span>
+        {timestamp && <span className={styles.timestamp}>{timestamp}</span>}
         <Button
           variant="ghost"
           size="xs"
@@ -100,7 +103,7 @@ export function QueryBlock({ datasource, datasourceTitle, queries, meta, onAsk, 
         </span>
       </div>
 
-      {expanded ? (
+      {expanded && (
         <div id={bodyId} className={styles.queries}>
           {/* By position: a refId can be missing or repeated until the server checks the queries. */}
           {queries.map(({ refId, text }, i) => (
@@ -111,13 +114,7 @@ export function QueryBlock({ datasource, datasourceTitle, queries, meta, onAsk, 
           ))}
           {meta && <div className={styles.meta}>{meta}</div>}
         </div>
-      ) : (
-        <div id={bodyId} className={styles.preview}>
-          {queries.map((query) => oneLine(query.text)).join('  ·  ')}
-        </div>
       )}
     </section>
   );
 }
-
-const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();

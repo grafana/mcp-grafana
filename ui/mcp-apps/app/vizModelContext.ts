@@ -8,10 +8,21 @@ import { shownChart, type VizArgs, type VizResult } from './vizSpec';
  * and the absolute range of the data, the state, the error message and the message of each notice. Arguments with no
  * `from` or `to` use the defaults of the Source. `picked` is the user's pick (spec.2).
  */
-export function vizModelContext(args: VizArgs, viz: VizResult, state: RenderState, picked?: string): string {
+export function vizModelContext(
+  args: VizArgs,
+  viz: VizResult,
+  state: RenderState,
+  picked?: string,
+  savedAt?: number,
+): string {
+  let savedLine: string | undefined;
+  if (savedAt !== undefined) {
+    savedLine = savedAt > 0 ? `Saved at: ${new Date(savedAt).toISOString()}.` : 'Saved data from an earlier session.';
+  }
   const lines = [
     `The Grafana App shows a ${shownChart(viz, picked)} chart of data source ${args.datasourceUid}.`,
     ...ranges(args, viz),
+    ...(savedLine ? [savedLine] : []),
     `State: ${state.state}.`,
   ];
   if (state.error) lines.push(`Error: ${state.error.message}`);

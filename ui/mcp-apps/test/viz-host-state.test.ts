@@ -335,6 +335,115 @@ describe('saved view state (#1845)', () => {
     localStorage.setItem(`${VIEW}view-1`, '{');
     expect(mount('view-1').state.getSnapshot().viz).toEqual(fixture('result.json'));
   });
+
+  it('refreshes an old restored relative view when the host has serverTools, and clears vizRestoredAt (#1877)', async () => {
+    await changed('view-1');
+    const latest = { ...refreshed, grafanaUrl: 'https://fresh-after-restore.example' };
+    at(2);
+    const callServerTool = vi.fn(async () => ok(latest));
+    const { state, updateModelContext } = mount('view-1', callServerTool);
+    // Before handshake/refresh settles, vizRestoredAt exposes the original save time.
+    expect(state.getSnapshot().vizRestoredAt).toBe(1_800_000_000_000);
+    state.reportVizState({ state: 'ready', notices: [] }, state.getSnapshot().generation);
+    expect(updateModelContext).toHaveBeenLastCalledWith({
+      content: [{ type: 'text', text: expect.stringContaining(`Saved at: ${new Date(1_800_000_000_000).toISOString()}.`) }],
+    });
+
+    await vi.waitFor(() => expect(callServerTool).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(state.getSnapshot().vizRestoredAt).toBeUndefined());
+    expect(state.getSnapshot().viz).toEqual(latest);
+    expect(state.getSnapshot().vizChart).toBe('barchart');
+    expect(updateModelContext.mock.calls.at(-1)?.[0].content[0].text).not.toContain('Saved at:');
+  });
+
+  it('keeps vizRestoredAt and the original save time across remounts when the host has no serverTools (#1877)', async () => {
+    await changed('view-1');
+    const mountWithoutRefresh = () => {
+      const callServerTool = vi.fn(async () => ok(refreshed));
+      const updateModelContext = vi.fn(async () => ({}));
+      const app = {
+        connect: () => Promise.resolve(),
+        getHostContext: () => undefined,
+        getHostCapabilities: () => ({ updateModelContext: {} }),
+        callServerTool,
+        updateModelContext,
+      } as unknown as App & Handlers;
+      const state = createAppHostState(app);
+      app.ontoolinput?.(vizCall);
+      app.ontoolresult?.({ ...ok(fixture('result.json')), _meta: { viewUUID: 'view-1' } });
+      return { state, callServerTool, updateModelContext };
+    };
+
+    at(5);
+    const first = mountWithoutRefresh();
+    await Promise.resolve();
+    expect(first.callServerTool).not.toHaveBeenCalled();
+    expect(first.state.getSnapshot().vizRestoredAt).toBe(1_800_000_000_000);
+
+    // A second remount hours later still shows the original data save time, not the time of the first remount.
+    at(10);
+    const second = mountWithoutRefresh();
+    await Promise.resolve();
+    expect(second.callServerTool).not.toHaveBeenCalled();
+    expect(second.state.getSnapshot().vizRestoredAt).toBe(1_800_000_000_000);
+    second.state.reportVizState({ state: 'ready', notices: [] }, second.state.getSnapshot().generation);
+    expect(second.updateModelContext).toHaveBeenCalledWith({
+      content: [{ type: 'text', text: expect.stringContaining(`Saved at: ${new Date(1_800_000_000_000).toISOString()}.`) }],
+    });
+  });
+
+  it('keeps vizRestoredAt when the automatic refresh on restore fails (#1877)', async () => {
+    await changed('view-1');
+    at(2);
+    const callServerTool = vi.fn(async () => {
+      throw new Error('Host declined refresh');
+    });
+    const { state } = mount('view-1', callServerTool);
+    await vi.waitFor(() => expect(callServerTool).toHaveBeenCalledTimes(1));
+    expect(state.getSnapshot().vizRestoredAt).toBe(1_800_000_000_000);
+    expect(state.getSnapshot().viz).toEqual(refreshed);
+  });
+
+  it('treats a legacy record without dataSavedAt as unknown age and refreshes it even if savedAt is recent (#1877)', async () => {
+    const legacyNow = 1_800_000_000_000;
+    vi.spyOn(Date, 'now').mockReturnValue(legacyNow + 5_000);
+    localStorage.setItem(
+      `${VIEW}view-legacy`,
+      JSON.stringify({ savedAt: legacyNow, vizArgs: { ...fixture('args.json'), from: 'now-6h', to: 'now' }, viz: refreshed }),
+    );
+    const latest = { ...refreshed, grafanaUrl: 'https://fresh-legacy.example' };
+    const callServerTool = vi.fn(async () => ok(latest));
+    const { state, updateModelContext } = mount('view-legacy', callServerTool);
+    // Legacy savedAt must not be treated as dataSavedAt or persisted as dataSavedAt before refresh completes.
+    expect(state.getSnapshot().vizRestoredAt).toBe(0);
+    const storedBeforeRefresh = JSON.parse(localStorage.getItem(`${VIEW}view-legacy`) ?? '{}');
+    expect(storedBeforeRefresh.dataSavedAt).toBeUndefined();
+    state.reportVizState({ state: 'ready', notices: [] }, state.getSnapshot().generation);
+    expect(updateModelContext).toHaveBeenLastCalledWith({
+      content: [{ type: 'text', text: expect.stringContaining('Saved data from an earlier session.') }],
+    });
+
+    await vi.waitFor(() => expect(callServerTool).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(state.getSnapshot().vizRestoredAt).toBeUndefined());
+    const storedAfterRefresh = JSON.parse(localStorage.getItem(`${VIEW}view-legacy`) ?? '{}');
+    expect(storedAfterRefresh.dataSavedAt).toBe(legacyNow + 5_000);
+  });
+
+  it('neither marks nor refreshes a restored view with an absolute time range (#1877)', async () => {
+    const { state } = mount('view-abs');
+    await state.refreshViz({
+      id: 'r1',
+      cause: 'timeRange',
+      from: '2026-10-14T00:00:00Z',
+      to: '2026-10-14T06:00:00Z',
+    });
+    at(48);
+    const callServerTool = vi.fn(async () => ok(refreshed));
+    const restored = mount('view-abs', callServerTool);
+    await Promise.resolve();
+    expect(restored.state.getSnapshot().vizRestoredAt).toBeUndefined();
+    expect(callServerTool).not.toHaveBeenCalled();
+  });
 });
 
 describe('pickVizChart', () => {

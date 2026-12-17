@@ -37,6 +37,23 @@ export function queryMeta(args: VizArgs, viz: VizResult, timeZone?: string): str
   ].join(' · ');
 }
 
+const isRelativeBound = (bound: string | number): boolean => typeof bound === 'string' && bound.startsWith('now');
+
+/**
+ * Reports whether the effective range of `args` moves with `now` (#1877). Arguments with no `from` or `to` use the
+ * relative defaults of the Source (`now-1h` to `now`), except an instant-only query that pins an explicit absolute `to`.
+ */
+export function isRelativeRange(args: VizArgs): boolean {
+  const queries = objects(args.queries);
+  const instant = queries.length > 0 && queries.every(isInstant);
+  const to = args.to ?? constants.defaultTo.value;
+  if (instant) {
+    return isRelativeBound(to);
+  }
+  const from = args.from ?? constants.defaultFrom.value;
+  return isRelativeBound(from) || isRelativeBound(to);
+}
+
 /**
  * `Last 6 hours` for a range from `now-6h` to `now`. Any other range, for example a pick in the time picker, gives the
  * absolute range of the data (tool.14). Arguments with no `from` or `to` use the defaults of the Source (spec.17).
@@ -95,7 +112,7 @@ export function seriesCount(viz: VizResult): number {
 }
 
 /** `2026-11-18 14:05:00`, in the time zone of the host, as the time picker of the Renderer shows a range. */
-function formatTime(ms: number, timeZone?: string): string {
+export function formatTime(ms: number, timeZone?: string): string {
   let format: Intl.DateTimeFormat;
   try {
     format = dateFormat(timeZone);
