@@ -522,19 +522,17 @@ func clipLogLine(line string, maxBytes int) (string, bool) {
 	return fmt.Sprintf("%s...[clipped %d bytes]", line[:cut], len(line)-cut), true
 }
 
-// applyLogByteBudget clips long lines and keeps entries until their JSON size reaches budget.
-// The first entry is always kept. It returns the kept entries, the clipped line count and
-// whether entries were dropped.
-func applyLogByteBudget(entries []LogEntry, budget int) ([]LogEntry, int, bool) {
+// applyLogByteBudget clips long lines and keeps entries until their size in format reaches
+// budget. The first entry is always kept. It returns the kept entries, the clipped line
+// count and whether entries were dropped.
+func applyLogByteBudget(entries []LogEntry, budget int, format string) ([]LogEntry, int, bool) {
 	clipped, used := 0, 0
+	streams := map[string]bool{}
 	for i := range entries {
 		e := entries[i]
 		var cut bool
 		e.Line, cut = clipLogLine(e.Line, maxLokiLineBytes)
-		size := len(e.Line)
-		if b, err := json.Marshal(e); err == nil {
-			size = len(b)
-		}
+		size := logEntrySize(e, format, streams)
 		if i > 0 && used+size > budget {
 			return entries[:i], clipped, true
 		}
@@ -545,6 +543,47 @@ func applyLogByteBudget(entries []LogEntry, budget int) ([]LogEntry, int, bool) 
 		used += size
 	}
 	return entries, clipped, false
+}
+
+// logEntrySize is e's share of the JSON output in format. compact and loki write a stream's
+// labels once, so only the first entry of each stream pays for them.
+func logEntrySize(e LogEntry, format string, streams map[string]bool) int {
+	var entry, stream any
+	switch format {
+	case "compact":
+		entry = CompactLine{Timestamp: e.Timestamp, Line: e.Line, StructuredMetadata: e.StructuredMetadata, Parsed: e.Parsed}
+		if key := labelsKey(e.Labels); !streams[key] {
+			streams[key] = true
+			stream = CompactStream{Labels: e.Labels}
+		}
+	case "loki":
+		labels := maps.Clone(e.Labels)
+		if labels == nil {
+			labels = map[string]string{}
+		}
+		maps.Copy(labels, e.StructuredMetadata)
+		maps.Copy(labels, e.Parsed)
+		entry = [2]string{e.Timestamp, e.Line}
+		if key := labelsKey(labels); !streams[key] {
+			streams[key] = true
+			stream = lokiNativeStream{Stream: labels}
+		}
+	default:
+		entry = e
+	}
+	return jsonSize(entry) + jsonSize(stream) + 1 // +1 for the separating comma
+}
+
+// jsonSize is the length of v as JSON, 0 for nil.
+func jsonSize(v any) int {
+	if v == nil {
+		return 0
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return 0
+	}
+	return len(b)
 }
 
 // lokiBudgetHints explains a clipped or budget-cut query_loki_logs result and how to narrow it,
@@ -876,7 +915,7 @@ func queryLokiLogs(ctx context.Context, args QueryLokiLogsParams) (*QueryLokiLog
 			entries = entries[:limit]
 		}
 		if args.byteBudget > 0 {
-			entries, clipped, overBudget = applyLogByteBudget(entries, args.byteBudget)
+			entries, clipped, overBudget = applyLogByteBudget(entries, args.byteBudget, format)
 			truncated = truncated || overBudget
 		}
 	}

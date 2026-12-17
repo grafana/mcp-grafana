@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -430,7 +431,7 @@ func TestApplyLogByteBudget(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, clipped, dropped := applyLogByteBudget(tc.entries, tc.budget)
+			got, clipped, dropped := applyLogByteBudget(tc.entries, tc.budget, "full")
 			assert.Len(t, got, tc.wantLines)
 			assert.Equal(t, tc.wantClipped, clipped)
 			assert.Equal(t, tc.wantDropped, dropped)
@@ -470,4 +471,36 @@ func TestLokiBudgetHints(t *testing.T) {
 		assert.NotContains(t, got, "Rfc3339 to the last")
 		assert.Contains(t, got, "Lower limit")
 	})
+}
+
+// compact and loki write each stream's labels once, so with many labels they fill the
+// budget instead of being cut at a fraction of it.
+func TestApplyLogByteBudgetSizesPerFormat(t *testing.T) {
+	labels := map[string]string{}
+	for _, k := range []string{"app", "cluster", "container", "instance", "job", "namespace", "node", "pod", "service", "stream", "team", "zone"} {
+		labels[k] = k + "-value-0123456789"
+	}
+	budget := MaxLokiResponseBytes
+	for _, lineBytes := range []int{150, 300, 600} {
+		for _, format := range []string{"compact", "loki"} {
+			t.Run(fmt.Sprintf("%s/%dB", format, lineBytes), func(t *testing.T) {
+				entries := make([]LogEntry, 100)
+				for i := range entries {
+					entries[i] = LogEntry{Timestamp: fmt.Sprintf("17053128000000%05d", i), Line: strings.Repeat("x", lineBytes), Labels: labels}
+				}
+				kept, _, dropped := applyLogByteBudget(entries, budget, format)
+				require.True(t, dropped)
+				var out any = compactLogEntries(kept)
+				if format == "loki" {
+					native, err := newLokiNativeData("streams", kept)
+					require.NoError(t, err)
+					out = native
+				}
+				b, err := json.Marshal(out)
+				require.NoError(t, err)
+				assert.Greater(t, len(b), budget*85/100, "output uses most of the budget")
+				assert.LessOrEqual(t, len(b), budget+256, "only the format's own wrapper goes over")
+			})
+		}
+	}
 }
