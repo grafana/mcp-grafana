@@ -110,11 +110,15 @@ type GetRulesOpts struct {
 	FolderUID    string   // Filter by folder UID
 	SearchFolder string   // Search folders by full path using partial matching
 	RuleGroup    string   // Filter by exact rule group name
+	RuleUID      string   // Filter by exact rule UID
 	RuleName     string   // Search by rule name (substring match)
 	RuleType     string   // Filter by rule type (e.g. "alerting", "recording")
 	States       []string // Filter by rule state (e.g. "firing", "pending", "normal", "nodata", "error")
 	RuleLimit    int      // Maximum number of rules to return (max 200)
 	LimitAlerts  int      // Maximum number of alert instances per rule (max 200)
+	// OmitAlerts sends limit_alerts=0 when LimitAlerts <= 0 so Grafana omits
+	// alert instances instead of defaulting to unlimited (-1).
+	OmitAlerts bool
 	// IncludeInternalLabels asks Grafana to include internal labels such as
 	// rule UID and namespace UID in Prometheus-compatible responses.
 	IncludeInternalLabels bool
@@ -161,6 +165,9 @@ func (o *GetRulesOpts) queryValues() url.Values {
 	if o.RuleGroup != "" {
 		params.Set("rule_group", o.RuleGroup)
 	}
+	if o.RuleUID != "" {
+		params.Set("rule_uid", o.RuleUID)
+	}
 	if o.RuleName != "" {
 		params.Set("search.rule_name", o.RuleName)
 	}
@@ -183,6 +190,8 @@ func (o *GetRulesOpts) queryValues() url.Values {
 	}
 	if limitAlerts > 0 {
 		params.Set("limit_alerts", strconv.Itoa(limitAlerts))
+	} else if o.OmitAlerts {
+		params.Set("limit_alerts", "0")
 	}
 	if o.IncludeInternalLabels {
 		params.Set("includeInternalLabels", "true")
@@ -216,9 +225,14 @@ func (c *alertingClient) GetRules(ctx context.Context, opts *GetRulesOpts) (*rul
 		_ = resp.Body.Close() //nolint:errcheck
 	}()
 
+	// Bound the decompressed body before the JSON decoder allocates for it.
+	body, err := readResponseBody(resp.Body, defaultResponseLimitBytes)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read rules response from %s: %w", rulesEndpointPath, err)
+	}
+
 	var rulesResponse rulesResponse
-	decoder := json.NewDecoder(resp.Body)
-	if err := decoder.Decode(&rulesResponse); err != nil {
+	if err := json.Unmarshal(body, &rulesResponse); err != nil {
 		return nil, fmt.Errorf("failed to decode rules response from %s: %w", rulesEndpointPath, err)
 	}
 
