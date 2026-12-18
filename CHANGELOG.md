@@ -5,6 +5,49 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.10.0](https://github.com/grafana/mcp-grafana/compare/v2.9.0...v2.10.0) (2026-12-18)
+
+
+### Features
+
+* **apps:** add dsquery alongside rendering in explicit category lists to keep Prometheus charts, and replace QueryPrometheus with QueryDatasource when registering an App source in Go ([#1927](https://github.com/grafana/mcp-grafana/issues/1927)) ([9bfcc24](https://github.com/grafana/mcp-grafana/commit/9bfcc242f2c66c26147ff8e10d2729ec5097c4bc))
+* **apps:** put Save and Debug at the right end of the chart toolbar ([#1953](https://github.com/grafana/mcp-grafana/issues/1953)) ([e63b8a0](https://github.com/grafana/mcp-grafana/commit/e63b8a0cdbe04380bee390a401da576693e11543))
+* **apps:** recognize Prometheus histogram buckets so charts can default to a heatmap ([#1945](https://github.com/grafana/mcp-grafana/issues/1945)) ([c4a2d40](https://github.com/grafana/mcp-grafana/commit/c4a2d40d0929fa35979321a2abb4f27787ab4882))
+* **apps:** recommend interactive charts for datasource queries ([#1929](https://github.com/grafana/mcp-grafana/issues/1929)) ([d4e9d51](https://github.com/grafana/mcp-grafana/commit/d4e9d51d51f4312c6d1c14c65d72e9ecf6686b28))
+* **apps:** render Prometheus heatmaps in Grafana Beyond ([#1926](https://github.com/grafana/mcp-grafana/issues/1926)) ([078da24](https://github.com/grafana/mcp-grafana/commit/078da24e3e5b73d93e5011f76720ba2889cca3eb))
+* **apps:** retire the Metrics App source; restricted charts support built-in, Amazon, and Azure Managed Prometheus. VictoriaMetrics and Cloud Monitoring plugins lose interactive Prometheus charts in restricted mode ([#1927](https://github.com/grafana/mcp-grafana/issues/1927)) ([9bfcc24](https://github.com/grafana/mcp-grafana/commit/9bfcc242f2c66c26147ff8e10d2729ec5097c4bc))
+* **apps:** save a heatmap of histogram buckets with the queries it needs to render in Grafana ([#1953](https://github.com/grafana/mcp-grafana/issues/1953)) ([e63b8a0](https://github.com/grafana/mcp-grafana/commit/e63b8a0cdbe04380bee390a401da576693e11543))
+* **apps:** show Save at the right of the chart toolbar, before the debug report button ([#1954](https://github.com/grafana/mcp-grafana/issues/1954)) ([fecfc56](https://github.com/grafana/mcp-grafana/commit/fecfc56a8e3528c9d31e5ea35f51f30aea96154f))
+* **dashboard:** `save_chart` creates new dashboards as drafts when the org has draft mode on ([#1888](https://github.com/grafana/mcp-grafana/issues/1888)) ([8dcc02f](https://github.com/grafana/mcp-grafana/commit/8dcc02fb212164b39ca86ec5e6334a9ae539693f))
+* **dashboard:** `save_chart` keeps a draft dashboard a draft when it adds a panel ([#1888](https://github.com/grafana/mcp-grafana/issues/1888)) ([8dcc02f](https://github.com/grafana/mcp-grafana/commit/8dcc02fb212164b39ca86ec5e6334a9ae539693f))
+* **datasource:** let operators limit concurrent datasource queries and choose how to handle excess requests ([#1918](https://github.com/grafana/mcp-grafana/issues/1918)) ([d9facb6](https://github.com/grafana/mcp-grafana/commit/d9facb6a603dccaa98c7a412afd665da88e095a9))
+* **dsquery:** chart and query Prometheus in read-only mode ([#1922](https://github.com/grafana/mcp-grafana/issues/1922)) ([db83813](https://github.com/grafana/mcp-grafana/commit/db83813563ceae0278b678a3430bf499ed3d1aaa))
+* **oncall:** add tools for escalation chains, integrations and outgoing webhooks ([#1939](https://github.com/grafana/mcp-grafana/issues/1939)) ([7f492ae](https://github.com/grafana/mcp-grafana/commit/7f492aea9866f048fc186c92914e7f9ed9d6009d))
+* **oncall:** support self-hosted Grafana running the legacy grafana-oncall-app plugin ([#1939](https://github.com/grafana/mcp-grafana/issues/1939)) ([7f492ae](https://github.com/grafana/mcp-grafana/commit/7f492aea9866f048fc186c92914e7f9ed9d6009d))
+* **run_panel_query:** run Zabbix metrics, item ID and multi-metric table panels ([#1941](https://github.com/grafana/mcp-grafana/issues/1941)) ([5f67894](https://github.com/grafana/mcp-grafana/commit/5f67894aa274feff953639f8c9737edddc599ea5))
+
+
+### Bug Fixes
+
+* **apps:** keep the iframe stable when opening the time picker ([#1928](https://github.com/grafana/mcp-grafana/issues/1928)) ([7aeeade](https://github.com/grafana/mcp-grafana/commit/7aeeade7f6265fb6ab19f59f218d3324f0f2fff4))
+* **dashboard:** keep a dashboard's folder on a full-JSON save without folderUid ([#1944](https://github.com/grafana/mcp-grafana/issues/1944)) ([955c88b](https://github.com/grafana/mcp-grafana/commit/955c88b303e1804d4f873b82f5dbb152ad5b7377))
+* **dsquery:** chart Amazon and Azure Managed Prometheus in read-only mode ([#1973](https://github.com/grafana/mcp-grafana/issues/1973)) ([f0aea27](https://github.com/grafana/mcp-grafana/commit/f0aea273cbccd2c2b99094c0b13e361f3e971334))
+* **elasticsearch:** accept real index names on OpenSearch datasources with a time-based index pattern ([#1963](https://github.com/grafana/mcp-grafana/issues/1963)) ([e8e8ebd](https://github.com/grafana/mcp-grafana/commit/e8e8ebd9739c6616995a8af6c932fe2e785066e7))
+* **elasticsearch:** refuse OpenSearch Query DSL on a datasource with no configured index ([#1937](https://github.com/grafana/mcp-grafana/issues/1937)) ([e45fa67](https://github.com/grafana/mcp-grafana/commit/e45fa6711a3995890126d37e8c04ed5cb99e6fcf))
+* **incident:** list_incidents takes a cursor and returns nextCursor, so callers can get past the first page ([#1950](https://github.com/grafana/mcp-grafana/issues/1950)) ([2374d1b](https://github.com/grafana/mcp-grafana/commit/2374d1b7623ebf707f26f2e8166e2e24d4670921))
+* **install:** extract the Windows zip with the built-in tar ([#1969](https://github.com/grafana/mcp-grafana/issues/1969)) ([8f2be00](https://github.com/grafana/mcp-grafana/commit/8f2be007a9383e97a622b5036a75abd68c14de6f))
+* **loki:** query_loki_logs keeps its output under a byte budget, clipping long lines and saying how to narrow the query ([#1940](https://github.com/grafana/mcp-grafana/issues/1940)) ([bc81f5c](https://github.com/grafana/mcp-grafana/commit/bc81f5c6ecb3e6daf3df267a1401eafd9a7de0fb))
+* **navigation:** build generate_deeplink links with more than one value for a dashboard variable ([#1956](https://github.com/grafana/mcp-grafana/issues/1956)) ([1a2c046](https://github.com/grafana/mcp-grafana/commit/1a2c0468ba859c1eaa53a389beaca33aefa665fd))
+* **run_panel_query:** SQL and Elasticsearch panels use the data source's min time interval ([#1895](https://github.com/grafana/mcp-grafana/issues/1895)) ([30a7353](https://github.com/grafana/mcp-grafana/commit/30a735375ac73eed29d0cf294bdc5e6820d5aa20))
+* **runpanelquery:** fill $__interval with the Prometheus query step in run_panel_query, as Grafana does ([#1688](https://github.com/grafana/mcp-grafana/issues/1688)) ([15898ef](https://github.com/grafana/mcp-grafana/commit/15898efc8cde736ef7fba8bd558a9b459a6ddfdc))
+* send the Host header from GRAFANA_EXTRA_HEADERS to Grafana ([#1968](https://github.com/grafana/mcp-grafana/issues/1968)) ([1729b9e](https://github.com/grafana/mcp-grafana/commit/1729b9e8db51673407ae495fa9add78c6f669cad))
+* **tempo:** don't point to query_tempo_metrics from list_tempo_attribute_values, and document which Tempo tools --disable-query removes ([#1960](https://github.com/grafana/mcp-grafana/issues/1960)) ([4e80298](https://github.com/grafana/mcp-grafana/commit/4e8029896c9e4e98ae86b65080c20ac0171dc168))
+* **tempo:** keep tempo attribute discovery and get_tempo_traceql_docs available under --disable-query ([#1955](https://github.com/grafana/mcp-grafana/issues/1955)) ([85acb60](https://github.com/grafana/mcp-grafana/commit/85acb60efd4d519146dda025846d452110535a83))
+* **tempo:** keep the caller's filter in the list_tempo_attribute_values cross-check hint ([#1938](https://github.com/grafana/mcp-grafana/issues/1938)) ([df5b1ae](https://github.com/grafana/mcp-grafana/commit/df5b1ae2d7d374b6c771268863ee8074af893bb8))
+* **tempo:** leave query_tempo_metrics step unset when omitted so Tempo keeps its default resolution, require a whole-millisecond step and reject it on instant queries ([#1938](https://github.com/grafana/mcp-grafana/issues/1938)) ([df5b1ae](https://github.com/grafana/mcp-grafana/commit/df5b1ae2d7d374b6c771268863ee8074af893bb8))
+* **tempo:** say when a trace search on Grafana 12.3+ returned partial results ([#1961](https://github.com/grafana/mcp-grafana/issues/1961)) ([b3286a8](https://github.com/grafana/mcp-grafana/commit/b3286a8e8bc0426929e9adae154b01397ac3b90b))
+* **time:** query_loki_logs accepts the timestamps it returns as start and end times ([#1951](https://github.com/grafana/mcp-grafana/issues/1951)) ([36dafa8](https://github.com/grafana/mcp-grafana/commit/36dafa8c6fb891805bf4e281a874a95d27ba14f3))
+
 ## [2.9.0](https://github.com/grafana/mcp-grafana/compare/v2.8.0...v2.9.0) (2026-12-16)
 
 
