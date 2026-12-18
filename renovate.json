@@ -3,7 +3,8 @@
         "github>grafana/grafana-renovate-config//presets/base",
         "github>grafana/grafana-renovate-config//presets/automerge",
         "github>grafana/grafana-renovate-config//presets/labels",
-        "github>grafana/grafana-renovate-config//presets/npm"
+        "github>grafana/grafana-renovate-config//presets/npm",
+        "helpers:pinGitHubActionDigests"
     ],
     "extends": [
         "config:best-practices",

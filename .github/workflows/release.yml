@@ -14,7 +14,7 @@ jobs:
       id-token: write # Keyless cosign signing of the checksums file
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@v6.1.0
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -45,7 +45,7 @@ jobs:
       # Go, goreleaser, cosign, syft, Node and pnpm, as pinned in mise.toml and
       # mise.lock.
       - name: Set up mise
-        uses: ./.github/actions/setup-mise
+        uses: $/.github/actions/setup-mise
         with:
           # Do not use any caches when creating a release.
           cache: false
@@ -91,10 +91,10 @@ jobs:
       url: https://pypi.org/p/mcp-grafana
     steps:
       - name: Checkout
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        uses: actions/checkout@v6.1.0
 
       - name: Set up mise
-        uses: ./.github/actions/setup-mise
+        uses: $/.github/actions/setup-mise
         with:
           cache: false
           tools: go uv
@@ -115,6 +115,6 @@ jobs:
             --readme README.md
 
       - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        uses: pypa/gh-action-pypi-publish@v1.14.3
         with:
           skip-existing: true

@@ -22,7 +22,7 @@ runs:
     # cosign and syft at the versions pinned in mise.toml, without caches as
     # this signs a release.
     - name: Install cosign and syft
-      uses: ./.github/actions/setup-mise
+      uses: $/.github/actions/setup-mise
       with:
         cache: "false"
         tools: cosign syft
