@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/grafana/mcp-grafana/v2/tools/sql"
 	"github.com/stretchr/testify/assert"
@@ -407,4 +408,18 @@ func TestVariableInterpolatorMatchesGrafana(t *testing.T) {
 		}
 	}
 	assert.Zero(t, mismatches, "mismatches out of %d cases", len(golden.Cases))
+}
+
+// get_dashboard_panel_queries doesn't read the datasource, so the panel's
+// queryType is all it has to tell a Flux query from InfluxQL.
+func TestPreparePanelExpressionInfluxDBDialect(t *testing.T) {
+	in := newVariableInterpolator(templateVariableValues{"host": {"a", "b"}, "one": {"a.1"}}, map[string]bool{"host": true, "one": true})
+	from := time.Date(2024, 1, 15, 10, 0, 0, 0, time.UTC)
+	query := `r.host == "$one" or r.host == "$host"`
+
+	flux := influxDBPanelDialect(map[string]interface{}{"queryType": "flux"}, nil)
+	assert.Equal(t, `r.host == "a.1" or r.host == "{a,b}"`, preparePanelExpression(in, query, "influxdb", flux, from, from.Add(time.Hour), intervalOptions{}))
+
+	influxQL := influxDBPanelDialect(map[string]interface{}{}, nil)
+	assert.Equal(t, `r.host == "(a\.1)" or r.host == "(a|b)"`, preparePanelExpression(in, query, "influxdb", influxQL, from, from.Add(time.Hour), intervalOptions{}))
 }
