@@ -286,23 +286,51 @@ func formatClickHouse(values []string, list bool) string {
 	return "'" + strings.Join(values, "','") + "'"
 }
 
-// influxDBRegexCharacters are the characters Grafana's escapeRegex escapes.
-var influxDBRegexCharacters = regexp.MustCompile(`[\\^$*+?.()|[\]{}/]`)
-
 // formatInfluxDB formats an unformatted reference as the InfluxDB plugin's
-// interpolateQueryExpr does for InfluxQL and Flux. A multi-value selection,
+// interpolateQueryExpr does for InfluxQL and SQL. A multi-value selection,
 // which Grafana passes as an array even with one value, becomes a regex
-// group, (a|b), each value regex-escaped, for /^$host$/ to match every
-// selected value; any other value is inserted raw.
+// group, (a|b), each value regex-escaped, wherever it appears in the query.
+// Any other value is inserted raw; the plugin escapes it inside a regex
+// literal, which, as before, is not done here.
 func formatInfluxDB(values []string, list bool) string {
 	if !list {
 		return firstTemplateVariableValue(values)
 	}
 	escaped := make([]string, len(values))
 	for i, value := range values {
-		escaped[i] = influxDBRegexCharacters.ReplaceAllString(value, `\${0}`)
+		escaped[i] = grafanaRegexMetacharacters.ReplaceAllString(value, `\${0}`)
 	}
 	return "(" + strings.Join(escaped, "|") + ")"
+}
+
+// formatInfluxDBFlux formats an unformatted reference in a Flux query. The
+// plugin replaces Flux variables with no format function, so Grafana's glob
+// fallback applies: {a,b} for several values, the bare value otherwise.
+func formatInfluxDBFlux(values []string, _ bool) string {
+	return formatTemplateVariable(values, "glob")
+}
+
+// influxDBPanelDialect is the query language the InfluxDB plugin formats a
+// panel's variables for: the datasource's jsonData.version, which is what the
+// plugin reads, else the panel's queryType, else InfluxQL.
+func influxDBPanelDialect(target map[string]interface{}, jsonData interface{}) string {
+	settings, _ := jsonData.(map[string]interface{})
+	if version := safeString(settings, "version"); version != "" {
+		return strings.ToLower(version)
+	}
+	if queryType := safeString(target, "queryType"); queryType != "" {
+		return strings.ToLower(queryType)
+	}
+	return InfluxDBDialectInfluxQL
+}
+
+// formatForPanel is formatForDatasource with the InfluxDB dialect applied.
+func formatForPanel(datasourceType, influxDBDialect string) datasourceFormat {
+	f := formatForDatasource(datasourceType)
+	if strings.EqualFold(datasourceType, InfluxDBDatasourceType) && influxDBDialect == InfluxDBDialectFlux {
+		f.unformatted = formatInfluxDBFlux
+	}
+	return f
 }
 
 // prometheusRegularEscape is Grafana's classic escaping of a single-value

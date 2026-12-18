@@ -314,6 +314,13 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 			nativePrometheus = ds.Type == "prometheus"
 		}
 	}
+	if datasourceJSONData == nil && datasourceUID != "" && strings.EqualFold(datasourceType, InfluxDBDatasourceType) &&
+		mcpgrafana.GrafanaClientFromContext(ctx) != nil {
+		// The datasource's query language decides how the plugin formats variables.
+		if ds, err := datasource.ByUID(ctx, datasourceUID); err == nil && ds.Type == InfluxDBDatasourceType {
+			datasourceJSONData = ds.JSONData
+		}
+	}
 	panelData.Interval = panelData.Interval.withLowerLimit(interp, datasourceType, datasourceJSONData)
 	if err := interp.checkAllSelections(references, datasourceType); err != nil {
 		return nil, err
@@ -330,7 +337,7 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 		// get no local substitution.
 		options = options.withExecutionStep(ctx, startTime, endTime)
 	}
-	query := preparePanelExpression(interp, panelData.Query, datasourceType, startTime, endTime, options)
+	query := preparePanelExpression(interp, panelData.Query, datasourceType, influxDBPanelDialect(panelData.RawTarget, datasourceJSONData), startTime, endTime, options)
 
 	// Route to appropriate datasource and execute query
 	var results interface{}
