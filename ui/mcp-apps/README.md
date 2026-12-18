@@ -25,7 +25,7 @@ and pinned upstream basic-host sandbox/CSP server. `pnpm run dev:components`
 retains the standalone React component gallery on port 5186. Legacy `host.html`
 and `localhost.html` links redirect to the shared host (start `pnpm run dev` first).
 The old localhost preview's automatic `drive` actions are replaced by Playwright
-journeys; Prometheus fixture selection remains available through `?scenario=metrics&fixture=...`.
+journeys.
 
 ## Use the shell
 
@@ -84,14 +84,9 @@ than a running total.
 
 ECharts features are registered once, in `src/viz/echartsSetup.ts`.
 
-## Metrics app
+## Prometheus charts
 
-`render_grafana_app` with `toolName: "query_prometheus"` renders the source query's result. `query_prometheus` returns data without opening a view and handles refresh requests from an existing App. The visualization is derived from the
-response shape and the inferred unit rather than chosen by the model: a range
-query is a time series, an instant query over several series is ranked bars, and
-a single value is a stat — or a bullet when the unit bounds it. Alternatives that
-suit the same data appear as a toggle. Refresh re-runs the query through the
-host's MCP session, and selecting a window sends the agent a follow-up question.
+Use `render_grafana_app` with `toolName: "query_datasource"` to chart Prometheus data in Grafana Beyond. For analysis, `query_prometheus` continues to return values directly.
 
 Host state lives in `app/appHostState.ts` and is created with the `App`,
 before React renders: a host may deliver `tool-input` and `tool-result` before

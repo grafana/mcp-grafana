@@ -110,7 +110,7 @@ const openView = async (resource: Awaited<ReturnType<typeof read>>) => {
     const stale = staleOptions(params);
     if (stale && refreshAttempts++ === 0) return stale.error;
     if (params.get('refresh') === 'fail' || (params.get('refresh') === 'fail-once' && refreshAttempts++ === 0)) return { content: [{ type: 'text', text: 'The data source did not answer.' }], isError: true };
-    return withSave(params, refreshResult(value.name));
+    return withSave(params, refreshResult());
   };
   const ready = new Promise<void>(resolve => { bridge.oninitialized = () => { record('initialized'); resolve(); }; });
   // contentWindow is a WindowProxy whose identity survives navigation. Listen before

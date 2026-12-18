@@ -116,6 +116,7 @@ func (dt *disabledTools) policy() tools.Policy {
 		}
 	}
 	p.ReadOnly = dt.write
+	p.RestrictDatasourceQueries = dt.matcherRestrictedDsquery
 	p.NoQuery = dt.query
 	p.Allow = append(dt.flagAllow(), dt.fileAllow...)
 	p.Deny = dt.deny()
@@ -136,7 +137,8 @@ func (dt *disabledTools) flagAllow() []string {
 const defaultEnabledTools = "search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,dsquery,examples,snapshot,plugin,api,config,provisioning,docs,user"
 
 type disabledTools struct {
-	enabledTools string
+	matcherRestrictedDsquery bool
+	enabledTools             string
 
 	writeToolOverrides string
 
@@ -957,17 +959,16 @@ func (hsc httpSecurityConfig) policy(addresses ...string) mcpgrafana.HostOriginP
 }
 
 func (dt *disabledTools) restrictedDatasourceQueries() bool {
-	return dt.write && !slices.Contains(dt.flagAllow(), "query_datasource") && !slices.Contains(dt.fileAllow, "query_datasource")
+	return dt.matcherRestrictedDsquery || (dt.write && !slices.Contains(dt.flagAllow(), "query_datasource") && !slices.Contains(dt.fileAllow, "query_datasource"))
 }
 
-// keepPrometheusEnforcement disables unrestricted dsquery by default when matchers are set.
-// Restricted datasource queries enforce the matchers and remain available.
+// With default categories, keep only matcher-aware Prometheus datasource queries.
 func (dt *disabledTools) keepPrometheusEnforcement(matchers string, categoriesSet bool) {
 	if matchers == "" || categoriesSet || dt.dsquery || dt.restrictedDatasourceQueries() {
 		return
 	}
-	dt.dsquery = true
-	slog.Info("dsquery is off: datasource queries can reach plugins outside the native Prometheus policy. Name dsquery in --enabled-tools to turn it on.")
+	dt.matcherRestrictedDsquery = true
+	slog.Info("dsquery restricted to built-in Prometheus queries because enforced matchers are set")
 }
 
 // warnPrometheusEnforcementBypasses logs, at startup, every enabled tool through

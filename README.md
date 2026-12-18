@@ -1661,7 +1661,7 @@ How it works:
 > `--enable-write-tools` names `ask_assistant`), and Database Observability
 > tools with `--disable-dbo11y`. In particular,
 > `render_grafana_app` can send unfiltered Prometheus queries through its
-> unrestricted `query_datasource` source. In read-only mode the restricted source stays enabled and applies the matchers. `--disable-dsquery` closes that source, but does not
+> unrestricted `query_datasource` source. With enforced matchers and default categories, the server selects the restricted source for direct queries and charts. `--disable-dsquery` closes that source, but does not
 > disable server-side panel rendering. Existing dashboard snapshots can also
 > contain unrestricted data; use `--disable-snapshot` when that matters.
 

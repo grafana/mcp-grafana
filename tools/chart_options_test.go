@@ -89,7 +89,8 @@ func TestResolveListsNoDsqueryWithoutChartOptions(t *testing.T) {
 	for i, tool := range sel.Tools {
 		names[i] = tool.Tool.Name
 	}
-	assert.Contains(t, names, "render_grafana_app")
+	assert.NotContains(t, names, "render_grafana_app")
+	assert.Contains(t, names, "query_prometheus")
 	assert.NotContains(t, names, "get_chart_options")
 	assert.NotContains(t, names, "save_chart")
 	assert.False(t, sel.vizRenderer, "render_grafana_app does not list query_datasource")

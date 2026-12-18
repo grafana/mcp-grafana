@@ -2,7 +2,7 @@ import registry from '@grafana/viz-contract/registry/notices.json';
 import type { App } from '@modelcontextprotocol/ext-apps';
 
 import type { RefreshRequest } from '../renderer/renderer.js';
-import { extractToolPayload } from './parsePrometheusResult';
+import { extractToolPayload } from './toolPayload';
 import { parseVizResult, type VizArgs, type VizNotice, type VizResult } from './vizSpec';
 
 type CallResult = Awaited<ReturnType<App['callServerTool']>>;

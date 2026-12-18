@@ -38,9 +38,12 @@ func runDatasourceTool(t *testing.T, tool mcpgrafana.Tool, arguments, response s
 		// Only data source prom has a name; other lookups, and the frontend settings, are not found.
 		switch r.URL.Path {
 		case "/api/ds/query":
-		case "/api/datasources/uid/sql", "/api/datasources/uid/custom":
+		case "/api/datasources/uid/sql", "/api/datasources/uid/custom", "/api/datasources/uid/amazon", "/api/datasources/uid/vm":
 			uid := strings.TrimPrefix(r.URL.Path, "/api/datasources/uid/")
-			kind := map[string]string{"sql": "postgres", "custom": "custom-plugin"}[uid]
+			kind := map[string]string{
+				"sql": "postgres", "custom": "custom-plugin",
+				"amazon": "grafana-amazonprometheus-datasource", "vm": victoriaMetricsDatasourceType,
+			}[uid]
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = fmt.Fprintf(w, `{"uid":%q,"type":%q}`, uid, kind)
 			return
@@ -616,6 +619,19 @@ func TestRestrictedPrometheusBatch(t *testing.T) {
 			result, posted, err := runDatasourceTool(t, tool, fmt.Sprintf(`{"datasourceUid":%q,"queries":[{"refId":"A","expr":"up"}]}`, uid), dsQueryResponse)
 			require.True(t, err != nil || result.IsError)
 			require.Nil(t, posted)
+		}
+		for _, uid := range []string{"vm", "cloud"} {
+			for _, cfg := range []mcpgrafana.GrafanaConfig{{}, {PrometheusEnforcedMatchers: matchers}} {
+				args := fmt.Sprintf(`{"datasourceUid":%q,"queries":[{"refId":"A","expr":"up"}]}`, uid)
+				result, posted, err := runDatasourceTool(t, tool, args, dsQueryResponse, cfg)
+				if err != nil {
+					require.ErrorContains(t, err, "read-only queries require a resolved Prometheus datasource")
+				} else {
+					require.True(t, result.IsError)
+					require.Contains(t, result.Content[0].(*mcp.TextContent).Text, "read-only queries require a resolved Prometheus datasource")
+				}
+				require.Nil(t, posted)
+			}
 		}
 		// A Grafana Prometheus flavor is accepted, keeps its own plugin type in the target, and gets the matchers.
 		for _, ds := range []string{`"datasource":{"uid":"amp"},`, `"datasource":{"uid":"amp","type":"prometheus"},`, `"datasource":{"uid":"amp","type":"grafana-amazonprometheus-datasource"},`, ``} {

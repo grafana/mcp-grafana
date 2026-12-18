@@ -7,7 +7,6 @@ this same entry point and host implementation.
 
 - `host.ts`: sandbox bootstrap, bridge callbacks, controls, and diagnostics.
 - `scenarios.ts`: deterministic tool input/result delivery and refresh fixtures.
-- `metricsFixtures.ts`: synthetic Prometheus examples for interactive exploration.
 - `vite.config.ts`: real Go MCP catalog and resource proxy.
 - `basic-host/`: pinned, hash-verified upstream sandbox and HTTP CSP server.
 
