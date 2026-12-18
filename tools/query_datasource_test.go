@@ -52,6 +52,10 @@ func runDatasourceTool(t *testing.T, tool mcpgrafana.Tool, arguments, response s
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"uid":"prom","name":"Prometheus","type":"prometheus"}`))
 			return
+		case "/api/datasources/uid/lookalike":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"uid":"lookalike","type":"grafana-foo-bar-prometheus-datasource"}`))
+			return
 		case "/api/datasources/uid/amp":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"uid":"amp","name":"Amazon Managed Prometheus","type":"grafana-amazonprometheus-datasource"}`))
@@ -608,7 +612,7 @@ func TestRestrictedPrometheusBatch(t *testing.T) {
 		require.Equal(t, false, target["instant"])
 		require.Equal(t, true, target["range"])
 		require.Equal(t, map[string]any{"uid": "prom", "type": "prometheus"}, target["datasource"])
-		for _, uid := range []string{"sql", "custom", "cloud", "unknown"} {
+		for _, uid := range []string{"sql", "custom", "cloud", "lookalike", "unknown"} {
 			result, posted, err := runDatasourceTool(t, tool, fmt.Sprintf(`{"datasourceUid":%q,"queries":[{"refId":"A","expr":"up"}]}`, uid), dsQueryResponse)
 			require.True(t, err != nil || result.IsError)
 			require.Nil(t, posted)
