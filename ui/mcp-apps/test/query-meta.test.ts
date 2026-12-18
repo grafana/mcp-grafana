@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 
-import { queryMeta, rangeLabel, seriesCount } from '../app/queryMeta';
+import { isRelativeRange, queryMeta, rangeLabel, seriesCount } from '../app/queryMeta';
 import { parseVizArgs, parseVizResult, type VizArgs, type VizResult } from '../app/vizSpec';
 import { readVizFixture as read } from './vizFixtures';
 
@@ -95,5 +95,20 @@ describe('seriesCount', () => {
 
   it('counts nothing in results with no frames', () => {
     expect(seriesCount(result({ A: { error: 'bad query' }, B: null, C: { frames: [{}] } }))).toBe(0);
+  });
+});
+
+describe('isRelativeRange (#1877)', () => {
+  it('classifies relative and absolute time ranges', () => {
+    expect(isRelativeRange(args)).toBe(true);
+    const { from: _from, to: _to, ...untimed } = args;
+    expect(isRelativeRange(untimed as VizArgs)).toBe(true);
+    expect(isRelativeRange({ ...args, from: '2026-10-14T00:00:00Z', to: 'now' })).toBe(true);
+    expect(isRelativeRange({ ...args, from: '2026-10-14T00:00:00Z', to: '2026-10-14T06:00:00Z' })).toBe(false);
+    expect(isRelativeRange({ ...args, from: 1_700_000_000_000, to: 1_700_003_600_000 })).toBe(false);
+    const instantPinned = withQuery({ instant: true });
+    delete instantPinned.from;
+    instantPinned.to = '2026-10-14T06:00:00Z';
+    expect(isRelativeRange(instantPinned)).toBe(false);
   });
 });

@@ -23,11 +23,11 @@ function stubClipboard(writeText: (text: string) => Promise<void>, execCommand =
 }
 
 describe('QueryBlock', () => {
-  it('shows the queries on one line, and each as written when expanded', () => {
+  it('shows only the datasource collapsed, and each query as written when expanded', () => {
     render(<QueryBlock datasource="prometheus" queries={queries} />);
     const block = screen.getByRole('region', { name: 'Query' });
     expect(block.textContent).toContain('prometheus');
-    expect(block.textContent).toContain('sum by (handler) ( rate(http_requests_total[5m]) )  ·  up');
+    expect(block.textContent).not.toContain('rate(http_requests_total[5m])');
     expect(block.querySelector('pre')).toBeNull();
 
     const toggle = screen.getByRole('button', { name: 'Expand query' });
@@ -40,6 +40,13 @@ describe('QueryBlock', () => {
     ]);
     expect(screen.getByText('A')).toBeTruthy();
     expect(screen.getByText('B')).toBeTruthy();
+  });
+
+  it('shows the optional timestamp next to the datasource in both collapsed and expanded states', () => {
+    render(<QueryBlock datasource="prometheus" queries={queries} timestamp="Queried on 2026-10-14 15:30:05" />);
+    expect(screen.getByText('Queried on 2026-10-14 15:30:05')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Expand query' }));
+    expect(screen.getAllByText('Queried on 2026-10-14 15:30:05')).toHaveLength(1);
   });
 
   it('shows the data source in the chip, with its own tooltip when given', () => {

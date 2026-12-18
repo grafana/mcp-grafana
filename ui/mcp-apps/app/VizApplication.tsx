@@ -13,7 +13,7 @@ import { DebugReport, DebugReportPlaceholder } from './DebugReport';
 import { SaveChart } from './SaveChart';
 import { VizMessageError } from './VizMessageError';
 import { vizQueryMessageText } from './vizMessage';
-import { queryMeta } from './queryMeta';
+import { formatTime, queryMeta } from './queryMeta';
 import { type SaveResult, saveKinds, savedTarget } from './vizSave';
 import type { Renderer } from './loadRenderer';
 import { buildVizSpec, shownChart, type VizArgs, type VizSpec, vizCharts, vizDatasourceLabel } from './vizSpec';
@@ -75,10 +75,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
   const chart = viz ? shownChart(viz, vizChart) : undefined;
   const charts = viz ? vizCharts(viz) : [];
   const queries = useMemo(() => (vizArgs ? queryTexts(vizArgs) : []), [vizArgs]);
-  const meta = useMemo(
-    () => (vizArgs && viz ? queryMeta(vizArgs, viz, timeZone) : undefined),
-    [vizArgs, viz, timeZone],
-  );
+  const meta = useMemo(() => (vizArgs && viz ? queryMeta(vizArgs, viz, timeZone) : undefined), [vizArgs, viz, timeZone]);
   // The last state of the Renderer. GrafanaApplication remounts this view for each call, which clears it.
   const [renderState, setRenderState] = useState<RenderState['state']>();
   // The handle of the Renderer, for the image of the chart. RendererView sets it.
@@ -170,6 +167,13 @@ export function VizApplication({ host }: { host: AppHostState }) {
     }
   }
   const controls = !!viz && !state.isError && !loadFailure;
+  let restoredTimestamp: string | undefined;
+  if (state.vizRestoredAt !== undefined) {
+    restoredTimestamp =
+      state.vizRestoredAt > 0
+        ? `Queried on ${formatTime(state.vizRestoredAt, timeZone)}`
+        : 'Saved data from an earlier session';
+  }
   let feedback: McpAppFeedback | undefined = imageFeedback ?? messageFeedback ?? saveFeedback;
   if (state.isError) {
     feedback = { tone: 'error', message: state.status };
@@ -184,8 +188,8 @@ export function VizApplication({ host }: { host: AppHostState }) {
       product="Grafana"
       layout="wide"
       colorMode={colorMode}
-      // Until the arguments arrive, the card shows the status; then the query block leads the view. Errors go to the
-      // feedback banner; repeating them here reads as a stutter.
+      // Until the arguments arrive, the card shows the status; then the chart and query block take over. Errors go to
+      // the feedback banner; repeating them here reads as a stutter.
       summary={
         vizArgs
           ? undefined
@@ -193,16 +197,6 @@ export function VizApplication({ host }: { host: AppHostState }) {
       }
       feedback={feedback}
     >
-      {vizArgs && (
-        <QueryBlock
-          datasource={vizDatasourceLabel(vizArgs, viz)}
-          datasourceTitle={vizArgs.datasourceUid}
-          queries={queries}
-          meta={meta}
-          onAsk={askQuery}
-          askBusy={messageSending}
-        />
-      )}
       {spec && !loadFailure ? (
         <RendererView
           spec={spec}
@@ -225,6 +219,17 @@ export function VizApplication({ host }: { host: AppHostState }) {
           handle={renderHandle}
         />
       ) : null}
+      {vizArgs && (
+        <QueryBlock
+          datasource={vizDatasourceLabel(vizArgs, viz)}
+          datasourceTitle={vizArgs.datasourceUid}
+          queries={queries}
+          timestamp={restoredTimestamp}
+          meta={meta}
+          onAsk={askQuery}
+          askBusy={messageSending}
+        />
+      )}
       {controls &&
         chart &&
         charts.length > 1 &&

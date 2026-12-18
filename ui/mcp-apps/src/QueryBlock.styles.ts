@@ -27,7 +27,7 @@ export const getQueryBlockStyles = () => {
       background: 'var(--mcp-app-shell-content-surface)',
     }),
 
-    header: css({ display: 'flex', alignItems: 'center', gap: spacing[1], minWidth: 0 }),
+    header: css({ display: 'flex', alignItems: 'center', gap: spacing[2], minWidth: 0 }),
 
     /** An icon-only ghost Button. */
     iconButton: css({ flex: 'none', width: spacing[6], padding: 0 }),
@@ -43,6 +43,7 @@ export const getQueryBlockStyles = () => {
       padding: `2px ${spacing[2]}`,
       borderRadius: borderRadius.md,
       border: `${borderWidth.thin} solid ${colors.line.border}`,
+      background: colors.surface.background,
       color: colors.interactive.mutedForeground,
       fontSize: typography.fontSize.ui.sm,
     }),
@@ -55,13 +56,14 @@ export const getQueryBlockStyles = () => {
       fontWeight: typography.fontWeight.medium,
     }),
 
-    /** The collapsed block: the queries on one line, cut at the edge. */
-    preview: css({
-      ...code,
+    /** Subtle timestamp or note next to the datasource chip in the header. */
+    timestamp: css({
+      minWidth: 0,
       overflow: 'hidden',
       textOverflow: 'ellipsis',
       whiteSpace: 'nowrap',
       color: colors.interactive.mutedForeground,
+      fontSize: typography.fontSize.ui.sm,
     }),
 
     queries: css({ display: 'flex', flexDirection: 'column', gap: spacing[2], minWidth: 0 }),

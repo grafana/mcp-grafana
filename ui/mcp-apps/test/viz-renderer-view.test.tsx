@@ -432,11 +432,13 @@ describe('chart picker', () => {
 describe('query block', () => {
   const expr = 'sum by (handler) (rate(grafana_http_request_duration_seconds_count[5m]))';
 
-  it('leads the view with the query of the arguments, and no summary card', async () => {
+  it('shows the datasource in the collapsed query block below the chart, and no summary card', async () => {
     view();
     await waitFor(() => expect(renderer.render).toHaveBeenCalled());
     const block = screen.getByRole('region', { name: 'Query' });
-    expect(block.textContent).toBe(`lgtm-prometheus${expr}`);
+    expect(block.textContent).toBe('lgtm-prometheus');
+    fireEvent.click(screen.getByRole('button', { name: 'Expand query' }));
+    expect(block.textContent).toContain(expr);
     expect(screen.getByRole('article', { name: 'Grafana' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Query result' })).toBeNull();
   });
@@ -448,9 +450,12 @@ describe('query block', () => {
     expect(screen.getByText('Last 15 minutes · 17 series')).toBeTruthy();
   });
 
-  it('shows the query while the result is on its way', () => {
+  it('shows the query block while the result is on its way', () => {
     view(vi.fn(), true, false);
-    expect(screen.getByRole('region', { name: 'Query' }).textContent).toContain(expr);
+    const block = screen.getByRole('region', { name: 'Query' });
+    expect(block.textContent).toContain('lgtm-prometheus');
+    fireEvent.click(screen.getByRole('button', { name: 'Expand query' }));
+    expect(block.textContent).toContain(expr);
     expect(screen.getByText('Waiting for query results…')).toBeTruthy();
     expect(renderer.render).not.toHaveBeenCalled();
   });
