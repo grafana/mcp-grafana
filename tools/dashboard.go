@@ -413,7 +413,7 @@ type UpdateDashboardParams struct {
 	Operations []PatchOperation `json:"operations,omitempty" jsonschema:"description=Array of patch operations for targeted updates. More efficient than full dashboard JSON for small changes. Common paths: '$.templating.list/-' to add a variable\\, '$.annotations.list/-' to add a saved dashboard annotation query/definition\\, '$.panels[0].targets[0].expr' to replace a panel query. v2 paths: '$.elements.<name>.spec.title'\\, '$.variables/-'\\, '$.layout.spec.items/-'."`
 
 	// Common parameters
-	FolderUID string `json:"folderUid,omitempty" jsonschema:"description=The UID of the dashboard's folder"`
+	FolderUID string `json:"folderUid,omitempty" jsonschema:"description=The UID of the dashboard's folder. Omit to keep an existing dashboard in its folder"`
 	Message   string `json:"message,omitempty" jsonschema:"description=Set a commit message for the version history"`
 	Overwrite bool   `json:"overwrite,omitempty" jsonschema:"description=Overwrite the dashboard if it exists. Otherwise create one"`
 	UserID    int64  `json:"userId,omitempty" jsonschema:"description=ID of the user making the change"`
@@ -507,22 +507,11 @@ func updateDashboardWithPatches(ctx context.Context, args UpdateDashboardParams)
 	// accidental mutation by patch operations (classic v1 dashboards only).
 	origID := dashboardMap["id"]
 
-	// Apply each patch operation. The JSONPath engine is schema-agnostic, so
-	// the same code patches both classic v1 bodies and v2 specs; only the paths
-	// differ (e.g. $.panels[0].title vs $.elements.<name>.spec.title).
-	for i, op := range args.Operations {
-		switch op.Op {
-		case "replace", "add":
-			if err := applyJSONPath(dashboardMap, op.Path, op.Value, false); err != nil {
-				return nil, fmt.Errorf("operation %d (%s at %s): %w", i, op.Op, op.Path, err)
-			}
-		case "remove":
-			if err := applyJSONPath(dashboardMap, op.Path, nil, true); err != nil {
-				return nil, fmt.Errorf("operation %d (%s at %s): %w", i, op.Op, op.Path, err)
-			}
-		default:
-			return nil, fmt.Errorf("operation %d: unsupported operation '%s'", i, op.Op)
-		}
+	// The JSONPath engine is schema-agnostic, so the same code patches both
+	// classic v1 bodies and v2 specs; only the paths differ (e.g.
+	// $.panels[0].title vs $.elements.<name>.spec.title).
+	if err := applyPatchOperations(dashboardMap, args.Operations); err != nil {
+		return nil, err
 	}
 
 	// Grafana rejects direct writes to Git Sync managed dashboards; commit the
@@ -965,6 +954,26 @@ func createOrUpdateDashboardV2(ctx context.Context, args UpdateDashboardParams) 
 		createdUID = k8sNestedString(created, "metadata", "name")
 	}
 	return postDashboardOKBodyFromK8s(created, createdUID), nil
+}
+
+// applyPatchOperations applies replace, add and remove operations to obj in
+// order. Callers sort the operations with sortArrayRemovesDescending first.
+func applyPatchOperations(obj map[string]interface{}, operations []PatchOperation) error {
+	for i, op := range operations {
+		switch op.Op {
+		case "replace", "add":
+			if err := applyJSONPath(obj, op.Path, op.Value, false); err != nil {
+				return fmt.Errorf("operation %d (%s at %s): %w", i, op.Op, op.Path, err)
+			}
+		case "remove":
+			if err := applyJSONPath(obj, op.Path, nil, true); err != nil {
+				return fmt.Errorf("operation %d (%s at %s): %w", i, op.Op, op.Path, err)
+			}
+		default:
+			return fmt.Errorf("operation %d: unsupported operation '%s'", i, op.Op)
+		}
+	}
+	return nil
 }
 
 // sortArrayRemovesDescending reorders remove operations on the same array

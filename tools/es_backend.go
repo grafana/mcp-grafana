@@ -453,6 +453,12 @@ func esTimestamp(v interface{}) string {
 // executeMSearch runs an Elasticsearch-compatible _msearch request and converts hits to documents.
 func executeMSearch(ctx context.Context, client *http.Client, url string, index string,
 	searchQuery map[string]interface{}, timeField string) ([]ElasticsearchDocument, error) {
+	return executeMSearchWithLimit(ctx, client, url, index, searchQuery, timeField, defaultResponseLimitBytes)
+}
+
+// executeMSearchWithLimit is like executeMSearch but allows overriding the response size limit.
+func executeMSearchWithLimit(ctx context.Context, client *http.Client, url string, index string,
+	searchQuery map[string]interface{}, timeField string, responseLimit int64) ([]ElasticsearchDocument, error) {
 	header := map[string]interface{}{
 		"index":              index,
 		"ignore_unavailable": true,
@@ -491,7 +497,7 @@ func executeMSearch(ctx context.Context, client *http.Client, url string, index 
 		return nil, fmt.Errorf("elasticsearch API returned status code %d: %s", resp.StatusCode, string(bodyBytes))
 	}
 
-	bodyBytes, err := readResponseBody(resp.Body, defaultResponseLimitBytes)
+	bodyBytes, err := readResponseBody(resp.Body, responseLimit)
 	if err != nil {
 		return nil, fmt.Errorf("reading response body: %w", err)
 	}
@@ -550,6 +556,13 @@ type esSearchQuery struct {
 	// sortFormat optionally sets the "format" on the time field sort clause,
 	// e.g. "epoch_nanos_int" for Quickwit nanosecond timestamps.
 	sortFormat string
+	// sortUnmappedType optionally sets the "unmapped_type" on the time field
+	// sort clause, so an index of the pattern without the time field doesn't
+	// fail its shard, e.g. "boolean" as the OpenSearch plugin does.
+	sortUnmappedType string
+	// rangeEpochMillis sends the time range as epoch milliseconds with
+	// "format": "epoch_millis", whatever format the time field is mapped with.
+	rangeEpochMillis bool
 }
 
 // build constructs the Elasticsearch query DSL JSON
@@ -573,6 +586,9 @@ func (q esSearchQuery) buildSortField() map[string]string {
 	}
 	if q.sortFormat != "" {
 		sortField["format"] = q.sortFormat
+	}
+	if q.sortUnmappedType != "" {
+		sortField["unmapped_type"] = q.sortUnmappedType
 	}
 	return sortField
 }
@@ -619,12 +635,19 @@ func (q esSearchQuery) buildRangeClause() map[string]interface{} {
 	if q.startTime.IsZero() && q.endTime.IsZero() {
 		return nil
 	}
+	bound := func(t time.Time) interface{} { return t.Format(time.RFC3339) }
+	if q.rangeEpochMillis {
+		bound = func(t time.Time) interface{} { return t.UnixMilli() }
+	}
 	rangeQuery := map[string]interface{}{}
 	if !q.startTime.IsZero() {
-		rangeQuery["gte"] = q.startTime.Format(time.RFC3339)
+		rangeQuery["gte"] = bound(q.startTime)
 	}
 	if !q.endTime.IsZero() {
-		rangeQuery["lte"] = q.endTime.Format(time.RFC3339)
+		rangeQuery["lte"] = bound(q.endTime)
+	}
+	if q.rangeEpochMillis {
+		rangeQuery["format"] = "epoch_millis"
 	}
 	return map[string]interface{}{
 		"range": map[string]interface{}{

@@ -128,8 +128,107 @@ func TestConvertToolKnownArgumentsMatchSchema(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, result.IsError, "every schema-declared property must pass the unknown-args check")
 
-	result, err = handler(ctx, newCallToolRequest("embedded", map[string]any{"data_source_uid": "x", "start_rfc3339": "now"}))
+	result, err = handler(ctx, newCallToolRequest("embedded", map[string]any{"data_source_uid": "x", "begin_rfc_3339": "now"}))
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	assert.True(t, result.IsError)
+
+	// A respelling of a declared property is resolved rather than rejected.
+	result, err = handler(ctx, newCallToolRequest("embedded", map[string]any{"data_source_uid": "x", "start_rfc3339": "now"}))
+	require.NoError(t, err)
+	assert.False(t, result.IsError)
+}
+
+func TestResolveArgumentAliases(t *testing.T) {
+	props := func(names ...string) map[string]any {
+		m := make(map[string]any, len(names))
+		for _, n := range names {
+			m[n] = nil
+		}
+		return m
+	}
+	tempoTrace := props("datasourceUid", "end", "focus_span_id", "start", "trace_id")
+	tempoSearch := props("datasourceUid", "end", "limit", "query", "spss", "start")
+	tempoValues := props("datasourceUid", "end", "filter-query", "name", "start")
+	lokiLogs := props("datasourceUid", "direction", "endRfc3339", "format", "limit", "logql", "queryType", "startRfc3339", "stepSeconds")
+	lokiValues := props("datasourceUid", "endRfc3339", "labelName", "matcher", "startRfc3339")
+	promValues := props("datasourceUid", "endRfc3339", "labelName", "limit", "matches", "projectName", "startRfc3339")
+	promQuery := props("datasourceUid", "endTime", "expr", "projectName", "queryType", "startTime", "stepSeconds")
+
+	for _, tc := range []struct {
+		name  string
+		props map[string]any
+		args  []string
+		want  []string // sorted argument names after resolution
+	}{
+		// Every alias below was sent by a model in an observability benchmark.
+		{"traceId", tempoTrace, []string{"traceId"}, []string{"trace_id"}},
+		{"traceID", tempoTrace, []string{"traceID", "datasourceUid"}, []string{"datasourceUid", "trace_id"}},
+		{"traceql", tempoSearch, []string{"traceql"}, []string{"query"}},
+		{"filter-query on search", tempoSearch, []string{"filter-query"}, []string{"query"}},
+		{"Rfc3339 on tempo", tempoSearch, []string{"startRfc3339", "endRfc3339"}, []string{"end", "start"}},
+		{"attributeName", tempoValues, []string{"attributeName"}, []string{"name"}},
+		{"attribute", tempoValues, []string{"attribute"}, []string{"name"}},
+		{"startTime on loki", lokiLogs, []string{"startTime", "endTime"}, []string{"endRfc3339", "startRfc3339"}},
+		{"query_type", lokiLogs, []string{"query_type"}, []string{"queryType"}},
+		{"expr on loki", lokiLogs, []string{"expr"}, []string{"logql"}},
+		{"step is not stepSeconds", lokiLogs, []string{"step"}, []string{"step"}},
+		{"label", lokiValues, []string{"label"}, []string{"labelName"}},
+		{"name", lokiValues, []string{"name"}, []string{"labelName"}},
+		{"metric", promValues, []string{"metric"}, []string{"matches"}},
+		{"metricName", promValues, []string{"metricName"}, []string{"matches"}},
+		{"metricMatch", promValues, []string{"metricMatch"}, []string{"matches"}},
+		{"path", props("endpoint", "headers", "jq", "method"), []string{"path"}, []string{"endpoint"}},
+		{"nameRegex", props("datasourceUid", "regex", "limit"), []string{"nameRegex"}, []string{"regex"}},
+		{"Rfc3339 on prometheus query", promQuery, []string{"startRfc3339", "query"}, []string{"expr", "startTime"}},
+		{"datasource_uid", promQuery, []string{"datasource_uid"}, []string{"datasourceUid"}},
+		{"datasourceUID", promQuery, []string{"datasourceUID"}, []string{"datasourceUID"}}, // case-only: decoded as is
+		{"uid is not datasourceUid", promQuery, []string{"uid"}, []string{"uid"}},
+		{"datasource", promQuery, []string{"datasource"}, []string{"datasourceUid"}},
+		{"from and to", tempoSearch, []string{"from", "to"}, []string{"end", "start"}},
+
+		// Left alone for the unknown-argument check.
+		{"unrelated", tempoSearch, []string{"foo"}, []string{"foo"}},
+		{"metric is not a Loki stream selector", lokiValues, []string{"metric"}, []string{"metric"}},
+		{"target already set", tempoTrace, []string{"trace_id", "traceId"}, []string{"traceId", "trace_id"}},
+		{"two guesses for one property", tempoTrace, []string{"traceId", "id"}, []string{"id", "traceId"}},
+		{"ambiguous target", props("start", "startTime"), []string{"from"}, []string{"from"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := map[string]any{}
+			for _, a := range tc.args {
+				args[a] = "v"
+			}
+			resolveArgumentAliases(args, tc.props)
+			got := make([]string, 0, len(args))
+			for k := range args {
+				got = append(got, k)
+			}
+			assert.ElementsMatch(t, tc.want, got)
+		})
+	}
+}
+
+func TestConvertToolAcceptsArgumentAliases(t *testing.T) {
+	type params struct {
+		TraceID string   `json:"trace_id"`
+		Start   string   `json:"start"`
+		Tags    []string `json:"tags"`
+		Big     int64    `json:"big"`
+	}
+	var got params
+	_, handler, err := ConvertTool("alias_tool", "d", func(ctx context.Context, p params) (string, error) {
+		got = p
+		return "ok", nil
+	})
+	require.NoError(t, err)
+
+	request := &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
+		Name:      "alias_tool",
+		Arguments: json.RawMessage(`{"traceId":"abc","startRfc3339":"now-1h","tags":"x","big":9007199254740993}`),
+	}}
+	result, err := handler(context.Background(), request)
+	require.NoError(t, err)
+	require.False(t, result.IsError, "%v", result.Content)
+	assert.Equal(t, params{TraceID: "abc", Start: "now-1h", Tags: []string{"x"}, Big: 9007199254740993}, got)
 }

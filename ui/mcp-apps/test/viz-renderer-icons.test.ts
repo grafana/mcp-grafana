@@ -21,7 +21,11 @@ const NOT_IN_JSDOM = ['unicons/times', 'unicons/link', 'unicons/comment-alt'];
 const UNUSED = ['unicons/angle-double-left', 'unicons/angle-double-right', 'unicons/clipboard-alt', 'unicons/copy'];
 
 // Icons that the Renderer shows in states no fixture set reaches: an info notice and loading.
-const NOT_IN_FIXTURES = ['unicons/info-circle', 'unicons/spinner'];
+const NOT_IN_FIXTURES = [
+  'unicons/info-circle', 'unicons/spinner',
+  // Table column controls are absent from the chart fixtures.
+  'unicons/arrow-down', 'unicons/arrow-up', 'unicons/ellipsis-v', 'unicons/eye', 'unicons/filter', 'unicons/text-fields',
+];
 
 const global = globalThis as Record<string, unknown>;
 

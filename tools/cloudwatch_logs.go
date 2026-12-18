@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -253,6 +254,11 @@ func (c *cloudWatchClient) runLogsQuery(parent context.Context, args QueryCloudW
 		// so it doesn't keep holding one of the account's concurrent query slots.
 		stopCtx, stopCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer stopCancel()
+		// Only this server-created cleanup may skip admission. A saturated
+		// datasource must still be able to stop a running CloudWatch query.
+		cfg := mcpgrafana.GrafanaConfigFromContext(stopCtx)
+		cfg.DatasourceLimiter = nil
+		stopCtx = mcpgrafana.WithGrafanaConfig(stopCtx, cfg)
 		query["subtype"] = "StopQuery"
 		_, _ = doDSQuery(stopCtx, httpClient, c.baseURL, dsQueryPayload(from, to, query))
 	}()
@@ -283,6 +289,7 @@ func (c *cloudWatchClient) runLogsQuery(parent context.Context, args QueryCloudW
 			finished = true
 			return frames, nil
 		case "Running", "Scheduled", "":
+			mcpgrafana.ProgressFromContext(parent).Report(parent, fmt.Sprintf("CloudWatch Logs query status: %s", cmp.Or(status, "pending")))
 		default:
 			finished = true
 			return nil, fmt.Errorf("CloudWatch Logs query finished with status %s", status)

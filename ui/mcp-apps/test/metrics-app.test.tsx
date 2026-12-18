@@ -1,10 +1,9 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { parsePrometheusResult } from '../app/parsePrometheusResult';
+import type { ParsedMetrics } from '../src/metrics/pickViz';
 import { RenderMetricsApp } from '../src/metrics/RenderMetricsApp';
 import { Table } from '../src/viz/Table';
-import { matrixSingleSeries, vectorSingleUnbounded } from './metricsFixtures';
 
 // jsdom has no canvas or ResizeObserver; the chart itself is not under test here.
 vi.mock('../src/viz/useEChart', () => ({
@@ -14,7 +13,17 @@ vi.mock('../src/viz/useEChart', () => ({
 afterEach(cleanup);
 
 // A single unbounded value renders as a stat, which needs no chart engine.
-const result = (exploreUrl?: string) => ({ ...parsePrometheusResult(vectorSingleUnbounded)!, exploreUrl });
+const result = (exploreUrl?: string): ParsedMetrics => ({
+  resultType: 'vector',
+  series: [{ labels: { __name__: 'go_goroutines', job: 'grafana' }, points: [[1760000000000, 1403]] }],
+  warnings: [],
+  exploreUrl,
+});
+const timeseries: ParsedMetrics = {
+  resultType: 'matrix',
+  series: [{ labels: { __name__: 'go_memstats_alloc_bytes' }, points: [[1760000000000, 100], [1760000060000, 200]] }],
+  warnings: [],
+};
 
 describe('RenderMetricsApp', () => {
   it('offers the derived view and its alternatives, and lets the user switch', () => {
@@ -80,7 +89,6 @@ describe('RenderMetricsApp', () => {
 
   it('puts Refresh in the control row, between the picker and range selection', () => {
     const onRefresh = vi.fn();
-    const timeseries = parsePrometheusResult(matrixSingleSeries)!;
     const { rerender } = render(
       <RenderMetricsApp result={timeseries} colorMode="light" onRefresh={onRefresh} onSelectRange={() => {}} />
     );
@@ -104,7 +112,6 @@ describe('RenderMetricsApp', () => {
   });
 
   it('arms range selection from an icon button and explains what to do next', () => {
-    const timeseries = parsePrometheusResult(matrixSingleSeries)!;
     render(<RenderMetricsApp result={timeseries} colorMode="light" onSelectRange={() => {}} />);
 
     const toggle = screen.getByRole('button', { name: 'Ask about a time window' });
@@ -148,7 +155,7 @@ describe('RenderMetricsApp', () => {
     fireEvent.click(screen.getByRole('option', { name: 'Bar' }));
     expect(screen.getByRole('button', { name: 'Bar' })).toBeTruthy();
 
-    rerender(<RenderMetricsApp result={parsePrometheusResult(matrixSingleSeries)!} colorMode="light" />);
+    rerender(<RenderMetricsApp result={timeseries} colorMode="light" />);
     expect(screen.getByRole('button', { name: 'Time series' })).toBeTruthy();
   });
 });

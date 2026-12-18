@@ -373,6 +373,10 @@ var rbacFixtures = map[string]rbacFixture{
 	"get_oncall_shift":         {skip: "needs a live on-call shift ID"},
 	"get_current_oncall_users": {skip: "needs a live on-call schedule ID"},
 
+	"list_oncall_escalation_chains": {args: map[string]any{}},
+	"list_oncall_integrations":      {args: map[string]any{}},
+	"list_oncall_outgoing_webhooks": {args: map[string]any{}},
+
 	"get_assertions": {args: map[string]any{"startTime": "now-1h", "endTime": "now", "entityType": "Service", "entityName": "mcp-rbac-test"}},
 
 	"list_all_roles":           {args: map[string]any{}},
@@ -400,7 +404,7 @@ var rbacFixtures = map[string]rbacFixture{
 
 	"query_datasource":                {args: map[string]any{"datasourceUid": rbacPrometheusUID, "queries": []map[string]any{{"refId": "A", "expr": "vector(1)", "instant": true}}}},
 	"query_prometheus":                {args: map[string]any{"datasourceUid": rbacPrometheusUID, "expr": "vector(1)", "endTime": "now", "queryType": "instant"}},
-	"render_grafana_app":              {args: map[string]any{"toolName": "query_prometheus", "arguments": map[string]any{"datasourceUid": rbacPrometheusUID, "expr": "vector(1)", "endTime": "now", "queryType": "instant"}}},
+	"render_grafana_app":              {args: map[string]any{"toolName": "query_datasource", "arguments": map[string]any{"datasourceUid": rbacPrometheusUID, "queries": []map[string]any{{"refId": "A", "expr": "vector(1)", "instant": true}}}}},
 	"query_prometheus_histogram":      {args: map[string]any{"datasourceUid": rbacPrometheusUID, "metric": "mcp_rbac_test", "percentile": 95, "endTime": "now"}},
 	"list_prometheus_label_names":     {args: map[string]any{"datasourceUid": rbacPrometheusUID, "limit": 1}},
 	"list_prometheus_label_values":    {args: map[string]any{"datasourceUid": rbacPrometheusUID, "labelName": "__name__", "limit": 1}},

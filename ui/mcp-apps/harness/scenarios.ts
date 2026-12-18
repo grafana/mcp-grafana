@@ -1,4 +1,3 @@
-import { instantResult, bucketResult, toolResult } from './metricsFixtures';
 import type { AppBridge } from '@modelcontextprotocol/ext-apps/app-bridge';
 import args from '@grafana/viz-contract/fixtures/prometheus-line/args.json';
 import result from '@grafana/viz-contract/fixtures/prometheus-line/result.json';
@@ -14,11 +13,17 @@ const smokeSpecs = import.meta.glob('../node_modules/@grafana/viz-contract/fixtu
   eager: true, import: 'default',
 }) as Record<string, VizSpec>;
 
+// With `set`, the default scenario has the args.json and the result.json of that fixture set.
+const setFiles = import.meta.glob('../node_modules/@grafana/viz-contract/fixtures/*/{args,result}.json', { import: 'default' });
+const setFile = (set: string, file: string) => {
+  const load = setFiles[`../node_modules/@grafana/viz-contract/fixtures/${set}/${file}.json`];
+  if (!load) throw new Error(`Missing fixture: ${set}/${file}.json`);
+  return load() as Promise<typeof result>;
+};
+
 export const chartNames = Object.keys(smokeSpecs).map(path => path.split('/smoke-')[1].split('/')[0]).sort();
 
-let refreshes = 0;
-export function refreshResult(name: string) {
-  if (name === 'query_prometheus') return toolResult(++refreshes);
+export function refreshResult() {
   return { content: [], structuredContent: { ...result, panel: { ...result.panel, title: 'Refreshed request rate' } } };
 }
 
@@ -62,7 +67,8 @@ export function saveResult(params: URLSearchParams, name: string, args: Record<s
   }
   if (name === 'save_chart' && (args.notebookUid || args.notebookTitle)) {
     const uid = typeof args.notebookUid === 'string' ? args.notebookUid : 'nb-new';
-    const title = uid === 'nb-1' ? 'Latency investigation' : uid === 'nb-2' ? 'Error budget' : String(args.notebookTitle);
+    const knownTitles: Record<string, string> = { 'nb-1': 'Latency investigation', 'nb-2': 'Error budget' };
+    const title = knownTitles[uid] ?? String(args.notebookTitle);
     return { content: [{ type: 'text', text: `Saved to the notebook ${uid}.` }], structuredContent: {
       notebook: { uid, title, url: `http://localhost:3000/notebooks/${uid}?from=now-15m&to=now` },
       panel: { id: 1, type: 'timeseries' }, dropped: [],
@@ -87,18 +93,6 @@ if (scenario === 'go') {
   } };
   await bridge.sendToolInput({ arguments: arguments_ });
   await bridge.sendToolResult(await callGo({ name: 'render_grafana_app', arguments: arguments_ }));
-} else if (scenario === 'metrics') {
-  const fixture = params.get('fixture');
-  const expressions: Record<string, string> = {
-    bounded1: 'node_memory_utilisation_ratio', boundedN: 'node_filesystem_used_ratio',
-    instantN: 'topk(3, http_requests_total)', single: 'go_goroutines',
-    buckets: 'rate(http_request_duration_seconds_bucket[5m])',
-  };
-  await bridge.sendToolInput({ arguments: { toolName: 'query_prometheus', arguments: {
-    expr: fixture ? (expressions[fixture] ?? fixture) : 'node_load1',
-    datasourceUid: 'grafanacloud-prom', queryType: fixture && fixture !== 'buckets' ? 'instant' : 'range',
-  } } });
-  await bridge.sendToolResult(fixture === 'buckets' ? bucketResult() : fixture ? instantResult(fixture) : toolResult());
 } else if (scenario.startsWith('panel')) {
   await bridge.sendToolResult(scenario === 'panel-error' ? {
     content: [{ type: 'text', text: 'Panel rendering failed: fixture error' }], isError: true,
@@ -122,8 +116,10 @@ if (scenario === 'go') {
   await bridge.sendToolResult({ content: [], structuredContent: { ...trace, spans: trace.spans.slice(0, 4) } });
 } else {
   // schema: a call with no arguments, which the server answers with the schema of the tool as a tool error.
-  await bridge.sendToolInput({ arguments: { toolName: 'query_datasource', arguments: scenario === 'schema' ? {} : staleOptions(params)?.args ?? args } });
-  const payload = structuredClone(result);
+  const set = params.get('set');
+  const setArgs = set ? await setFile(set, 'args') : undefined;
+  await bridge.sendToolInput({ arguments: { toolName: 'query_datasource', arguments: scenario === 'schema' ? {} : setArgs ?? staleOptions(params)?.args ?? args } });
+  const payload = structuredClone(set ? await setFile(set, 'result') : result);
   if (scenario === 'empty') payload.data.results.A.frames = [];
   await bridge.sendToolResult(scenario === 'error' || scenario === 'schema'
     ? { content: [{ type: 'text', text: scenario === 'schema' ? 'Schema of arguments: {}' : 'Data source unavailable' }], isError: true }

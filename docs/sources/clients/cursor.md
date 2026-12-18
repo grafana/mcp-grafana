@@ -15,10 +15,10 @@ aliases:
 
 This guide helps you set up the `mcp-grafana` server for Cursor.
 
-## Prerequisites
+## Before you begin
 
 - Cursor IDE installed
-- Grafana 9.0+ with a service account token
+- Grafana 9.0 or later with a service account token
 - `mcp-grafana` binary in your PATH
 
 ## Configuration
@@ -32,7 +32,9 @@ Two options for configuration location:
 
 ### Add using the UI
 
-1. Open Cursor Settings -> **Tools & Integrations**
+To add the server from Cursor's settings:
+
+1. Open Cursor Settings > **Tools & Integrations**
 2. Click **New MCP Server**
 3. This opens `~/.cursor/mcp.json` for editing
 
@@ -48,7 +50,7 @@ Create or edit `~/.cursor/mcp.json`:
       "args": [],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
@@ -56,6 +58,8 @@ Create or edit `~/.cursor/mcp.json`:
 ```
 
 ### Docker configuration
+
+To run the server in Docker, use this configuration. The `-t stdio` argument overrides the image's default SSE transport:
 
 ```json
 {
@@ -66,6 +70,8 @@ Create or edit `~/.cursor/mcp.json`:
         "run",
         "--rm",
         "-i",
+        "--add-host",
+        "host.docker.internal:host-gateway",
         "-e",
         "GRAFANA_URL",
         "-e",
@@ -76,39 +82,36 @@ Create or edit `~/.cursor/mcp.json`:
       ],
       "env": {
         "GRAFANA_URL": "http://host.docker.internal:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
 }
 ```
+
+The `--add-host` arguments map `host.docker.internal` to your machine on Linux with Docker Engine. Drop them if you use Docker Desktop or connect to a remote Grafana instance.
 
 ## Debug mode
 
-```json
-{
-  "mcpServers": {
-    "grafana": {
-      "command": "mcp-grafana",
-      "args": ["-debug"],
-      "env": {
-        "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
-      }
-    }
-  }
-}
-```
+To log HTTP requests and responses between the server and Grafana, add `--debug` to `args`. For an example, refer to [Client configuration examples](../../set-up/client-configuration-examples/#enable-debug-mode).
 
 ## Verify configuration
 
-1. Go to Cursor Settings -> **Tools & Integrations**
+To check that Cursor can use the server:
+
+1. Go to Cursor Settings > **Tools & Integrations**
 2. Find **grafana** in the MCP servers list
 3. Click the refresh button if needed
-4. Green indicator = server running
+4. Check that the indicator is green, which means the server is running
 5. Open Composer and ask: "List my Grafana dashboards"
 
+## Read-only mode
+
+To block every write operation, so the assistant can read from Grafana but not change it, add `--disable-write` to `args`. For details, refer to [Enable and disable tools](../../configure/enable-and-disable-tools/#run-in-read-only-mode).
+
 ## Troubleshooting
+
+Try these fixes for common problems:
 
 **Server not appearing:**
 
@@ -120,24 +123,7 @@ Create or edit `~/.cursor/mcp.json`:
 
 - Click refresh button in MCP settings
 - Check Grafana token permissions
-- Enable `-debug` flag and check output
-
-## Read-only mode
-
-```json
-{
-  "mcpServers": {
-    "grafana": {
-      "command": "mcp-grafana",
-      "args": ["--disable-write"],
-      "env": {
-        "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
-      }
-    }
-  }
-}
-```
+- Enable `--debug` flag and check output
 
 ## Next steps
 

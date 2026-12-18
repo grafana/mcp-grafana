@@ -1,17 +1,9 @@
 import constants from '@grafana/viz-contract/registry/constants.json';
 
+import type { LogEntry, LogLevel } from '../renderer/renderer.js';
 import { clean, dropJoiners, HIDDEN } from './vizMessage';
 
-/** The level of a log entry, from the lowest to the highest (tool.61). */
-export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
-
-/** An entry of onLog of the Renderer (renderer-api.d.ts of the contract; the pinned Renderer has no onLog yet). */
-export type LogEntry = {
-  time: number;
-  level: LogLevel;
-  message: string;
-  fields?: Record<string, string | number | boolean>;
-};
+export type { LogEntry, LogLevel } from '../renderer/renderer.js';
 
 const LEVELS: LogLevel[] = ['debug', 'info', 'warn', 'error'];
 const MAX_ENTRIES = constants.maxLogEntries.value;

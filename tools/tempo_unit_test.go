@@ -286,6 +286,50 @@ func TestTidyTempoSearchResults(t *testing.T) {
 	})
 }
 
+// On /api/ds/query the Tempo datasource puts the search metrics in the Traces
+// frame's Meta.Custom. Older datasource builds leave it out.
+func TestTempoSearch_DSQueryPartialResults(t *testing.T) {
+	spans := data.NewFrame("Spans", data.NewField("spanID", nil, []string{"s1"}))
+	for name, tc := range map[string]struct {
+		custom   any
+		wantNote string
+	}{
+		"partial metrics": {
+			custom:   map[string]any{"metrics": map[string]any{"inspectedBytes": 1024, "completedJobs": 3, "totalJobs": 5}},
+			wantNote: "Partial results: only 3 of 5 search jobs completed, so some matching traces may be missing.",
+		},
+		"no metrics": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			frames := tempoTracesFrame(t, spans)
+			if tc.custom != nil {
+				frames[0].SetMeta(&data.FrameMeta{Custom: tc.custom})
+			}
+			ts, cleanup, _ := tempoDSQueryServer(t, frames)
+			defer cleanup()
+
+			call := tempoTestContext(t, ts.URL)
+			result, err := call(makeTempoRequest("search_tempo_traces", map[string]any{
+				"datasourceUid": "test-tempo",
+				"query":         `{ }`,
+				"start":         "2025-01-01T00:00:00Z",
+				"end":           "2025-01-01T01:00:00Z",
+			}))
+			require.NoError(t, err)
+			require.False(t, result.IsError, "%v", result.Content)
+
+			var resp map[string]any
+			require.NoError(t, json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &resp))
+			assert.Len(t, resp["traces"], 1)
+			if tc.wantNote == "" {
+				assert.NotContains(t, resp, "note")
+			} else {
+				assert.Equal(t, tc.wantNote, resp["note"])
+			}
+		})
+	}
+}
+
 func TestTempoSearch_DefaultTimeBounds(t *testing.T) {
 	ts, cleanup, payload := tempoDSQueryServer(t, tempoTracesFrame(t, nil))
 	defer cleanup()
@@ -447,7 +491,10 @@ func TestTempoMetrics_DefaultTimeBounds(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	assert.False(t, result.IsError)
-	assert.JSONEq(t, `{"series":[]}`, result.Content[0].(*mcp.TextContent).Text)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &body))
+	assert.Equal(t, []any{}, body["series"])
+	assert.Contains(t, body["note"], "the default time range")
 	assert.NotEmpty(t, (*payload)["from"], "start should be set when omitted by caller")
 	assert.NotEmpty(t, (*payload)["to"], "end should be set when omitted by caller")
 }
@@ -930,10 +977,8 @@ func TestTempoSearch_Non200Response(t *testing.T) {
 	assert.Contains(t, result.Content[0].(*mcp.TextContent).Text, "400")
 }
 
-func TestTempoSearch_MissingDatasourceUid(t *testing.T) {
-	ts, cleanup := tempoTestServer(t, func(w http.ResponseWriter, r *http.Request) {
-		t.Fatal("should not reach backend")
-	})
+func TestTempoSearch_MissingDatasourceUidUsesTheOnlyTempo(t *testing.T) {
+	ts, cleanup, payload := tempoDSQueryServer(t, tempoTracesFrame(t, nil))
 	defer cleanup()
 
 	call := tempoTestContext(t, ts.URL)
@@ -943,7 +988,180 @@ func TestTempoSearch_MissingDatasourceUid(t *testing.T) {
 
 	require.NoError(t, err)
 	require.NotNil(t, result)
+	assert.False(t, result.IsError, "%v", result.Content)
+	assert.Equal(t, "test-tempo", dsQueryOf(t, *payload)["datasource"].(map[string]any)["uid"])
+	assert.Contains(t, result.Content[0].(*mcp.TextContent).Text, "the default time range")
+}
+
+func TestTempoMissingDatasourceUidAmbiguous(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/datasources", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode([]map[string]any{
+			{"uid": "tempo-a", "name": "Tempo A", "type": "tempo", "id": 1},
+			{"uid": "tempo-b", "name": "Tempo B", "type": "tempo", "id": 2},
+			{"uid": "prom", "name": "Prom", "type": "prometheus", "id": 3, "isDefault": true},
+		})
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request %s", r.URL.Path)
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	ts := httptest.NewServer(mux)
+	defer ts.Close()
+
+	call := tempoTestContext(t, ts.URL)
+	result, err := call(makeTempoRequest("search_tempo_traces", map[string]any{"query": `{ }`}))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	text := result.Content[0].(*mcp.TextContent).Text
+	assert.Contains(t, text, "datasourceUid is required")
+	assert.Contains(t, text, "Tempo A (uid tempo-a), Tempo B (uid tempo-b)")
+	assert.NotContains(t, text, "prom")
+}
+
+func TestTempoUnknownDatasourceUidListsCandidates(t *testing.T) {
+	ts, cleanup := tempoTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Fatal("should not reach backend")
+	})
+	defer cleanup()
+
+	call := tempoTestContext(t, ts.URL)
+	result, err := call(makeTempoRequest("search_tempo_traces", map[string]any{
+		"datasourceUid": "tempo",
+		"query":         `{ }`,
+	}))
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	text := result.Content[0].(*mcp.TextContent).Text
+	assert.Contains(t, text, "datasource with UID 'tempo' not found")
+	assert.Contains(t, text, "Available Tempo datasources: Test Tempo (uid test-tempo)")
+}
+
+func TestTempoTraceIDAliases(t *testing.T) {
+	for _, key := range []string{"traceId", "traceID", "trace_id"} {
+		t.Run(key, func(t *testing.T) {
+			ts, cleanup, payload := tempoDSQueryServer(t, nil)
+			defer cleanup()
+			call := tempoTestContext(t, ts.URL)
+			_, err := call(makeTempoRequest("get_tempo_trace", map[string]any{key: "0123456789abcdef0123456789abcdef"}))
+			require.NoError(t, err)
+			assert.Equal(t, "0123456789abcdef0123456789abcdef", dsQueryOf(t, *payload)["query"])
+		})
+	}
+}
+
+func TestTempoMetricsStep(t *testing.T) {
+	ts, cleanup, payload := tempoDSQueryServer(t, nil)
+	defer cleanup()
+	call := tempoTestContext(t, ts.URL)
+
+	result, err := call(makeTempoRequest("query_tempo_metrics", map[string]any{
+		"datasourceUid": "test-tempo", "query": `{ } | rate()`, "step": "10m",
+	}))
+	require.NoError(t, err)
+	assert.False(t, result.IsError)
+	assert.Equal(t, "10m", dsQueryOf(t, *payload)["step"])
+
+	result, err = call(makeTempoRequest("query_tempo_metrics", map[string]any{
+		"datasourceUid": "test-tempo", "query": `{ } | rate()`, "step": "ten minutes",
+	}))
+	require.NoError(t, err)
 	assert.True(t, result.IsError)
+
+	result, err = call(makeTempoRequest("query_tempo_metrics", map[string]any{
+		"datasourceUid": "test-tempo", "query": `{ } | rate()`, "step": "0s",
+	}))
+	require.NoError(t, err)
+	assert.True(t, result.IsError, "a zero step is rejected")
+
+	result, err = call(makeTempoRequest("query_tempo_metrics", map[string]any{
+		"datasourceUid": "test-tempo", "query": `{ } | rate()`, "step": "1.5ms",
+	}))
+	require.NoError(t, err)
+	assert.True(t, result.IsError, "a step finer than whole milliseconds is rejected")
+
+	result, err = call(makeTempoRequest("query_tempo_metrics", map[string]any{
+		"datasourceUid": "test-tempo", "query": `{ } | rate()`, "step": "1m", "type": "instant",
+	}))
+	require.NoError(t, err)
+	assert.True(t, result.IsError, "step is rejected on instant queries, which ignore it")
+}
+
+func TestTempoMetricsOmittedStep(t *testing.T) {
+	ts, cleanup, payload := tempoDSQueryServer(t, nil)
+	defer cleanup()
+	call := tempoTestContext(t, ts.URL)
+	args := map[string]any{
+		"datasourceUid": "test-tempo", "query": `{ } | rate()`,
+		"start": "2026-01-01T00:00:00Z", "end": "2026-01-01T00:30:00Z",
+	}
+
+	_, err := call(makeTempoRequest("query_tempo_metrics", args))
+	require.NoError(t, err)
+	assert.NotContains(t, dsQueryOf(t, *payload), "step", "an omitted step leaves Tempo's default resolution")
+
+	args["type"] = "instant"
+	_, err = call(makeTempoRequest("query_tempo_metrics", args))
+	require.NoError(t, err)
+	assert.NotContains(t, dsQueryOf(t, *payload), "step", "instant queries take no step")
+}
+
+func TestTempoMetricsEmptyQuantileNote(t *testing.T) {
+	ts, cleanup, _ := tempoDSQueryServer(t, nil)
+	defer cleanup()
+	call := tempoTestContext(t, ts.URL)
+
+	result, err := call(makeTempoRequest("query_tempo_metrics", map[string]any{
+		"datasourceUid": "test-tempo",
+		"query":         `{ } | quantile_over_time(span.amount, .95)`,
+		"start":         "2026-01-01T00:00:00Z",
+		"end":           "2026-01-01T01:00:00Z",
+	}))
+	require.NoError(t, err)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &body))
+	assert.Contains(t, body["note"], "floating-point")
+	assert.Contains(t, body["note"], "check the selector")
+	assert.NotContains(t, body["note"], "default time range", "an explicit range must not get the default-window note")
+}
+
+func TestTempoAttributeValuesNotes(t *testing.T) {
+	body := `{"tagValues":[]}`
+	ts, cleanup := tempoTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(body))
+	})
+	defer cleanup()
+	call := tempoTestContext(t, ts.URL)
+	text := func(args map[string]any) string {
+		args["datasourceUid"] = "test-tempo"
+		args["name"] = "span.country"
+		result, err := call(makeTempoRequest("list_tempo_attribute_values", args))
+		require.NoError(t, err)
+		require.False(t, result.IsError)
+		return result.Content[0].(*mcp.TextContent).Text
+	}
+
+	assert.Contains(t, text(map[string]any{}), "the default time range")
+	body = `{"tagValues":{}}` // Tempo's LLM format
+	assert.Contains(t, text(map[string]any{}), "the default time range")
+
+	body = `{"tagValues":{"string":["Germany"]}}`
+	assert.JSONEq(t, body, text(map[string]any{}))
+	got := text(map[string]any{"start": "2026-01-01T00:00:00Z", "end": "2026-01-01T01:00:00Z"})
+	assert.Contains(t, got, "whole storage blocks")
+	assert.Contains(t, got, "'{ } | count_over_time() by (span.country)'")
+	assert.Contains(t, got, "instant query")
+	assert.NotContains(t, got, "query_tempo_metrics", "the tool is not registered under --disable-query")
+
+	got = text(map[string]any{"start": "2026-01-01T00:00:00Z", "end": "2026-01-01T01:00:00Z", "filter-query": `{ resource.service.name = "shipping" }`})
+	assert.Contains(t, got, `{ resource.service.name = \"shipping\" } | count_over_time() by (span.country)`, "the cross-check keeps the caller's filter")
+}
+
+func TestAnnotateTempoRangeError(t *testing.T) {
+	msg := "querying Tempo: range specified by start and end exceeds 168h0m0s. received start=1 end=2"
+	assert.Contains(t, annotateTempoRangeError(msg), "split the range")
+	assert.Equal(t, "other", annotateTempoRangeError("other"))
 }
 
 func TestTempoToolResult_HasMeta(t *testing.T) {
@@ -1032,14 +1250,17 @@ func TestTempoTools_RegistersAllTools(t *testing.T) {
 	assert.Len(t, tools, len(expectedTools))
 }
 
-func TestTempoTools_DisableQueryRegistersNothing(t *testing.T) {
+func TestTempoTools_DisableQueryKeepsDiscovery(t *testing.T) {
 	tools := listTempoTools(t, false)
-	for name := range tools {
-		assert.False(t, strings.HasPrefix(name, "search_tempo") || strings.HasPrefix(name, "query_tempo") ||
-			strings.HasPrefix(name, "get_tempo") || strings.HasPrefix(name, "diff_tempo") ||
-			strings.HasPrefix(name, "list_tempo"),
-			"no tempo tools should be registered when query disabled, found %q", name)
-	}
+	assert.Equal(t, map[string]bool{
+		"list_tempo_attribute_names":  true,
+		"list_tempo_attribute_values": true,
+		"get_tempo_traceql_docs":      true,
+	}, tools)
+
+	sel := Resolve(Policy{Categories: []string{"tempo"}, NoQuery: true})
+	require.Len(t, sel.Categories, 1)
+	assert.Contains(t, sel.Categories[0].Description, "query execution are disabled")
 }
 
 func TestTempoAPIError_499EmptyBody(t *testing.T) {

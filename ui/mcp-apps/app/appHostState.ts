@@ -4,11 +4,10 @@ import constants from '@grafana/viz-contract/registry/constants.json';
 
 import type { ChartImage, MessageRequest, RefreshRequest, RenderState } from '../renderer/renderer.js';
 import type { McpAppColorMode, McpAppFeedback } from '../src/McpAppShell';
-import type { ParsedMetrics } from '../src/metrics/pickViz';
 import type { TraceViewResult } from '../src/trace/types';
 import { applyHostContext } from './hostContext';
 import { loadRenderer, type Renderer } from './loadRenderer';
-import { extractToolPayload, parsePrometheusResult } from './parsePrometheusResult';
+import { extractToolPayload } from './toolPayload';
 import { parseTraceResult } from './parseTraceResult';
 import { buildVizDebugReport, DEBUG_REPORT_URI } from './vizDebugReport';
 import { createVizLog, debugContextLines, type LogEntry, type LogLevel, visible, vizLogLevel } from './vizLog';
@@ -36,24 +35,12 @@ import {
 } from './vizSpec';
 
 // Attach handlers before connecting: hosts may deliver results before React's first commit.
-/** Source query inputs retained for refresh and range selection. */
-export type QueryArgs = {
-  expr?: string;
-  datasourceUid?: string;
-  queryType?: string;
-  startTime?: string;
-  endTime?: string;
-  stepSeconds?: number;
-  orgId?: number;
-};
-
 export type AppHostSnapshot = {
-  result?: ParsedMetrics;
   trace?: TraceViewResult;
   /** The result of query_datasource, which the Renderer draws. */
   viz?: VizResult;
   toolName?: string;
-  args?: QueryArgs;
+  orgId?: number;
   /** The last arguments of query_datasource, for the viz spec and a refresh (refresh.8). */
   vizArgs?: VizArgs;
   /** The notices of the App for the viz spec of the last refresh only (spec.8, refresh.10). */
@@ -67,7 +54,6 @@ export type AppHostSnapshot = {
   isError: boolean;
   /** Transient message about the last user-initiated action. */
   notice?: McpAppFeedback;
-  refreshing: boolean;
   /** The host passes tool calls to the server (serverTools), so the viz view can refresh. */
   serverTools: boolean;
   /** The host takes text messages, or does not say (state.20), so the viz view can give Ask in chat. */
@@ -91,8 +77,6 @@ export type AppHostSnapshot = {
 export type AppHostState = {
   getSnapshot: () => AppHostSnapshot;
   subscribe: (listener: () => void) => () => void;
-  /** Re-run the same query under the host's authenticated MCP session. */
-  refresh: () => Promise<void>;
   /**
    * Answers a RefreshRequest of the Renderer (5-refresh.md). A new result goes to the snapshot, and the view calls
    * update. A failure gives the text for setRefreshed. An older request, or one after a new tool call, gives nothing.
@@ -128,8 +112,6 @@ export type AppHostState = {
   sendVizSave: () => void;
   /** Shows another chart of the result and tells the model (state.14). */
   pickVizChart: (chart: string) => void;
-  /** Hand a brushed window back to the agent as a question. */
-  askAboutRange: (fromMs: number, toMs: number) => void;
   /** Ask the host to open a Grafana URL; the iframe cannot navigate itself. */
   openInGrafana: (target: { url: string }) => void;
   /** Load the viz Renderer from its resource on the server, once. */
@@ -203,7 +185,6 @@ function savedViews(): Array<{ key: string; savedAt: number }> {
 
 /** The fields that hold a view. A new call or a failure clears all of them, so no old view stays under the new one. */
 const NO_VIEW = {
-  result: undefined,
   trace: undefined,
   viz: undefined,
   vizNotices: undefined,
@@ -219,7 +200,6 @@ export function createAppHostState(app: App): AppHostState {
     colorMode: 'light',
     status: WAITING,
     isError: false,
-    refreshing: false,
     serverTools: false,
     messages: false,
     downloads: false,
@@ -303,18 +283,8 @@ export function createAppHostState(app: App): AppHostState {
       return true;
     }
 
-    const parsed = snapshot.toolName === 'get_tempo_trace' ? undefined : parsePrometheusResult(payload);
-    if (!parsed) {
-      set({
-        ...patch,
-        isError: true,
-        status: UNAVAILABLE,
-      });
-      return false;
-    }
-
-    set({ ...patch, ...NO_VIEW, result: parsed, isError: false });
-    return true;
+    set({ ...patch, isError: true, status: UNAVAILABLE });
+    return false;
   };
 
   // The model context of the viz view (state.14 to state.17): the last state of the Renderer, and whether a context
@@ -512,7 +482,7 @@ export function createAppHostState(app: App): AppHostState {
     viewKey = undefined;
     // The answer to a message about the last chart changes nothing.
     lastMessage++;
-    return { generation: snapshot.generation + 1, notice: undefined, refreshing: false, vizImage: undefined };
+    return { generation: snapshot.generation + 1, notice: undefined, vizImage: undefined };
   };
 
   app.ontoolinput = (params) => {
@@ -526,7 +496,7 @@ export function createAppHostState(app: App): AppHostState {
       ...nextCall(),
       ...NO_VIEW,
       toolName,
-      args: { ...incoming, ...(typeof call.orgId === 'number' ? { orgId: call.orgId } : {}) } as QueryArgs,
+      orgId: typeof call.orgId === 'number' ? call.orgId : undefined,
       vizArgs: toolName === 'query_datasource' ? parseVizArgs(incoming) : undefined,
       isError: false,
       status: WAITING,
@@ -604,33 +574,9 @@ export function createAppHostState(app: App): AppHostState {
       });
     });
 
-  const refresh = async () => {
-    const args = snapshot.args;
-    if (!args?.expr || !args.datasourceUid || snapshot.toolName !== 'query_prometheus') return;
-    const generation = snapshot.generation;
-    // Once the host has delivered a newer call, this refresh's outcome is stale.
-    const superseded = () => snapshot.generation !== generation;
-    set({ refreshing: true, notice: undefined });
-    try {
-      const response = await callServerTool({ name: snapshot.toolName, arguments: { ...args } });
-      if (superseded()) return;
-      if (response.isError) {
-        set({ notice: error('The refresh query failed. The chart still shows the previous result.') });
-      } else if (!applyResult(response)) {
-        set({ notice: error('Refresh returned a result the app could not read.') });
-      }
-    } catch (cause) {
-      if (superseded()) return;
-      // A host may decline the call, or require an approval the user dismissed.
-      set({ notice: error(`Could not refresh: ${cause instanceof Error ? cause.message : String(cause)}`) });
-    } finally {
-      if (!superseded()) set({ refreshing: false });
-    }
-  };
-
   // The org of the chart, for each call that the App makes (orgId of render_grafana_app).
   const withOrg = <T extends Record<string, unknown>>(args: T) => {
-    const orgId = snapshot.args?.orgId;
+    const orgId = snapshot.orgId;
     return orgId === undefined ? args : { ...args, orgId };
   };
 
@@ -660,11 +606,17 @@ export function createAppHostState(app: App): AppHostState {
       const later = snapshot.vizChart;
       const keptLater = later !== undefined && later !== vizChart && vizCharts(outcome.viz).includes(later);
       const before = shownChart(snapshot.viz ?? viz, later);
+      let nextChart: string | undefined;
+      if (keptLater) {
+        nextChart = later;
+      } else if (keptPick) {
+        nextChart = vizChart;
+      }
       set({
         vizArgs: keptPick ? withType(outcome.args, vizArgs.type) : outcome.args,
         viz: outcome.viz,
         vizNotices: outcome.notices,
-        vizChart: keptLater ? later : keptPick ? vizChart : undefined,
+        vizChart: nextChart,
       });
       saveView();
       // Tell the model of a new range (state.14), or of a new chart once it has a context. Uses the last state.
@@ -737,7 +689,7 @@ export function createAppHostState(app: App): AppHostState {
     set({ vizSave: { saving: true, saved: vizSave?.saved, defaults: vizSave?.defaults } });
     const outcome = await runVizSave(
       (args) => callServerTool({ name: 'save_chart', arguments: withOrg(args) }),
-      saveChartArgs(vizArgs, shownChart(viz, vizChart), target),
+      saveChartArgs(vizArgs, viz, shownChart(viz, vizChart), target),
       {
         timeoutMs: constants.saveTimeoutMs.value,
         stale,
@@ -766,16 +718,18 @@ export function createAppHostState(app: App): AppHostState {
   };
 
   const searchVizSave = async (kind: SaveSearchKind, query: string) => {
-    const result = await callServerTool(
-      kind === 'dashboard'
-        ? { name: 'search_dashboards', arguments: withOrg({ ...(query ? { query } : {}), limit: SEARCH_LIMIT }) }
-        : kind === 'folder'
-          ? { name: 'search_folders', arguments: withOrg({ query }) }
-          : // search_notebooks needs a query; with none, the newest notebooks.
-            query
-            ? { name: 'search_notebooks', arguments: withOrg({ query, limit: SEARCH_LIMIT }) }
-            : { name: 'list_notebooks', arguments: withOrg({ limit: SEARCH_LIMIT }) },
-    ).catch(() => {
+    let call: Parameters<App['callServerTool']>[0];
+    if (kind === 'dashboard') {
+      call = { name: 'search_dashboards', arguments: withOrg({ ...(query ? { query } : {}), limit: SEARCH_LIMIT }) };
+    } else if (kind === 'folder') {
+      call = { name: 'search_folders', arguments: withOrg({ query }) };
+    } else if (query) {
+      // search_notebooks needs a query; with none, the newest notebooks.
+      call = { name: 'search_notebooks', arguments: withOrg({ query, limit: SEARCH_LIMIT }) };
+    } else {
+      call = { name: 'list_notebooks', arguments: withOrg({ limit: SEARCH_LIMIT }) };
+    }
+    const result = await callServerTool(call).catch(() => {
       // A JSON-RPC error: the server has no search tools, or the Host refused the call.
       throw new Error(SEARCH_UNAVAILABLE);
     });
@@ -787,23 +741,6 @@ export function createAppHostState(app: App): AppHostState {
 
   const closeVizSave = () => {
     if (snapshot.vizSave && !snapshot.vizSave.saving) set({ vizSave: undefined });
-  };
-
-  const askAboutRange = (fromMs: number, toMs: number) => {
-    const expr = snapshot.args?.expr ?? 'this query';
-    const from = new Date(fromMs).toISOString();
-    const to = new Date(toMs).toISOString();
-    void sendMessage({
-      role: 'user',
-      content: [
-        {
-          type: 'text',
-          text:
-            `Look at \`${expr}\` between ${from} and ${to} and explain what happened in that window. ` +
-            `Check related metrics if the cause is not visible in this one.`,
-        },
-      ],
-    }).catch(() => set({ notice: error('Could not send the selection to the agent.') }));
   };
 
   const openInGrafana = ({ url }: { url: string }) => {
@@ -821,7 +758,6 @@ export function createAppHostState(app: App): AppHostState {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    refresh,
     refreshViz,
     reportVizState,
     reportVizFailure,
@@ -833,7 +769,6 @@ export function createAppHostState(app: App): AppHostState {
     closeVizSave,
     sendVizSave,
     pickVizChart,
-    askAboutRange,
     openInGrafana,
     // A host may deliver the result before the handshake ends; a failed handshake already shows its own error.
     loadRenderer: () =>

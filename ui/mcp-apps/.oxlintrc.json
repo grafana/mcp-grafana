@@ -1,0 +1,23 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": {
+    "correctness": "off",
+    "suspicious": "off",
+    "pedantic": "off",
+    "perf": "off",
+    "style": "off",
+    "restriction": "off",
+    "nursery": "off"
+  },
+  "rules": {
+    "eslint/no-nested-ternary": "error"
+  },
+  "ignorePatterns": [
+    "dist/**",
+    "dist-preview/**",
+    "coverage/**",
+    "renderer/**",
+    "node_modules/**",
+    "test-results/**"
+  ]
+}

@@ -116,6 +116,7 @@ func (dt *disabledTools) policy() tools.Policy {
 		}
 	}
 	p.ReadOnly = dt.write
+	p.RestrictDatasourceQueries = dt.matcherRestrictedDsquery
 	p.NoQuery = dt.query
 	p.Allow = append(dt.flagAllow(), dt.fileAllow...)
 	p.Deny = dt.deny()
@@ -136,7 +137,8 @@ func (dt *disabledTools) flagAllow() []string {
 const defaultEnabledTools = "search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,dsquery,examples,snapshot,plugin,api,config,provisioning,docs,user"
 
 type disabledTools struct {
-	enabledTools string
+	matcherRestrictedDsquery bool
+	enabledTools             string
 
 	writeToolOverrides string
 
@@ -166,7 +168,8 @@ type grafanaConfig struct {
 	tlsCAFile     string
 	tlsSkipVerify bool
 
-	maxLokiLogLimit int
+	maxLokiLogLimit      int
+	maxLokiResponseBytes int
 
 	lokiGuardrailMode      string
 	lokiGuardrailMaxBytes  int64
@@ -176,6 +179,8 @@ type grafanaConfig struct {
 	prometheusGuardrailRequireSelectiveLabels bool
 	prometheusGuardrailMode                   string
 	prometheusGuardrailMaxRange               time.Duration
+	datasourceLimit                           int
+	datasourceQueueTimeout                    time.Duration
 	prometheusGuardrailMaxPoints              int64
 	prometheusGuardrailMaxMetricCardinality   int64
 	prometheusGuardrailCardinalityCacheTTL    time.Duration
@@ -217,7 +222,7 @@ func (dt *disabledTools) addFlags() {
 	flag.BoolVar(&dt.tempo, "disable-proxied", false, "Deprecated: use --disable-tempo instead")
 	flag.BoolVar(&dt.write, "disable-write", false, "Disable write tools (create/update operations)")
 	flag.BoolVar(&dt.query, "disable-query", false, "Disable query tools (tools that execute a query against a datasource, e.g. query_prometheus, query_loki_logs, run_panel_query). Metadata and discovery tools stay available.")
-	flag.BoolVar(&dt.enableQuery, "enable-query", false, "Keep the raw-SQL query tools (query_sql, query_influxdb) registered even under --disable-write, and keep query_datasource, a source of render_grafana_app, available. They pass the query through unfiltered, so they can mutate data if the datasource credentials permit it; use this when those credentials are known to be read-only. Has no effect if --disable-query is also set. For the raw-SQL tools it is equivalent to --enable-write-tools=query_sql,query_influxdb; kept as a shorthand for that common case.")
+	flag.BoolVar(&dt.enableQuery, "enable-query", false, "Keep the raw-SQL query tools (query_sql, query_influxdb) registered even under --disable-write, and allow unrestricted query_datasource execution. Plain --disable-write limits query_datasource to Prometheus instant and range queries, including Amazon and Azure Managed Prometheus. They pass the query through unfiltered, so they can mutate data if the datasource credentials permit it; use this when those credentials are known to be read-only. Has no effect if --disable-query is also set. For the raw-SQL tools it is equivalent to --enable-write-tools=query_sql,query_influxdb; kept as a shorthand for that common case.")
 	flag.StringVar(&dt.writeToolOverrides, "enable-write-tools", "", "Comma separated list of individual tool names to keep registered even under --disable-write, for tools whose write behavior is scoped enough to opt back in independently. For a tool with a read-only variant, it keeps the full one. Has no effect on a tool whose whole category is disabled, and --disable-query still removes query tools.")
 	flag.BoolVar(&dt.annotations, "disable-annotations", false, "Disable annotation tools")
 	flag.BoolVar(&dt.rendering, "disable-rendering", false, "Disable rendering tools (panel/dashboard image export)")
@@ -258,6 +263,7 @@ func (gc *grafanaConfig) addFlags() {
 	flag.BoolVar(&gc.tlsSkipVerify, "tls-skip-verify", false, "Skip TLS certificate verification (insecure)")
 
 	flag.IntVar(&gc.maxLokiLogLimit, "max-loki-log-limit", tools.MaxLokiLogLimit, "Maximum number of log lines returned per query_loki_logs call")
+	flag.IntVar(&gc.maxLokiResponseBytes, "max-loki-response-bytes", tools.MaxLokiResponseBytes, "Byte budget for the log entries in one query_loki_logs result. Lines over 2 KiB are clipped and entries past the budget are dropped, with resultsTruncated set")
 
 	flag.StringVar(&gc.lokiGuardrailMode, "loki-guardrail-mode", mcpgrafana.LokiGuardrailOff, "Loki query cost guardrail mode for query_loki_logs and query_loki_patterns: 'off' (default), 'shadow' (evaluate and log queries that would be blocked, but let them run; still pays the index/stats round trip, including for queries a static check already blocks), or 'enforce' (reject blocked queries with rewrite guidance). Falls back to the GRAFANA_LOKI_GUARDRAIL_MODE environment variable when the flag is not set.")
 	flag.Int64Var(&gc.lokiGuardrailMaxBytes, "loki-guardrail-max-bytes", 100<<30, "Maximum bytes a single query_loki_logs call may scan, estimated via Loki's index/stats API before running the query (query_loki_patterns is checked for selector and time range only, since patterns are served by the pattern ingesters). 0 disables the byte-budget check. Only applies when the guardrail is not 'off'. Falls back to the GRAFANA_LOKI_GUARDRAIL_MAX_BYTES environment variable when the flag is not set.")
@@ -266,6 +272,8 @@ func (gc *grafanaConfig) addFlags() {
 	flag.StringVar(&gc.prometheusGuardrailMode, "prometheus-guardrail-mode", mcpgrafana.PrometheusGuardrailOff, "Prometheus query guardrail mode for query_prometheus, query_prometheus_histogram and the Prometheus queries of run_panel_query: 'off' (default), 'shadow' (evaluate and log queries that would be blocked, but let them run), or 'enforce' (reject blocked queries with rewrite guidance). Falls back to the GRAFANA_PROMETHEUS_GUARDRAIL_MODE environment variable when the flag is not set.")
 	flag.BoolVar(&gc.prometheusGuardrailRequireSelectiveLabels, "prometheus-guardrail-require-selective-labels", false, "Require a non-empty positive label constraint beyond the metric name in each PromQL vector selector. Blanket regexes and negative matchers do not provide scope. Independent of range and points limits; only applies when the guardrail is not 'off'. Falls back to GRAFANA_PROMETHEUS_GUARDRAIL_REQUIRE_SELECTIVE_LABELS when the flag is not set.")
 	flag.DurationVar(&gc.prometheusGuardrailMaxRange, "prometheus-guardrail-max-range", 192*time.Hour, "Maximum effective time range for a single PromQL query: its time range plus the longest range vector or subquery window in the expression. Accepts Go duration strings, e.g. 192h. 0 disables the range check. Only applies when the guardrail is not 'off'. Falls back to the GRAFANA_PROMETHEUS_GUARDRAIL_MAX_RANGE environment variable when the flag is not set.")
+	flag.DurationVar(&gc.datasourceQueueTimeout, "datasource-queue-timeout", 30*time.Second, "Maximum wait for query capacity when the datasource limit is enabled (0 rejects immediately).")
+	flag.IntVar(&gc.datasourceLimit, "datasource-max-concurrent-queries", 0, "Maximum in-flight /api/ds/query execution slots (excludes discovery) per Grafana target, organization and datasource UID in this process (0 disables).")
 	flag.Int64Var(&gc.prometheusGuardrailMaxPoints, "prometheus-guardrail-max-points", 11000, "Maximum points per series a PromQL range query may request, computed from its time range and step. 0 disables the points check. Only applies when the guardrail is not 'off'. Falls back to the GRAFANA_PROMETHEUS_GUARDRAIL_MAX_POINTS environment variable when the flag is not set.")
 	flag.StringVar(&gc.prometheusEnforcedMatchers, "prometheus-enforced-matchers", "", "PromQL label matchers AND-ed into every native-Prometheus query to restrict readable series (e.g. `namespace!~\"vault|payments\"`). Queries that cannot be parsed are rejected. Requires --disable-api to be effective, otherwise it can be bypassed via the raw datasource proxy.")
 
@@ -313,6 +321,23 @@ func (gc *grafanaConfig) applyRedirectEnv(setFlags map[string]bool) error {
 			return fmt.Errorf("invalid GRAFANA_ALLOW_CROSS_ORIGIN_REDIRECTS: %w", err)
 		}
 		gc.allowCrossOriginRedirects = value
+	}
+	return nil
+}
+
+func (gc *grafanaConfig) applyDatasourceLimit(setFlags map[string]bool) error {
+	if v := os.Getenv("GRAFANA_DATASOURCE_MAX_CONCURRENT_QUERIES"); v != "" && !setFlags["datasource-max-concurrent-queries"] {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return fmt.Errorf("invalid GRAFANA_DATASOURCE_MAX_CONCURRENT_QUERIES: %w", err)
+		}
+		gc.datasourceLimit = n
+	}
+	if gc.datasourceQueueTimeout < 0 {
+		return errors.New("--datasource-queue-timeout must be nonnegative")
+	}
+	if gc.datasourceLimit < 0 {
+		return errors.New("--datasource-max-concurrent-queries or GRAFANA_DATASOURCE_MAX_CONCURRENT_QUERIES must be nonnegative")
 	}
 	return nil
 }
@@ -585,7 +610,12 @@ func (dt *disabledTools) processTools(s *mcp.Server) {
 
 func (dt *disabledTools) buildInstructions() string {
 	var capabilities []string
+	defaultsDatasource := false
 	for _, c := range tools.Resolve(dt.policy()).Categories {
+		switch c.Name {
+		case "prometheus", "loki", "tempo":
+			defaultsDatasource = true
+		}
 		if c.Name == "dsquery" {
 			// First, because some clients cut long instructions and this line has the name that users ask for (#1853).
 			capabilities = slices.Insert(capabilities, 0, c.Description)
@@ -609,6 +639,9 @@ func (dt *disabledTools) buildInstructions() string {
 	}
 
 	b.WriteString("\nTimestamp parameters without a timezone offset are interpreted as UTC. Include an offset like '-05:00' or use relative syntax like 'now-1h' to query in a different timezone.\n")
+	if defaultsDatasource {
+		b.WriteString("\nWhen datasourceUid is omitted, the Prometheus, Loki and Tempo tools use the only datasource of their type, or the default one; listing datasources is for choosing between several.\n")
+	}
 	return b.String()
 }
 
@@ -925,16 +958,17 @@ func (hsc httpSecurityConfig) policy(addresses ...string) mcpgrafana.HostOriginP
 	}
 }
 
-// keepPrometheusEnforcement turns dsquery off when --prometheus-enforced-matchers is set and the operator did not
-// name the categories: query_datasource sends PromQL unfiltered, and dsquery is in the default set. An operator who
-// names dsquery in --enabled-tools or in the config file keeps it, with the warning of
-// warnPrometheusEnforcementBypasses.
+func (dt *disabledTools) restrictedDatasourceQueries() bool {
+	return dt.matcherRestrictedDsquery || (dt.write && !slices.Contains(dt.flagAllow(), "query_datasource") && !slices.Contains(dt.fileAllow, "query_datasource"))
+}
+
+// With default categories, keep only matcher-aware Prometheus datasource queries.
 func (dt *disabledTools) keepPrometheusEnforcement(matchers string, categoriesSet bool) {
-	if matchers == "" || categoriesSet || dt.dsquery {
+	if matchers == "" || categoriesSet || dt.dsquery || dt.restrictedDatasourceQueries() {
 		return
 	}
-	dt.dsquery = true
-	slog.Info("dsquery is off: datasource queries can reach plugins outside the native Prometheus policy. Name dsquery in --enabled-tools to turn it on.")
+	dt.matcherRestrictedDsquery = true
+	slog.Info("dsquery restricted to built-in Prometheus queries because enforced matchers are set")
 }
 
 // warnPrometheusEnforcementBypasses logs, at startup, every enabled tool through
@@ -942,6 +976,9 @@ func (dt *disabledTools) keepPrometheusEnforcement(matchers string, categoriesSe
 // enforced Prometheus backend — so --prometheus-enforced-matchers would not apply.
 func warnPrometheusEnforcementBypasses(dt disabledTools) {
 	active := dt.activeCategories()
+	if dt.restrictedDatasourceQueries() {
+		delete(active, "dsquery")
+	}
 	for _, b := range []struct{ category, flag, reason string }{
 		{"api", "--disable-api", "grafana_api_request can query the Prometheus datasource proxy directly, fully bypassing enforcement"},
 		{"rendering", "--disable-rendering", "get_panel_image renders Prometheus panels server-side via the Grafana renderer, producing images that contain unrestricted metrics"},
@@ -1598,11 +1635,7 @@ func run(transport, addr, basePath, endpointPath string, logLevel slog.Level, dt
 		s.AddReceivingMiddleware(mcpgrafana.GrafanaContextMiddleware(httpFn))
 		s.AddReceivingMiddleware(recoveryMiddleware())
 
-		streamHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{
-			Stateless:                  true,
-			JSONResponse:               true,
-			DisableLocalhostProtection: disableLocalhostProtection,
-		})
+		streamHandler := mcp.NewStreamableHTTPHandler(func(_ *http.Request) *mcp.Server { return s }, streamableHTTPOptions(disableLocalhostProtection))
 
 		// --base-path is documented for this transport too, so fold it into the
 		// endpoint the server listens on.
@@ -1737,6 +1770,10 @@ func main() {
 	}
 	dt.keepPrometheusEnforcement(gc.prometheusEnforcedMatchers, categoriesSet)
 
+	if err := gc.applyDatasourceLimit(setFlags); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
 	if err := gc.applyLokiGuardrailEnv(setFlags); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
@@ -1794,10 +1831,12 @@ func main() {
 	mcpgrafana.DynamicMultiOrgEnabled = gc.dynamicMultiOrg
 
 	grafanaConfig := mcpgrafana.GrafanaConfig{
+		DatasourceLimiter:                         mcpgrafana.NewDatasourceLimiter(gc.datasourceLimit, gc.datasourceQueueTimeout),
 		Debug:                                     gc.debug,
 		AllowGrafanaURLOverride:                   gc.allowURLOverride,
 		AllowCrossOriginRedirects:                 gc.allowCrossOriginRedirects,
 		MaxLokiLogLimit:                           gc.maxLokiLogLimit,
+		MaxLokiResponseBytes:                      gc.maxLokiResponseBytes,
 		LokiGuardrailMode:                         gc.lokiGuardrailMode,
 		LokiGuardrailMaxBytes:                     gc.lokiGuardrailMaxBytes,
 		LokiGuardrailMaxRange:                     gc.lokiGuardrailMaxRange,
@@ -1917,4 +1956,14 @@ func handleFlagsPostParse(showVersion bool, slowLevelStr string) (flagAction, sl
 		return flagActionInvalidSlowLevel, 0, err
 	}
 	return flagActionContinue, slowLevel, nil
+}
+
+// streamableHTTPOptions is the handler config for --transport streamable-http.
+// With JSONResponse set, progress notifications are not delivered on this transport.
+func streamableHTTPOptions(disableLocalhostProtection bool) *mcp.StreamableHTTPOptions {
+	return &mcp.StreamableHTTPOptions{
+		Stateless:                  true,
+		JSONResponse:               true,
+		DisableLocalhostProtection: disableLocalhostProtection,
+	}
 }

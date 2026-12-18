@@ -3,10 +3,13 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 	"github.com/stretchr/testify/assert"
@@ -380,4 +383,128 @@ func TestGetDefaultTimeRangeEmpty(t *testing.T) {
 	e, err := time.Parse(time.RFC3339, end)
 	require.NoError(t, err)
 	assert.InDelta(t, time.Hour.Seconds(), e.Sub(s).Seconds(), 1)
+}
+
+func TestClipLogLine(t *testing.T) {
+	tests := []struct {
+		name    string
+		line    string
+		max     int
+		want    string
+		clipped bool
+	}{
+		{name: "short line unchanged", line: "hello", max: 10, want: "hello"},
+		{name: "exact size unchanged", line: "hello", max: 5, want: "hello"},
+		{name: "long line clipped", line: "hello world", max: 5, want: "hello...[clipped 6 bytes]", clipped: true},
+		// "é" is 2 bytes, so a cut at byte 2 would split it.
+		{name: "multibyte rune not split", line: "aéb", max: 2, want: "a...[clipped 3 bytes]", clipped: true},
+		{name: "four byte rune not split", line: "x😀y", max: 3, want: "x...[clipped 5 bytes]", clipped: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, clipped := clipLogLine(tc.line, tc.max)
+			assert.Equal(t, tc.want, got)
+			assert.Equal(t, tc.clipped, clipped)
+			assert.True(t, utf8.ValidString(got))
+		})
+	}
+}
+
+func TestApplyLogByteBudget(t *testing.T) {
+	entry := func(line string) LogEntry {
+		return LogEntry{Timestamp: "1", Line: line, Labels: map[string]string{"app": "a"}}
+	}
+	long := strings.Repeat("x", 3*maxLokiLineBytes)
+	tests := []struct {
+		name        string
+		entries     []LogEntry
+		budget      int
+		wantLines   int
+		wantClipped int
+		wantDropped bool
+	}{
+		{name: "under budget unchanged", entries: []LogEntry{entry("a"), entry("b")}, budget: 1 << 10, wantLines: 2},
+		{name: "long line clipped", entries: []LogEntry{entry(long)}, budget: 1 << 20, wantLines: 1, wantClipped: 1},
+		{name: "budget hit mid-list", entries: []LogEntry{entry(long), entry(long), entry(long)}, budget: 5 << 10, wantLines: 2, wantClipped: 2, wantDropped: true},
+		{name: "first entry kept over budget", entries: []LogEntry{entry(long), entry("b")}, budget: 10, wantLines: 1, wantClipped: 1, wantDropped: true},
+		{name: "empty", entries: []LogEntry{}, budget: 10, wantLines: 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, clipped, dropped := applyLogByteBudget(tc.entries, tc.budget, "full")
+			assert.Len(t, got, tc.wantLines)
+			assert.Equal(t, tc.wantClipped, clipped)
+			assert.Equal(t, tc.wantDropped, dropped)
+			for _, e := range got {
+				assert.LessOrEqual(t, len(e.Line), maxLokiLineBytes+len("...[clipped 0000000 bytes]"))
+			}
+			b, err := json.Marshal(got)
+			require.NoError(t, err)
+			assert.True(t, json.Valid(b))
+		})
+	}
+}
+
+func TestLokiBudgetHints(t *testing.T) {
+	joined := func(h *EmptyResultHints) string {
+		return strings.Join(append(append([]string{h.Summary}, h.PossibleCauses...), h.SuggestedActions...), "\n")
+	}
+	t.Run("clip only does not blame the budget", func(t *testing.T) {
+		got := joined(lokiBudgetHints(16384, 2, 1, false, false))
+		assert.NotContains(t, got, "budget")
+		assert.NotContains(t, got, "fits in one response")
+		assert.NotContains(t, got, "next page")
+	})
+	t.Run("loki syntax", func(t *testing.T) {
+		got := joined(lokiBudgetHints(16384, 11, 0, true, false))
+		assert.Contains(t, got, "|=")
+		assert.Contains(t, got, "line_format")
+	})
+	t.Run("victorialogs syntax", func(t *testing.T) {
+		got := joined(lokiBudgetHints(16384, 11, 0, true, true))
+		assert.NotContains(t, got, "|=")
+		assert.NotContains(t, got, "line_format")
+		assert.Contains(t, got, "| fields")
+	})
+	t.Run("no timestamp paging advice", func(t *testing.T) {
+		got := joined(lokiBudgetHints(16384, 11, 0, true, false))
+		assert.NotContains(t, got, "Rfc3339 to the last")
+		assert.Contains(t, got, "Lower limit")
+	})
+}
+
+// compact and loki write each stream's labels, and compact its constant metadata, once, so
+// they fill the budget instead of being cut at a fraction of it.
+func TestApplyLogByteBudgetSizesPerFormat(t *testing.T) {
+	labels := map[string]string{}
+	for _, k := range []string{"app", "cluster", "container", "instance", "job", "namespace", "node", "pod", "service", "stream", "team", "zone"} {
+		labels[k] = k + "-value-0123456789"
+	}
+	metadata := map[string]string{"service_name": "checkout", "detected_level": "info", "trace_flags": "01"}
+	budget := MaxLokiResponseBytes
+	for _, lineBytes := range []int{150, 300, 600} {
+		for _, format := range []string{"full", "compact", "loki"} {
+			t.Run(fmt.Sprintf("%s/%dB", format, lineBytes), func(t *testing.T) {
+				entries := make([]LogEntry, 100)
+				for i := range entries {
+					entries[i] = LogEntry{Timestamp: fmt.Sprintf("17053128000000%05d", i), Line: strings.Repeat("x", lineBytes), Labels: labels, StructuredMetadata: metadata}
+				}
+				kept, _, dropped := applyLogByteBudget(entries, budget, format)
+				require.True(t, dropped)
+				var out any = kept
+				if format == "compact" {
+					out = compactLogEntries(kept)
+				}
+				if format == "loki" {
+					native, err := newLokiNativeData("streams", kept)
+					require.NoError(t, err)
+					out = native
+				}
+				b, err := json.Marshal(out)
+				require.NoError(t, err)
+				assert.Greater(t, len(b), budget*85/100, "output uses most of the budget")
+				assert.LessOrEqual(t, len(b), budget)
+			})
+		}
+	}
 }

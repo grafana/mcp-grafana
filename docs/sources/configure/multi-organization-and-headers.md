@@ -38,9 +38,9 @@ The settings above fix the organization for the whole connection. To let a singl
 When enabled:
 
 - Every tool accepts an optional `orgId` argument that overrides the connection's organization for that call, setting both the `X-Grafana-Org-Id` header and, for app-platform APIs, the resolved Kubernetes namespace. Calls that omit `orgId` use the connection's default organization.
-- Tempo tools resolve the datasource in the calling organization, so you can target a Tempo datasource in any org with `orgId` plus its `datasourceUid`.
+- Tempo tools resolve the data source in the calling organization, so you can target a Tempo data source in any org with `orgId` plus its `datasourceUid`.
 
-This only works for credentials that belong to more than one organization (for example a user or on-behalf-of identity); a service-account token stays bound to its single organization. Call the `user_info` tool to discover which `orgId` values are valid.
+This only works for credentials that belong to more than one organization (for example, a user or on-behalf-of identity); a service-account token stays bound to its single organization. Call the `user_info` tool to discover which `orgId` values are valid.
 
 ## Send custom headers
 
@@ -51,6 +51,8 @@ Example:
 ```json
 "GRAFANA_EXTRA_HEADERS": "{\"X-Custom-Header\": \"value\", \"X-Tenant-ID\": \"tenant-123\"}"
 ```
+
+A `Host` entry sets the Host header of the request to Grafana. Use it when the server reaches Grafana through an internal address but Grafana's `enforce_domain` setting expects the public domain, for example `{"Host": "grafana.example.com"}`. `Host` is only read from `GRAFANA_EXTRA_HEADERS`, never from `GRAFANA_FORWARD_HEADERS`. TLS certificate verification still uses the host from `GRAFANA_URL`, so a certificate issued only for the public domain fails verification when you connect through an internal name.
 
 ## Next steps
 

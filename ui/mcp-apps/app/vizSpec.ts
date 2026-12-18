@@ -31,7 +31,9 @@ export type VizPanel = {
 export type VizResult = {
   chart: string;
   panel: VizPanel;
-  alternatives: Array<{ chart: string; panel: VizPanel }>;
+  alternatives: Array<{ chart: string; panel: VizPanel; queries?: VizArgs['queries'] }>;
+  /** The queries with the format that the chart needs (tool.86). */
+  queries?: VizArgs['queries'];
   data: { range: { from: number; to: number }; capturedAt: number; results: Record<string, unknown> };
   grafanaUrl?: string;
   /** The display name of the data source, when the server could look it up. */
@@ -85,6 +87,12 @@ export function shownChart(result: VizResult, picked?: string): string {
   return picked && vizCharts(result).includes(picked) ? picked : result.chart;
 }
 
+/** The queries of a chart of the result: those of its entry when it has them (tool.86), else those of the arguments. */
+export function chartQueries(args: VizArgs, result: VizResult, chart: string): VizArgs['queries'] {
+  const entry = chart === result.chart ? result : result.alternatives.find((a) => a.chart === chart);
+  return entry?.queries ?? args.queries;
+}
+
 /**
  * Makes the viz spec of a result. `chart` picks an alternative of the result; with no `chart`, or a chart that the
  * result does not have, the spec has the chart of the result.
@@ -107,9 +115,9 @@ export function buildVizSpec(
       ...(title ? { title } : {}),
       options,
       ...(fieldConfig ? { fieldConfig } : {}),
-      // spec.3: the data source and the queries of the arguments.
+      // spec.3: the data source, and the queries of the chart on screen (tool.86).
       datasource: { uid: args.datasourceUid },
-      targets: args.queries,
+      targets: chartQueries(args, result, shownChart(result, chart)),
     },
     // spec.4: the data of the result, with no change.
     data: result.data,

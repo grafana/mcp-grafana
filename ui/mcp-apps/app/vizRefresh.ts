@@ -2,7 +2,7 @@ import registry from '@grafana/viz-contract/registry/notices.json';
 import type { App } from '@modelcontextprotocol/ext-apps';
 
 import type { RefreshRequest } from '../renderer/renderer.js';
-import { extractToolPayload } from './parsePrometheusResult';
+import { extractToolPayload } from './toolPayload';
 import { parseVizResult, type VizArgs, type VizNotice, type VizResult } from './vizSpec';
 
 type CallResult = Awaited<ReturnType<App['callServerTool']>>;
@@ -21,9 +21,9 @@ export function withType(args: VizArgs, type: string | undefined): VizArgs {
   return type === undefined ? rest : { ...rest, type };
 }
 
-/** `args` with no `options` and no `fieldConfig`. They belong to the chart of `type` (refresh.20). */
+/** `args` with no `preset`, no `options` and no `fieldConfig`. They belong to the chart of `type` (refresh.20, refresh.21). */
 export function withoutOptions(args: VizArgs): VizArgs {
-  const { options: _options, fieldConfig: _fieldConfig, ...rest } = args;
+  const { preset: _preset, options: _options, fieldConfig: _fieldConfig, ...rest } = args;
   return rest as VizArgs;
 }
 

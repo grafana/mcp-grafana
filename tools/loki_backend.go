@@ -79,10 +79,11 @@ type lokiQueryResult struct {
 // they don't have to re-fetch it (mirroring backendForDatasource in
 // prom_backend.go).
 func lokiBackendForDatasource(ctx context.Context, uid string) (lokiBackend, error) {
-	ds, err := datasource.ByUID(ctx, uid)
+	ds, err := datasource.Resolve(ctx, uid, "Loki", func(t string) bool { return t == "loki" || t == victoriaLogsDatasourceType })
 	if err != nil {
 		return nil, err
 	}
+	uid = ds.UID
 
 	switch ds.Type {
 	case victoriaLogsDatasourceType:

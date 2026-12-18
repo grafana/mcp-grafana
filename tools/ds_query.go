@@ -236,6 +236,24 @@ func defaultTargetIsLogDatasource(ctx context.Context, uid string) (isLog bool, 
 	return false, resolvable, nil
 }
 
+// datasourceBatchResponse holds the HTTP status and raw body from /api/ds/query.
+// sdkResponse rejects any non-200 status. queryGrafanaBatch decodes the body
+// directly to preserve partial results.
+type datasourceBatchResponse struct {
+	status int
+	body   []byte
+}
+
+// executeDatasourceBatch posts the batch through doDSQueryRaw, which applies the Loki matcher guard.
+func executeDatasourceBatch(ctx context.Context, client *http.Client, baseURL, from, to string, queries []map[string]any, limit int64) (datasourceBatchResponse, error) {
+	status, body, err := doDSQueryRaw(ctx, client, baseURL, map[string]any{
+		"queries": queries,
+		"from":    from,
+		"to":      to,
+	}, limit)
+	return datasourceBatchResponse{status: status, body: body}, err
+}
+
 // doDSQuery posts a payload to Grafana's /api/ds/query endpoint and decodes
 // the response into the SDK's QueryDataResponse type.
 func doDSQuery(ctx context.Context, client *http.Client, baseURL string, payload map[string]interface{}) (*backend.QueryDataResponse, error) {
@@ -248,12 +266,16 @@ func doDSQueryWithLimit(ctx context.Context, client *http.Client, baseURL string
 	if err != nil {
 		return nil, err
 	}
-	if status != http.StatusOK {
-		return nil, dsQueryFailure(status, body)
+	return (datasourceBatchResponse{status: status, body: body}).sdkResponse()
+}
+
+func (r datasourceBatchResponse) sdkResponse() (*backend.QueryDataResponse, error) {
+	if r.status != http.StatusOK {
+		return nil, dsQueryFailure(r.status, r.body)
 	}
 
 	var queryResp backend.QueryDataResponse
-	if err := json.Unmarshal(body, &queryResp); err != nil {
+	if err := json.Unmarshal(r.body, &queryResp); err != nil {
 		return nil, fmt.Errorf("unmarshaling response: %w", err)
 	}
 
@@ -280,6 +302,18 @@ func doDSQueryRaw(ctx context.Context, client *http.Client, baseURL string, payl
 	}
 	req.Header.Set("Content-Type", "application/json")
 
+	cfg := mcpgrafana.GrafanaConfigFromContext(ctx)
+	if cfg.DatasourceLimiter != nil {
+		weights, err := datasourceWeights(ctx, payload)
+		if err != nil {
+			return 0, nil, err
+		}
+		release, err := cfg.DatasourceLimiter.Acquire(ctx, baseURL, cfg.OrgID, weights)
+		if err != nil {
+			return 0, nil, err
+		}
+		defer release()
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return 0, nil, fmt.Errorf("executing request: %w", err)

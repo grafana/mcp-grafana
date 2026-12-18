@@ -39,3 +39,16 @@ var (
 
 	dbo11yRead = append([]string{"plugins.app:access"}, datasourceQuery...)
 )
+
+// onCallActions lists the RBAC actions an OnCall tool needs, given
+// "resource:verb" pairs such as "schedules:read". OnCall is the IRM plugin
+// (grafana-irm-app) on Grafana Cloud and the legacy grafana-oncall-app plugin
+// on self-hosted Grafana. Both name their actions the same way and a caller
+// holds those of whichever is installed, so each pair is declared for both.
+func onCallActions(resourceVerbs ...string) []string {
+	actions := []string{"plugins.app:access"}
+	for _, rv := range resourceVerbs {
+		actions = append(actions, "grafana-irm-app."+rv, "grafana-oncall-app."+rv)
+	}
+	return actions
+}

@@ -4,6 +4,8 @@ import args from '@grafana/viz-contract/fixtures/prometheus-line/args.json' with
 import result from '@grafana/viz-contract/fixtures/prometheus-line/result.json' with { type: 'json' };
 import staleArgs from '@grafana/viz-contract/fixtures/options-stale/args.json' with { type: 'json' };
 import retryArgs from '@grafana/viz-contract/fixtures/options-stale/retry-args.json' with { type: 'json' };
+import bucketArgs from '@grafana/viz-contract/fixtures/pick-histogram-buckets-time-series/args.json' with { type: 'json' };
+import bucketResult from '@grafana/viz-contract/fixtures/pick-histogram-buckets-time-series/result.json' with { type: 'json' };
 
 const browserErrors = new WeakMap<Page, string[]>();
 
@@ -331,6 +333,32 @@ test('a save sends the options only with the chart of the model on screen (tool.
   await expect.poll(saved).toEqual([{ ...retryArgs, type: 'barchart' }, staleArgs]);
 });
 
+test('a heatmap of buckets saves the heatmap queries, and an alternative the queries of the arguments (save.48)', async ({ page }, info) => {
+  await page.goto('/?set=pick-histogram-buckets-time-series&save=available');
+  const app = appFrame(page);
+  await rendered(app);
+  await info.attach('histogram-heatmap', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+  const save = async (title: string) => {
+    await app.getByRole('button', { name: 'Save', exact: true }).click();
+    const form = app.getByRole('dialog', { name: 'Save to a dashboard' });
+    await form.getByRole('textbox', { name: 'Title' }).fill(title);
+    await form.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(form).toHaveCount(0);
+  };
+  const saved = async () => (await events(page, 'tool-call'))
+    .filter((call) => call.name === 'save_chart').map(({ arguments: a }) => a.chart);
+
+  await save('Heatmap');
+  await app.getByRole('button', { name: 'Chart: Heatmap' }).click();
+  await app.getByRole('option', { name: 'Time series', exact: true }).click();
+  await rendered(app);
+  await save('Lines');
+  await expect.poll(saved).toEqual([
+    { ...bucketArgs, type: 'heatmap', queries: bucketResult.queries },
+    { ...bucketArgs, type: 'timeseries' },
+  ]);
+});
+
 test('real Go tool result renders and refreshes through MCP', async ({ page }) => {
   const datasourceUid = `e2e-${randomUUID()}`;
   await page.goto(`/?scenario=go&datasource=${datasourceUid}`);
@@ -378,6 +406,7 @@ test('interactive chart controls render icons without network requests (delivery
   await app.getByTestId('data-testid TimePicker Open Button').click();
   await expect(app.locator('#TimeRangeSelector')).toBeVisible();
   await app.getByRole('tab', { name: 'Absolute' }).click();
+  expect(await app.locator('body').evaluate(body => body.style.minHeight)).toBe('');
   await expect(app.getByRole('button', { name: 'Open calendar' }).first().locator('svg path')).not.toHaveCount(0);
   await page.keyboard.press('Escape');
   const canvas = app.locator('canvas').first();
@@ -650,6 +679,11 @@ test('toolbar popovers dismiss outside and switch with one click', async ({ page
   await expect(app.getByPlaceholder('Type quick ranges e.g. 3h')).toBeVisible();
   await save.click();
   await expect(form).toBeVisible();
+  await expect(app.getByPlaceholder('Type quick ranges e.g. 3h')).toHaveCount(0);
+  await time.click();
+  await expect(app.getByPlaceholder('Type quick ranges e.g. 3h')).toBeVisible();
+  await app.getByRole('button', { name: 'Download debug report' }).click();
+  await expect(app.getByRole('dialog', { name: 'Debug report' })).toBeVisible();
   await expect(app.getByPlaceholder('Type quick ranges e.g. 3h')).toHaveCount(0);
 });
 

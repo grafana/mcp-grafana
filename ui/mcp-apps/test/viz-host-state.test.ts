@@ -2,7 +2,6 @@ import type { App } from '@modelcontextprotocol/ext-apps';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { createAppHostState } from '../app/appHostState';
-import { vectorSingleUnbounded } from './metricsFixtures';
 import { readVizFixture } from './vizFixtures';
 
 type Handlers = {
@@ -35,13 +34,12 @@ describe('createAppHostState with query_datasource', () => {
     expect(snapshot.isError).toBe(false);
     expect(snapshot.viz?.chart).toBe('timeseries');
     expect(snapshot.vizArgs?.datasourceUid).toBe('lgtm-prometheus');
-    expect(snapshot.result).toBeUndefined();
   });
 
   it('does not read a Prometheus payload as a viz result', () => {
     const { app, state } = host();
     app.ontoolinput?.(vizCall);
-    app.ontoolresult?.(ok(vectorSingleUnbounded));
+    app.ontoolresult?.(ok({ data: [] }));
     expect(state.getSnapshot().viz).toBeUndefined();
     expect(state.getSnapshot().isError).toBe(true);
   });
@@ -79,9 +77,9 @@ describe('createAppHostState with query_datasource', () => {
     app.ontoolinput?.({ arguments: { toolName: 'query_prometheus', arguments: { expr: 'up', datasourceUid: 'prom' } } });
     expect(state.getSnapshot().viz).toBeUndefined();
     expect(state.getSnapshot().vizArgs).toBeUndefined();
-    app.ontoolresult?.(ok(vectorSingleUnbounded));
+    app.ontoolresult?.(ok({ data: [] }));
     expect(state.getSnapshot().viz).toBeUndefined();
-    expect(state.getSnapshot().result).toBeDefined();
+    expect(state.getSnapshot().isError).toBe(true);
   });
 
   it('keeps the time zone of the host context (spec.6)', () => {
@@ -390,7 +388,7 @@ describe('pickVizChart', () => {
 
   describe('options on a switch (fixtures.47)', () => {
     const args = readVizFixture('options', 'args.json');
-    const { options: _options, fieldConfig: _fieldConfig, ...bare } = args;
+    const { preset: _preset, options: _options, fieldConfig: _fieldConfig, ...bare } = args;
 
     function shownOptions(callServerTool: Mock) {
       const h = shown(callServerTool);

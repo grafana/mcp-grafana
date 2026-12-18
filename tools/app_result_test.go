@@ -7,50 +7,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/grafana/grafana-plugin-sdk-go/backend"
 	"github.com/grafana/grafana-plugin-sdk-go/data"
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/prometheus/common/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func TestPrometheusAppRejectsOversizedResult(t *testing.T) {
-	payload := strings.Repeat("x", maxMetricsViewBytes)
-	frame := data.NewFrame("up",
-		data.NewField("Time", nil, []time.Time{time.Unix(1700000000, 0)}),
-		data.NewField("Value", data.Labels{"payload": payload}, []float64{1}),
-	)
-	grafana := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch r.URL.Path {
-		case "/api/datasources/uid/metrics-app":
-			_, _ = w.Write([]byte(`{"uid":"metrics-app","type":"prometheus"}`))
-		case "/api/ds/query":
-			require.NoError(t, json.NewEncoder(w).Encode(backend.QueryDataResponse{Responses: backend.Responses{
-				"A": backend.DataResponse{Frames: data.Frames{frame}},
-			}}))
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	t.Cleanup(grafana.Close)
-	ctx := mcpgrafana.WithGrafanaConfig(mockDatasourcesCtx(grafana), mcpgrafana.GrafanaConfig{URL: grafana.URL})
-	c := appSession(t, ctx, QueryPrometheus)
-	query := assertAppRejectsMissingView(t, c, "query_prometheus", QueryPrometheusParams{
-		DatasourceUID: "metrics-app", Expr: "up", QueryType: "instant", EndTime: "2023-11-14T22:13:20Z",
-	})
-	text := query.Content[0].(*mcp.TextContent).Text
-	assert.Greater(t, len(text), maxMetricsViewBytes)
-	assert.Contains(t, text, payload)
-}
 
 func TestTraceAppRejectsUnavailableView(t *testing.T) {
 	for _, tc := range []struct {
@@ -105,16 +72,16 @@ func assertAppRejectsMissingView(t *testing.T, c *mcp.ClientSession, source stri
 }
 
 func TestAppPreservesSourceResult(t *testing.T) {
-	result, err := newMetricsAppResult(&QueryPrometheusResult{Data: model.Vector{}})
-	require.NoError(t, err)
+	result := mcpgrafana.NewToolResultText("{}")
+	result.StructuredContent = struct{}{}
 	original := *result
-	source := QueryPrometheus
+	source := GetTempoTraceTool
 	source.Handler = func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		return result, nil
 	}
 	c := appSession(t, t.Context(), source)
 	view, err := c.CallTool(t.Context(), &mcp.CallToolParams{Name: "render_grafana_app", Arguments: map[string]any{
-		"toolName": source.Tool.Name, "arguments": QueryPrometheusParams{DatasourceUID: "metrics-app", Expr: "up"},
+		"toolName": source.Tool.Name, "arguments": GetTempoTraceParams{DatasourceUID: "test-tempo", TraceID: testTraceID},
 	}})
 	require.NoError(t, err)
 	require.False(t, view.IsError)
@@ -186,9 +153,9 @@ func TestAppKeepsViewWhenCapabilitiesAreUnknown(t *testing.T) {
 	assert.Same(t, want, got)
 }
 
-// The tool list has query_datasource by name only (Grafana Beyond). A call with no arguments gives its schema.
+// The tool list has query_datasource by name only. A call with no arguments gives its schema.
 func TestAppGivesQueryDatasourceSchemaOnRequest(t *testing.T) {
-	c := appSession(t, t.Context(), QueryPrometheus, QueryDatasource)
+	c := appSession(t, t.Context(), GetTempoTraceTool, QueryDatasource)
 	listed, err := c.ListTools(t.Context(), nil)
 	require.NoError(t, err)
 	i := slices.IndexFunc(listed.Tools, func(tool *mcp.Tool) bool { return tool.Name == "render_grafana_app" })
@@ -196,10 +163,10 @@ func TestAppGivesQueryDatasourceSchemaOnRequest(t *testing.T) {
 	schema, err := json.Marshal(listed.Tools[i].InputSchema)
 	require.NoError(t, err)
 	assert.Contains(t, string(schema), `"query_datasource"`)
-	assert.Contains(t, string(schema), grafanaBeyondHint)
-	// The description starts with the name that users ask for, only when query_datasource is a source (#1853).
-	assert.True(t, strings.HasPrefix(listed.Tools[i].Description, grafanaBeyondLead))
-	assert.NotContains(t, newAppTool(QueryPrometheus).Tool.Description, "Grafana Beyond")
+	assert.Contains(t, string(schema), datasourceChartHint)
+	assert.Contains(t, listed.Tools[i].Description, "toolName query_datasource")
+	assert.Contains(t, listed.Tools[i].Description, "interactive Grafana datasource charts")
+	assert.NotContains(t, newAppTool(GetTempoTraceTool).Tool.Description, "interactive Grafana datasource charts")
 	assert.NotContains(t, string(schema), "/api/ds/query", "the schema of query_datasource is not in the tool list")
 
 	view, err := c.CallTool(t.Context(), &mcp.CallToolParams{Name: "render_grafana_app", Arguments: map[string]any{

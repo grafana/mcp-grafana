@@ -52,3 +52,41 @@ func TestFallbackNotFoundMatchesErrNotFound(t *testing.T) {
 	_, err = ByName(ctx, "nope")
 	assert.ErrorIs(t, err, ErrNotFound)
 }
+
+func TestResolve(t *testing.T) {
+	list := `[{"uid":"prom-a","name":"A","type":"prometheus"},{"uid":"prom-b","name":"B","type":"prometheus","isDefault":true},{"uid":"loki","name":"Logs","type":"loki"}]`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/datasources":
+			_, _ = w.Write([]byte(list))
+		case "/api/datasources/uid/prom-b", "/api/datasources/uid/loki":
+			_, _ = w.Write([]byte(`{"uid":"` + r.URL.Path[len("/api/datasources/uid/"):] + `"}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"message":"Data source not found"}`))
+		}
+	}))
+	defer server.Close()
+	ctx := mockDatasourcesCtx(server)
+	isProm := func(t string) bool { return t == "prometheus" }
+
+	ds, err := Resolve(ctx, "", "Prometheus", isProm)
+	require.NoError(t, err)
+	assert.Equal(t, "prom-b", ds.UID, "the default wins among several")
+
+	ds, err = Resolve(ctx, "", "Loki", func(t string) bool { return t == "loki" })
+	require.NoError(t, err)
+	assert.Equal(t, "loki", ds.UID, "the only one of its type")
+
+	_, err = Resolve(ctx, "", "Tempo", func(t string) bool { return t == "tempo" })
+	assert.EqualError(t, err, "datasourceUid is required: no Tempo datasource is visible to this user")
+
+	_, err = Resolve(ctx, "prometheus", "Prometheus", isProm)
+	require.ErrorIs(t, err, ErrNotFound)
+	assert.Contains(t, err.Error(), "Available Prometheus datasources: A (uid prom-a), B (uid prom-b)")
+
+	list = `[{"uid":"prom-a","name":"A","type":"prometheus"},{"uid":"prom-c","name":"C","type":"prometheus"}]`
+	_, err = Resolve(ctx, "", "Prometheus", isProm)
+	assert.EqualError(t, err, "datasourceUid is required: there are 2 Prometheus datasources and none is the default. Available Prometheus datasources: A (uid prom-a), C (uid prom-c)")
+}
