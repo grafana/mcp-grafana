@@ -44,6 +44,21 @@ func TestIndexMatchesPattern(t *testing.T) {
 	}
 }
 
+func TestTimeIndexGlob(t *testing.T) {
+	tests := map[string]string{
+		"[logstash-]YYYY.MM.DD":    "logstash-*",
+		"[logs-]YYYY.MM.DD.HH":     "logs-*",
+		"[logs-]GGGG.WW":           "logs-*",
+		"YYYY.MM.DD[-app]":         "*-app",
+		"[logs-]YYYY.MM[-archive]": "logs-*-archive",
+		"YYYY.MM.DD":               "*",
+		"[logs-":                   "logs-",
+	}
+	for pattern, want := range tests {
+		assert.Equal(t, want, timeIndexGlob(pattern), pattern)
+	}
+}
+
 // openSearchStub serves an OpenSearch datasource: /api/ds/query answers with
 // a raw_document frame and the plugin's _msearch resource handler with an
 // _msearch response. It records the routes hit and the last _msearch request.
@@ -194,9 +209,18 @@ func TestOpenSearchBackendQueryDSL(t *testing.T) {
 		assert.Empty(t, *routes)
 
 		// Lucene is expanded by the plugin, so it still goes to /api/ds/query.
-		_, err = daily.Search(ctx, pattern, "level:error", start, end, 5)
-		require.NoError(t, err)
-		assert.Equal(t, []string{"ds/query"}, *routes)
+		for _, index := range []string{pattern, "logstash-*", "logstash-2026.12.17", "logstash-2026.12.*"} {
+			*routes = nil
+			_, err = daily.Search(ctx, index, "level:error", start, end, 5)
+			require.NoError(t, err, index)
+			assert.Equal(t, []string{"ds/query"}, *routes, index)
+		}
+
+		*routes = nil
+		_, err = daily.Search(ctx, "metrics-2026.12.17", "level:error", start, end, 5)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "not compatible")
+		assert.Empty(t, *routes)
 	})
 
 	t.Run("an index outside the configured pattern is rejected before any request", func(t *testing.T) {
