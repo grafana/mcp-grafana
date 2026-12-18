@@ -91,7 +91,14 @@ func getAlertRuleDetail(ctx context.Context, uid string, limitAlerts int) (*aler
 		return nil, fmt.Errorf("creating alerting client for rule %s: %w", uid, err)
 	}
 
-	opts := &GetRulesOpts{LimitAlerts: limitAlerts, IncludeInternalLabels: true}
+	if limitAlerts <= 0 || limitAlerts > maxAlertsLimit {
+		limitAlerts = maxAlertsLimit
+	}
+	opts := &GetRulesOpts{
+		RuleUID:               uid,
+		LimitAlerts:           limitAlerts,
+		IncludeInternalLabels: true,
+	}
 	if alertRule.Payload.FolderUID != nil {
 		opts.FolderUID = *alertRule.Payload.FolderUID
 	}
@@ -213,6 +220,10 @@ func listGrafanaRules(ctx context.Context, opts *GetRulesOpts, labelSelectors []
 	limit := ruleLimitOrDefault(opts)
 	pageOpts := *opts
 	pageOpts.IncludeInternalLabels = true
+	// Rule summaries do not include alert instances, so always request limit_alerts=0
+	// to prevent Grafana from serializing unbounded alert instances.
+	pageOpts.LimitAlerts = 0
+	pageOpts.OmitAlerts = true
 	// Grafana counts rule_limit before our label filter, so it only sizes a
 	// page; collectRules keeps paging until the limit is met after filtering.
 	pageOpts.RuleLimit = limit

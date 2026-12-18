@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -191,6 +192,34 @@ func TestGetRulesOpts_queryValues(t *testing.T) {
 			},
 			expected: url.Values{
 				"includeInternalLabels": {"true"},
+			},
+		},
+		{
+			name: "rule_uid is mapped",
+			opts: GetRulesOpts{
+				RuleUID: "rule-123",
+			},
+			expected: url.Values{
+				"rule_uid": {"rule-123"},
+			},
+		},
+		{
+			name: "omit alerts sends limit_alerts=0 when LimitAlerts is 0",
+			opts: GetRulesOpts{
+				OmitAlerts: true,
+			},
+			expected: url.Values{
+				"limit_alerts": {"0"},
+			},
+		},
+		{
+			name: "positive LimitAlerts takes precedence over OmitAlerts",
+			opts: GetRulesOpts{
+				LimitAlerts: 5,
+				OmitAlerts:  true,
+			},
+			expected: url.Values{
+				"limit_alerts": {"5"},
 			},
 		},
 	}
@@ -534,4 +563,19 @@ func TestAlertingClient_GrafanaRulesDoesNotSuggestDatasourceCredentials(t *testi
 	_, err := client.GetRules(t.Context(), nil)
 	require.Error(t, err)
 	require.NotContains(t, err.Error(), "datasource's credentials and ruler configuration")
+}
+
+func TestAlertingClient_GetRules_ResponseTooLarge(t *testing.T) {
+	server, client := setupMockServer(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/api/prometheus/grafana/api/v1/rules", r.URL.Path)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(bytes.Repeat([]byte("a"), int(defaultResponseLimitBytes)+1))
+	})
+	defer server.Close()
+
+	rules, err := client.GetRules(t.Context(), nil)
+	require.Error(t, err)
+	require.Nil(t, rules)
+	require.ErrorIs(t, err, errResponseBodyTooLarge)
 }

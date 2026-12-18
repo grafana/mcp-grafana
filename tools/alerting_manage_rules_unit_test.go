@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -570,6 +571,19 @@ func TestManageRules_ListRules(t *testing.T) {
 				t.Helper()
 				require.Equal(t, "/api/prometheus/grafana/api/v1/rules", r.URL.Path)
 				require.Equal(t, "true", r.URL.Query().Get("includeInternalLabels"))
+				require.Equal(t, "0", r.URL.Query().Get("limit_alerts"))
+			},
+			expectedRules: []alertRuleSummary{expectedMockRuleSummary},
+		},
+		{
+			name: "list always omits alerts even when limit_alerts is set",
+			params: ManageRulesReadParams{
+				listFilterParams: listFilterParams{LimitAlerts: 50},
+				Operation:        "list",
+			},
+			assertRequest: func(t *testing.T, r *http.Request) {
+				t.Helper()
+				require.Equal(t, "0", r.URL.Query().Get("limit_alerts"))
 			},
 			expectedRules: []alertRuleSummary{expectedMockRuleSummary},
 		},
@@ -647,6 +661,72 @@ func TestManageRules_ListRules(t *testing.T) {
 			list, ok := result.(*alertRuleList)
 			require.True(t, ok)
 			require.Equal(t, tc.expectedRules, list.Rules)
+		})
+	}
+}
+
+func TestManageRules_GetAlertRuleDetail_QueryParams(t *testing.T) {
+	tests := []struct {
+		name            string
+		limitAlerts     int
+		wantLimitAlerts string
+	}{
+		{name: "default 0 caps at 200", limitAlerts: 0, wantLimitAlerts: "200"},
+		{name: "negative defaults to 200", limitAlerts: -5, wantLimitAlerts: "200"},
+		{name: "explicit positive value forwarded", limitAlerts: 25, wantLimitAlerts: "25"},
+		{name: "oversized value capped at 200", limitAlerts: 500, wantLimitAlerts: "200"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotRulesQuery url.Values
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/api/v1/provisioning/alert-rules/test-rule-uid":
+					_, _ = w.Write([]byte(`{
+						"uid": "test-rule-uid",
+						"title": "Test Alert Rule",
+						"folderUID": "test-folder",
+						"ruleGroup": "TestGroup",
+						"condition": "A",
+						"for": "5m",
+						"noDataState": "NoData",
+						"execErrState": "Error",
+						"orgID": 1
+					}`))
+				case "/api/prometheus/grafana/api/v1/rules":
+					gotRulesQuery = r.URL.Query()
+					require.NoError(t, json.NewEncoder(w).Encode(mockrulesResponse()))
+				default:
+					t.Fatalf("unexpected path %s", r.URL.Path)
+				}
+			}))
+			t.Cleanup(server.Close)
+
+			ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{
+				URL:    server.URL,
+				APIKey: "test-api-key",
+			})
+			ctx = mcpgrafana.WithGrafanaClient(ctx, mcpgrafana.NewGrafanaClient(ctx, server.URL, "test-api-key", nil))
+
+			res, err := manageRulesRead(ctx, ManageRulesReadParams{
+				listFilterParams: listFilterParams{LimitAlerts: tc.limitAlerts},
+				Operation:        "get",
+				RuleUID:          "test-rule-uid",
+			})
+			require.NoError(t, err)
+			detail, ok := res.(*alertRuleDetail)
+			require.True(t, ok)
+			require.Equal(t, "test-rule-uid", detail.UID)
+			require.Equal(t, "firing", detail.State)
+			require.Len(t, detail.Alerts, 1)
+
+			require.Equal(t, "test-rule-uid", gotRulesQuery.Get("rule_uid"))
+			require.Equal(t, "test-folder", gotRulesQuery.Get("folder_uid"))
+			require.Equal(t, "TestGroup", gotRulesQuery.Get("rule_group"))
+			require.Equal(t, tc.wantLimitAlerts, gotRulesQuery.Get("limit_alerts"))
+			require.Equal(t, "true", gotRulesQuery.Get("includeInternalLabels"))
 		})
 	}
 }
