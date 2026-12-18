@@ -168,7 +168,8 @@ type grafanaConfig struct {
 	tlsCAFile     string
 	tlsSkipVerify bool
 
-	maxLokiLogLimit int
+	maxLokiLogLimit      int
+	maxLokiResponseBytes int
 
 	lokiGuardrailMode      string
 	lokiGuardrailMaxBytes  int64
@@ -221,7 +222,7 @@ func (dt *disabledTools) addFlags() {
 	flag.BoolVar(&dt.tempo, "disable-proxied", false, "Deprecated: use --disable-tempo instead")
 	flag.BoolVar(&dt.write, "disable-write", false, "Disable write tools (create/update operations)")
 	flag.BoolVar(&dt.query, "disable-query", false, "Disable query tools (tools that execute a query against a datasource, e.g. query_prometheus, query_loki_logs, run_panel_query). Metadata and discovery tools stay available.")
-	flag.BoolVar(&dt.enableQuery, "enable-query", false, "Keep the raw-SQL query tools (query_sql, query_influxdb) registered even under --disable-write, and allow unrestricted query_datasource execution. Plain --disable-write limits query_datasource to built-in Prometheus instant and range queries. They pass the query through unfiltered, so they can mutate data if the datasource credentials permit it; use this when those credentials are known to be read-only. Has no effect if --disable-query is also set. For the raw-SQL tools it is equivalent to --enable-write-tools=query_sql,query_influxdb; kept as a shorthand for that common case.")
+	flag.BoolVar(&dt.enableQuery, "enable-query", false, "Keep the raw-SQL query tools (query_sql, query_influxdb) registered even under --disable-write, and allow unrestricted query_datasource execution. Plain --disable-write limits query_datasource to Prometheus instant and range queries, including Amazon and Azure Managed Prometheus. They pass the query through unfiltered, so they can mutate data if the datasource credentials permit it; use this when those credentials are known to be read-only. Has no effect if --disable-query is also set. For the raw-SQL tools it is equivalent to --enable-write-tools=query_sql,query_influxdb; kept as a shorthand for that common case.")
 	flag.StringVar(&dt.writeToolOverrides, "enable-write-tools", "", "Comma separated list of individual tool names to keep registered even under --disable-write, for tools whose write behavior is scoped enough to opt back in independently. For a tool with a read-only variant, it keeps the full one. Has no effect on a tool whose whole category is disabled, and --disable-query still removes query tools.")
 	flag.BoolVar(&dt.annotations, "disable-annotations", false, "Disable annotation tools")
 	flag.BoolVar(&dt.rendering, "disable-rendering", false, "Disable rendering tools (panel/dashboard image export)")
@@ -262,6 +263,7 @@ func (gc *grafanaConfig) addFlags() {
 	flag.BoolVar(&gc.tlsSkipVerify, "tls-skip-verify", false, "Skip TLS certificate verification (insecure)")
 
 	flag.IntVar(&gc.maxLokiLogLimit, "max-loki-log-limit", tools.MaxLokiLogLimit, "Maximum number of log lines returned per query_loki_logs call")
+	flag.IntVar(&gc.maxLokiResponseBytes, "max-loki-response-bytes", tools.MaxLokiResponseBytes, "Byte budget for the log entries in one query_loki_logs result. Lines over 2 KiB are clipped and entries past the budget are dropped, with resultsTruncated set")
 
 	flag.StringVar(&gc.lokiGuardrailMode, "loki-guardrail-mode", mcpgrafana.LokiGuardrailOff, "Loki query cost guardrail mode for query_loki_logs and query_loki_patterns: 'off' (default), 'shadow' (evaluate and log queries that would be blocked, but let them run; still pays the index/stats round trip, including for queries a static check already blocks), or 'enforce' (reject blocked queries with rewrite guidance). Falls back to the GRAFANA_LOKI_GUARDRAIL_MODE environment variable when the flag is not set.")
 	flag.Int64Var(&gc.lokiGuardrailMaxBytes, "loki-guardrail-max-bytes", 100<<30, "Maximum bytes a single query_loki_logs call may scan, estimated via Loki's index/stats API before running the query (query_loki_patterns is checked for selector and time range only, since patterns are served by the pattern ingesters). 0 disables the byte-budget check. Only applies when the guardrail is not 'off'. Falls back to the GRAFANA_LOKI_GUARDRAIL_MAX_BYTES environment variable when the flag is not set.")
@@ -1834,6 +1836,7 @@ func main() {
 		AllowGrafanaURLOverride:                   gc.allowURLOverride,
 		AllowCrossOriginRedirects:                 gc.allowCrossOriginRedirects,
 		MaxLokiLogLimit:                           gc.maxLokiLogLimit,
+		MaxLokiResponseBytes:                      gc.maxLokiResponseBytes,
 		LokiGuardrailMode:                         gc.lokiGuardrailMode,
 		LokiGuardrailMaxBytes:                     gc.lokiGuardrailMaxBytes,
 		LokiGuardrailMaxRange:                     gc.lokiGuardrailMaxRange,

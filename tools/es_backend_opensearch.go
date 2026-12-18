@@ -94,13 +94,51 @@ func indexMatchesPattern(pattern, index string) bool {
 	return strings.HasPrefix(indexPrefix, patternPrefix)
 }
 
+// acceptsIndex reports whether index is compatible with the configured index.
+// A time-based pattern is matched as the glob of the indices it expands to.
+func (b *openSearchBackend) acceptsIndex(index string) bool {
+	if b.configuredIndex == "" || index == b.configuredIndex {
+		return true
+	}
+	pattern := b.configuredIndex
+	if b.interval != "" {
+		pattern = timeIndexGlob(pattern)
+	}
+	return indexMatchesPattern(pattern, index)
+}
+
+// timeIndexGlob turns a time-based index pattern into a glob, as the plugin's
+// GetPPLIndex does: "[logstash-]YYYY.MM.DD" -> "logstash-*", "YYYY.MM[-app]" -> "*-app".
+// Bracketed parts are literal; each run of date tokens becomes "*".
+func timeIndexGlob(pattern string) string {
+	var glob strings.Builder
+	for pattern != "" {
+		if pattern[0] == '[' {
+			end := strings.IndexByte(pattern, ']')
+			if end < 0 {
+				end = len(pattern)
+			}
+			glob.WriteString(pattern[1:end])
+			pattern = pattern[min(end+1, len(pattern)):]
+			continue
+		}
+		glob.WriteByte('*')
+		next := strings.IndexByte(pattern, '[')
+		if next < 0 {
+			break
+		}
+		pattern = pattern[next:]
+	}
+	return glob.String()
+}
+
 // Search executes a search query against an OpenSearch datasource using
 // the Grafana /api/ds/query endpoint with the OpenSearch plugin's query model.
 func (b *openSearchBackend) Search(ctx context.Context, index, query string, startTime, endTime time.Time, limit int) ([]ElasticsearchDocument, error) {
 	// Validate the requested index against the datasource's configured index pattern.
 	// The OpenSearch plugin always searches within the configured index, so requests
 	// for incompatible indices would silently return no results.
-	if b.configuredIndex != "" && !indexMatchesPattern(b.configuredIndex, index) {
+	if !b.acceptsIndex(index) {
 		return nil, fmt.Errorf("the requested index %q is not compatible with this datasource's configured index pattern %q; use an index that matches the pattern or choose a different datasource", index, b.configuredIndex)
 	}
 

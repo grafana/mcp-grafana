@@ -303,11 +303,13 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 	if err != nil {
 		return nil, fmt.Errorf("parsing end time: %w", err)
 	}
-	if datasourceJSONData == nil && datasourceUID != "" && strings.EqualFold(datasourceType, "prometheus") {
+	if datasourceJSONData == nil && datasourceUID != "" && hasDatasourceMinInterval(datasourceType) &&
+		(panelData.Interval.minInterval == "" || strings.EqualFold(datasourceType, "prometheus")) &&
+		mcpgrafana.GrafanaClientFromContext(ctx) != nil {
 		// The panel declared its datasource type, so the lookup above was skipped, but
-		// the datasource's timeInterval is the scrape interval, and the interval's lower
-		// limit when the panel sets none.
-		if ds, err := datasource.ByUID(ctx, datasourceUID); err == nil && strings.EqualFold(ds.Type, datasourceType) {
+		// the datasource's timeInterval is the interval's lower limit when the panel
+		// sets none, and for Prometheus also the scrape interval.
+		if ds, err := datasource.ByUID(ctx, datasourceUID); err == nil && samePlugin(ds.Type, datasourceType) {
 			datasourceJSONData = ds.JSONData
 			nativePrometheus = ds.Type == "prometheus"
 		}
@@ -359,6 +361,11 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 		if err == nil {
 			// Report the Lucene query that ran, with macros substituted as well as variables.
 			query = safeString(target, "query")
+		}
+	case ZabbixDatasourceType:
+		results, target, err = executeZabbixPanelQuery(ctx, datasourceUID, datasourceType, panelData, params.Start, params.End, interp)
+		if err == nil {
+			query = zabbixQuerySummary(target)
 		}
 	case "influxdb":
 		results, err = executeInfluxDBQuery(ctx, datasourceUID, panelData, query, params.Start, params.End)
@@ -758,7 +765,7 @@ func panelQueryExpression(target map[string]interface{}, datasourceType string) 
 func usesStructuredTarget(datasourceType string) bool {
 	switch normalizeDatasourceType(datasourceType) {
 	// An Elasticsearch target with an empty Lucene query matches all documents.
-	case "cloudwatch", "infinity", elasticsearchDatasourceType:
+	case "cloudwatch", "infinity", elasticsearchDatasourceType, ZabbixDatasourceType:
 		return true
 	default:
 		return false
@@ -1107,17 +1114,38 @@ func (o intervalOptions) withExecutionStep(ctx context.Context, start, end time.
 	return o
 }
 
+// samePlugin reports whether two datasource types name the same plugin. The
+// datasource API reports the canonical plugin ID, while older panels may still
+// declare the "postgres" alias.
+func samePlugin(a, b string) bool {
+	isPostgres := func(t string) bool {
+		return strings.EqualFold(t, "postgres") || strings.EqualFold(t, "grafana-postgresql-datasource")
+	}
+	return strings.EqualFold(a, b) || (isPostgres(a) && isPostgres(b))
+}
+
+// hasDatasourceMinInterval reports whether the plugin takes a min interval from its settings.
+func hasDatasourceMinInterval(datasourceType string) bool {
+	switch strings.ToLower(datasourceType) {
+	case "prometheus", "postgres", "grafana-postgresql-datasource", "mysql", "mssql", elasticsearchDatasourceType:
+		return true
+	}
+	return false
+}
+
 // datasourceMinInterval is the plugin's DataSourceApi.interval: jsonData.timeInterval,
-// else 15s for Prometheus and 1m for the SQL datasources. Other plugins set none.
+// else 15s for Prometheus and 1m for the SQL datasources. Elasticsearch has no
+// default; other plugins set none.
 func datasourceMinInterval(datasourceType string, jsonData interface{}) string {
+	if !hasDatasourceMinInterval(datasourceType) {
+		return ""
+	}
 	var fallback string
 	switch strings.ToLower(datasourceType) {
 	case "prometheus":
 		fallback = "15s"
 	case "postgres", "grafana-postgresql-datasource", "mysql", "mssql":
 		fallback = "1m"
-	default:
-		return ""
 	}
 	settings, _ := jsonData.(map[string]interface{})
 	if interval := safeString(settings, "timeInterval"); interval != "" {
@@ -1442,6 +1470,11 @@ func generatePanelQueryHints(datasourceType, query string) []string {
 		hints = append(hints,
 			"- The Lucene query or filters may not match any documents for these variables - the query field shows the substituted Lucene query",
 			"- The index pattern or time field in the datasource settings may not cover these documents - query_elasticsearch with the same index shows what is there",
+		)
+	case ZabbixDatasourceType:
+		hints = append(hints,
+			"- The group, host or item filters may not match any items for these variables - the query field shows the substituted filters",
+			"- Items may have no history in this range - check the item's history and trends retention in Zabbix",
 		)
 	case Neo4jDatasourceType:
 		hints = append(hints,
