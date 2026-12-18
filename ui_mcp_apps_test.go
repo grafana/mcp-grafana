@@ -48,7 +48,7 @@ func TestMCPAppResources(t *testing.T) {
 	t.Cleanup(func() { _ = c.Close() })
 	resources, err := c.ListResources(ctx, nil)
 	require.NoError(t, err)
-	for _, uri := range []string{GrafanaAppResourceURI, PanelViewerResourceURI} {
+	for _, uri := range []string{GrafanaAppURI, GrafanaAppResourceURI, PanelViewerResourceURI} {
 		t.Run(uri, func(t *testing.T) {
 			var found bool
 			for _, resource := range resources.Resources {
@@ -74,7 +74,7 @@ func TestMCPAppResources(t *testing.T) {
 			require.True(t, ok)
 			require.Empty(t, csp["connectDomains"])
 			require.Equal(t, []any{"data:"}, csp["resourceDomains"])
-			if uri == GrafanaAppResourceURI {
+			if uri == GrafanaAppURI || uri == GrafanaAppResourceURI {
 				require.Contains(t, ui, "permissions")
 			} else {
 				require.NotContains(t, ui, "permissions")
@@ -94,6 +94,39 @@ func TestGrafanaAppReadsVizRenderer(t *testing.T) {
 	require.Contains(t, grafanaAppHTML, vizRendererURI,
 		"app.html reads the Renderer at the URI the server registers; run mise run build-ui")
 	require.Less(t, len(grafanaAppHTML), maxGrafanaAppSize, "app.html grew past %d bytes", maxGrafanaAppSize)
+}
+
+// The App URI that render_grafana_app declares changes with app.html, so a host that caches the App by URI loads the
+// App of the new build after an update. The fixed URI still serves the current App (#1705).
+func TestGrafanaAppURIs(t *testing.T) {
+	s := mcp.NewServer(&mcp.Implementation{Name: "apps-test", Version: "1"}, nil)
+	RegisterGrafanaAppResource(s)
+	ctx := t.Context()
+	serverTransport, clientTransport := mcp.NewInMemoryTransports()
+	go func() { _ = s.Run(ctx, serverTransport) }()
+	c, err := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0"}, nil).Connect(ctx, clientTransport, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = c.Close() })
+
+	sum := sha256.Sum256([]byte(grafanaAppHTML))
+	require.Equal(t, "ui://grafana/app-"+hex.EncodeToString(sum[:8])+".html", GrafanaAppURI)
+
+	versioned, err := c.ReadResource(ctx, &mcp.ReadResourceParams{URI: GrafanaAppURI})
+	require.NoError(t, err)
+	require.Len(t, versioned.Contents, 1)
+	require.Equal(t, grafanaAppHTML, versioned.Contents[0].Text)
+	require.Equal(t, GrafanaAppURI, versioned.Contents[0].URI)
+	require.Equal(t, mcp.Cacheable{TTLMs: vizRendererTTLMs, CacheScope: "public"}, versioned.Cacheable,
+		"the URI changes with the content, so a host may keep it")
+
+	fixed, err := c.ReadResource(ctx, &mcp.ReadResourceParams{URI: GrafanaAppResourceURI})
+	require.NoError(t, err)
+	require.Len(t, fixed.Contents, 1)
+	require.Equal(t, grafanaAppHTML, fixed.Contents[0].Text, "the fixed URI serves the App of this build")
+	require.Zero(t, fixed.TTLMs, "the fixed URI stays the same across builds, so it carries no TTL")
+
+	_, err = c.ReadResource(ctx, &mcp.ReadResourceParams{URI: "ui://grafana/app-0123456789abcdef.html"})
+	require.Error(t, err, "the App of another build is not served")
 }
 
 func TestVizRendererResource(t *testing.T) {

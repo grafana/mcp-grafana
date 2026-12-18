@@ -2,15 +2,30 @@ package mcpgrafana
 
 import (
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// GrafanaAppResourceURI identifies the shared metrics and trace viewer.
+// GrafanaAppResourceURI is the fixed URI of the shared metrics and trace viewer. render_grafana_app declares
+// GrafanaAppURI instead. This one stays registered, so a host that still holds the tools/list of an older build reads
+// the current App rather than getting Resource not found (#1705).
 const GrafanaAppResourceURI = "ui://grafana/app.html"
+
+// GrafanaAppURI identifies the shared metrics and trace viewer of this build. It holds a hash of app.html, so a new
+// build gets a new URI: a host that caches the App by URI loads the new App, and with it the URI of the new Renderer,
+// after a server update (#1705). app.html is at most 1.5 MiB, so the server hashes it at start.
+var GrafanaAppURI = "ui://grafana/app-" + contentHash(grafanaAppHTML) + ".html"
+
+// contentHash is the first 16 hex digits of the sha256 of text, the hash that the Renderer URI holds as well.
+func contentHash(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:8])
+}
 
 //go:embed ui/mcp-apps/dist/app.html
 var grafanaAppHTML string
@@ -46,28 +61,37 @@ const vizRendererMIMEType = "text/javascript"
 // can keep it that long.
 const vizRendererTTLMs = 7 * 24 * 60 * 60 * 1000
 
-// RegisterGrafanaAppResource makes the shared viewer available to MCP hosts, with the viz Renderer script it reads to
-// draw query_datasource results.
+// RegisterGrafanaAppResource makes the shared viewer available to MCP hosts, at GrafanaAppURI and at the fixed
+// GrafanaAppResourceURI, with the viz Renderer script it reads to draw query_datasource results.
 func RegisterGrafanaAppResource(s *mcp.Server) {
+	// The URI changes with the content, so a host can keep it as long as the Renderer.
+	registerGrafanaApp(s, GrafanaAppURI, "Interactive metrics charts and trace waterfall",
+		mcp.Cacheable{TTLMs: vizRendererTTLMs, CacheScope: "public"})
+	registerGrafanaApp(s, GrafanaAppResourceURI,
+		"Interactive metrics charts and trace waterfall, at the URI of older builds", mcp.Cacheable{})
+	registerVizRendererResource(s)
+}
+
+func registerGrafanaApp(s *mcp.Server, uri, description string, cacheable mcp.Cacheable) {
 	s.AddResource(
 		&mcp.Resource{
 			Meta:        grafanaAppMetadata(),
-			URI:         GrafanaAppResourceURI,
+			URI:         uri,
 			Name:        "Grafana App",
 			Title:       "Grafana App",
-			Description: "Interactive metrics charts and trace waterfall",
+			Description: description,
 			MIMEType:    appMIMEType,
 			Size:        int64(len(grafanaAppHTML)),
 		},
 		func(_ context.Context, _ *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 			return &mcp.ReadResourceResult{
+				Cacheable: cacheable,
 				Contents: []*mcp.ResourceContents{{
-					Meta: grafanaAppMetadata(), URI: GrafanaAppResourceURI, MIMEType: appMIMEType, Text: grafanaAppHTML,
+					Meta: grafanaAppMetadata(), URI: uri, MIMEType: appMIMEType, Text: grafanaAppHTML,
 				}},
 			}, nil
 		},
 	)
-	registerVizRendererResource(s)
 }
 
 // registerVizRendererResource makes the viz Renderer script available to the Grafana App. It is registered with the App,
@@ -103,7 +127,7 @@ const vizRendererToolName = "grafana_app_viz_renderer"
 
 // RegisterVizRendererTool adds a tool whose only job is to declare the viz Renderer as its UI resource (#1654). A
 // host can pass a resources/read from the App to the server only for a URI that a tool declares in
-// _meta.ui.resourceUri, and the tool of the App declares app.html. The tool is for the App alone (visibility), so a
+// _meta.ui.resourceUri, and the tool of the App declares the App (GrafanaAppURI). The tool is for the App alone (visibility), so a
 // host of MCP Apps hides it from the model. tools/list leaves it out for a client that cannot show MCP Apps.
 //
 // Only the query_datasource view reads the Renderer, so tools.AddAppTool and tools.Selection.Register call this

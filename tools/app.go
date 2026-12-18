@@ -219,7 +219,7 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 			}
 			tool.InputSchema = json.RawMessage(body)
 		},
-		mcpgrafana.WithUIResource(mcpgrafana.GrafanaAppResourceURI),
+		mcpgrafana.WithUIResource(mcpgrafana.GrafanaAppURI),
 		mcpgrafana.WithTitleAnnotation("Show Grafana App"),
 		mcpgrafana.WithIdempotentHintAnnotation(true),
 		mcpgrafana.WithReadOnlyHintAnnotation(readOnly),
