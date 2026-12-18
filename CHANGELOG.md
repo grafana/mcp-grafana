@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.11.0](https://github.com/grafana/mcp-grafana/compare/v2.10.0...v2.11.0) (2026-12-18)
+
+
+### Features
+
+* **asserts:** get_assertions returns when each insight started, how long it fired and whether it is still firing, instead of every raw health state ([#1966](https://github.com/grafana/mcp-grafana/issues/1966)) ([bcf087c](https://github.com/grafana/mcp-grafana/commit/bcf087c4fed4e91889d76d81a54f5e70d4884b42))
+
 ## [2.10.0](https://github.com/grafana/mcp-grafana/compare/v2.9.0...v2.10.0) (2026-12-18)
 
 
