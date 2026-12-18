@@ -158,7 +158,7 @@ func getAssertions(ctx context.Context, args GetAssertionsParams) (string, error
 
 var GetAssertions = mcpgrafana.MustTool(
 	"get_assertions",
-	"Get assertion summary for a given entity with its type, name, env, site, namespace, and a time range. Each insight timeline carries onset (epoch ms of its first firing run in the window, which can start before the window), until (\"windowEnd\" if still firing at the window's last sample, else epoch ms it was last seen), peakSeverity, and presence (share of the window it fired, 0.001 to 1). A span from onset to until can cover several separate runs, so a presence well below that span's share means it came and went. until and peakSeverity are estimates from samples. A timeline that did not fire in the window carries none of these; nested infra-event timelines carry healthStates instead.",
+	"Get assertion summary for a given entity with its type, name, env, site, namespace, and a time range. Each insight timeline carries onset (epoch ms of its first firing run in the window, which can start before the window), until (\"windowEnd\" if still firing at the window's last sample, else epoch ms it was last seen), peakSeverity, and presence (share of the window it fired, 0.001 to 1). The span between onset (or the window start, if later) and until can cover several separate runs, so a presence well below that span's share of the window means it came and went. until and peakSeverity are estimates from samples. A timeline that did not fire in the window carries none of these; nested infra-event timelines carry healthStates instead.",
 	getAssertions,
 	mcpgrafana.WithTitleAnnotation("Get assertions summary"),
 	mcpgrafana.WithIdempotentHintAnnotation(true),
