@@ -166,7 +166,8 @@ type grafanaConfig struct {
 	tlsCAFile     string
 	tlsSkipVerify bool
 
-	maxLokiLogLimit int
+	maxLokiLogLimit      int
+	maxLokiResponseBytes int
 
 	lokiGuardrailMode      string
 	lokiGuardrailMaxBytes  int64
@@ -260,6 +261,7 @@ func (gc *grafanaConfig) addFlags() {
 	flag.BoolVar(&gc.tlsSkipVerify, "tls-skip-verify", false, "Skip TLS certificate verification (insecure)")
 
 	flag.IntVar(&gc.maxLokiLogLimit, "max-loki-log-limit", tools.MaxLokiLogLimit, "Maximum number of log lines returned per query_loki_logs call")
+	flag.IntVar(&gc.maxLokiResponseBytes, "max-loki-response-bytes", tools.MaxLokiResponseBytes, "Byte budget for the log entries in one query_loki_logs result. Lines over 2 KiB are clipped and entries past the budget are dropped, with resultsTruncated set")
 
 	flag.StringVar(&gc.lokiGuardrailMode, "loki-guardrail-mode", mcpgrafana.LokiGuardrailOff, "Loki query cost guardrail mode for query_loki_logs and query_loki_patterns: 'off' (default), 'shadow' (evaluate and log queries that would be blocked, but let them run; still pays the index/stats round trip, including for queries a static check already blocks), or 'enforce' (reject blocked queries with rewrite guidance). Falls back to the GRAFANA_LOKI_GUARDRAIL_MODE environment variable when the flag is not set.")
 	flag.Int64Var(&gc.lokiGuardrailMaxBytes, "loki-guardrail-max-bytes", 100<<30, "Maximum bytes a single query_loki_logs call may scan, estimated via Loki's index/stats API before running the query (query_loki_patterns is checked for selector and time range only, since patterns are served by the pattern ingesters). 0 disables the byte-budget check. Only applies when the guardrail is not 'off'. Falls back to the GRAFANA_LOKI_GUARDRAIL_MAX_BYTES environment variable when the flag is not set.")
@@ -1833,6 +1835,7 @@ func main() {
 		AllowGrafanaURLOverride:                   gc.allowURLOverride,
 		AllowCrossOriginRedirects:                 gc.allowCrossOriginRedirects,
 		MaxLokiLogLimit:                           gc.maxLokiLogLimit,
+		MaxLokiResponseBytes:                      gc.maxLokiResponseBytes,
 		LokiGuardrailMode:                         gc.lokiGuardrailMode,
 		LokiGuardrailMaxBytes:                     gc.lokiGuardrailMaxBytes,
 		LokiGuardrailMaxRange:                     gc.lokiGuardrailMaxRange,

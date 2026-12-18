@@ -359,6 +359,9 @@ type GrafanaConfig struct {
 	// from Loki queries.
 	MaxLokiLogLimit int
 
+	// MaxLokiResponseBytes caps the size of the log entries in one query_loki_logs result.
+	MaxLokiResponseBytes int
+
 	// LokiGuardrailMode controls the query cost guardrail for query_loki_logs
 	// and query_loki_patterns.
 	// One of LokiGuardrailOff (default), LokiGuardrailShadow, or

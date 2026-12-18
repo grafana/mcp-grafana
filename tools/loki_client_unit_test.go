@@ -772,3 +772,67 @@ func TestLokiNativeBackend_ListLabelValues_RejectsDotSegments(t *testing.T) {
 		assert.Contains(t, err.Error(), "invalid label name")
 	}
 }
+
+// query_loki_logs keeps its result inside the byte budget and says how to narrow the query.
+func TestQueryLokiLogsToolAppliesByteBudget(t *testing.T) {
+	long := strings.Repeat("y", 1400)
+	var rows [][2]string
+	for i := 100; i > 0; i-- {
+		rows = append(rows, [2]string{fmt.Sprintf("17053128000000%05d", i), "a" + long})
+	}
+	server, _ := lokiQueryStub(rows...)
+	defer server.Close()
+	ctx := enforceTestCtx(server, false)
+	args := QueryLokiLogsParams{
+		DatasourceUID: "loki", LogQL: `{app="a"}`, Limit: 100,
+		StartRFC3339: "2024-01-15T10:00:00Z", EndRFC3339: "2024-01-15T10:00:01Z",
+	}
+
+	full, err := queryLokiLogs(ctx, args)
+	require.NoError(t, err)
+	require.Len(t, full.Data, 100)
+	assert.False(t, full.Metadata.ResultsTruncated)
+
+	for _, format := range []string{"full", "compact", "loki"} {
+		t.Run(format, func(t *testing.T) {
+			args.Format = format
+			out, err := queryLokiLogsTool(ctx, args)
+			require.NoError(t, err)
+			b, err := json.Marshal(out)
+			require.NoError(t, err)
+			assert.True(t, json.Valid(b))
+			assert.Less(t, len(b), MaxLokiResponseBytes+4<<10, "result stays near the budget")
+
+			var got struct {
+				Hints    EmptyResultHints `json:"hints"`
+				Metadata QueryMetadata    `json:"metadata"`
+			}
+			require.NoError(t, json.Unmarshal(b, &got))
+			assert.True(t, got.Metadata.ResultsTruncated)
+			assert.Less(t, got.Metadata.LinesReturned, 100)
+			assert.Contains(t, got.Hints.Summary, "response budget")
+			assert.NotEmpty(t, got.Hints.SuggestedActions)
+		})
+	}
+}
+
+// A long line under the budget is clipped without saying the budget was hit.
+func TestQueryLokiLogsToolClipOnlyHint(t *testing.T) {
+	server, _ := lokiQueryStub(
+		[2]string{"1705312800000000002", strings.Repeat("z", 3000)},
+		[2]string{"1705312800000000001", "short"},
+	)
+	defer server.Close()
+	args := QueryLokiLogsParams{
+		DatasourceUID: "loki", LogQL: `{app="a"}`, Limit: 10,
+		StartRFC3339: "2024-01-15T10:00:00Z", EndRFC3339: "2024-01-15T10:00:01Z",
+	}
+	out, err := queryLokiLogsTool(enforceTestCtx(server, false), args)
+	require.NoError(t, err)
+	res := out.(*QueryLokiLogsResult)
+	assert.False(t, res.Metadata.ResultsTruncated)
+	assert.Equal(t, 1, res.Metadata.LinesClipped)
+	require.NotNil(t, res.Hints)
+	assert.NotContains(t, res.Hints.Summary, "budget")
+	assert.Contains(t, res.Hints.Summary, "clipped")
+}
