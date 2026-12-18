@@ -189,3 +189,402 @@ func TestDatasourceLimiterMetrics(t *testing.T) {
 		}
 	})
 }
+
+func TestDatasourceLimiterFairRotation(t *testing.T) {
+	runOrder := func(t *testing.T, fair bool, groups []string) []string {
+		t.Helper()
+		var order []string
+		synctest.Test(t, func(t *testing.T) {
+			l := NewDatasourceLimiter(1, 30*time.Second, WithFairScheduling(fair))
+			held, err := l.Acquire(t.Context(), "url", 1, map[string]int{"ds": 1})
+			require.NoError(t, err)
+
+			type granted struct {
+				id      string
+				release func()
+			}
+			ch := make(chan granted, len(groups))
+			for i, g := range groups {
+				id := g + string(rune('1'+i))
+				ctx := t.Context()
+				if g != "" {
+					ctx = WithDatasourceLimitGroup(ctx, g)
+				}
+				go func() {
+					rel, err := l.Acquire(ctx, "url", 1, map[string]int{"ds": 1})
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					ch <- granted{id: id, release: rel}
+				}()
+				synctest.Wait()
+			}
+
+			held()
+			for range groups {
+				synctest.Wait()
+				g := <-ch
+				order = append(order, g.id)
+				g.release()
+			}
+			synctest.Wait()
+			require.Empty(t, l.scopes)
+		})
+		return order
+	}
+
+	// Default FIFO preserves exact arrival order.
+	require.Equal(t, []string{"A1", "A2", "A3", "B4"}, runOrder(t, false, []string{"A", "A", "A", "B"}))
+	// Fair scheduling rotates granted group A behind waiting group B.
+	require.Equal(t, []string{"A1", "B4", "A2", "A3"}, runOrder(t, true, []string{"A", "A", "A", "B"}))
+	// Round-robin across three groups while preserving FIFO within each group.
+	require.Equal(t, []string{"A1", "B3", "C5", "A2", "B4"}, runOrder(t, true, []string{"A", "A", "B", "B", "C"}))
+	// Unmapped callers share the default "" group and rotate against named groups.
+	require.Equal(t, []string{"1", "B3", "2"}, runOrder(t, true, []string{"", "", "B"}))
+}
+
+func TestDatasourceLimiterFairBarriersAndIndependentUIDs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewDatasourceLimiter(1, 30*time.Second, WithFairScheduling(true))
+		heldA, err := l.Acquire(t.Context(), "url", 1, map[string]int{"a": 1})
+		require.NoError(t, err)
+
+		type granted struct {
+			id      string
+			release func()
+		}
+		ch := make(chan granted, 5)
+		enqueue := func(id, group string, weights map[string]int) {
+			ctx := WithDatasourceLimitGroup(t.Context(), group)
+			go func() {
+				rel, err := l.Acquire(ctx, "url", 1, weights)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				ch <- granted{id: id, release: rel}
+			}()
+			synctest.Wait()
+		}
+
+		// Queue: A1(a), A2(a), M1(a,b), B1(a).
+		// M1 is a multi-UID barrier, so A2 must not rotate behind M1 and B1 must not jump ahead of M1.
+		enqueue("A1", "A", map[string]int{"a": 1})
+		enqueue("A2", "A", map[string]int{"a": 1})
+		enqueue("M1", "M", map[string]int{"a": 1, "b": 1})
+		enqueue("B1", "B", map[string]int{"a": 1})
+
+		// Unrelated UID c makes immediate progress while a is saturated.
+		relC, err := l.Acquire(WithDatasourceLimitGroup(t.Context(), "C"), "url", 1, map[string]int{"c": 1})
+		require.NoError(t, err)
+		relC()
+
+		heldA()
+		var order []string
+		for range 4 {
+			synctest.Wait()
+			g := <-ch
+			order = append(order, g.id)
+			g.release()
+		}
+		synctest.Wait()
+		require.Equal(t, []string{"A1", "A2", "M1", "B1"}, order)
+		require.Empty(t, l.scopes)
+	})
+
+	// Unrelated single-UID waiter interleaved in queue does not act as a barrier for another UID.
+	synctest.Test(t, func(t *testing.T) {
+		l := NewDatasourceLimiter(1, 30*time.Second, WithFairScheduling(true))
+		heldA, err := l.Acquire(t.Context(), "url", 1, map[string]int{"a": 1})
+		require.NoError(t, err)
+		heldC, err := l.Acquire(t.Context(), "url", 1, map[string]int{"c": 1})
+		require.NoError(t, err)
+
+		type granted struct {
+			id      string
+			release func()
+		}
+		chA := make(chan granted, 3)
+		chC := make(chan granted, 1)
+		enqueue := func(out chan granted, id, group, uid string) {
+			ctx := WithDatasourceLimitGroup(t.Context(), group)
+			go func() {
+				rel, err := l.Acquire(ctx, "url", 1, map[string]int{uid: 1})
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				out <- granted{id: id, release: rel}
+			}()
+			synctest.Wait()
+		}
+
+		enqueue(chA, "A1", "A", "a")
+		enqueue(chA, "A2", "A", "a")
+		enqueue(chC, "C1", "C", "c")
+		enqueue(chA, "B1", "B", "a")
+
+		heldA()
+		var orderA []string
+		for range 3 {
+			synctest.Wait()
+			g := <-chA
+			orderA = append(orderA, g.id)
+			g.release()
+		}
+		require.Equal(t, []string{"A1", "B1", "A2"}, orderA)
+		require.Empty(t, chC)
+
+		heldC()
+		synctest.Wait()
+		gC := <-chC
+		require.Equal(t, "C1", gC.id)
+		gC.release()
+		synctest.Wait()
+		require.Empty(t, l.scopes)
+	})
+}
+
+func TestDatasourceLimiterFairWeightedAndCancellation(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewDatasourceLimiter(2, 30*time.Second, WithFairScheduling(true))
+		held1, err := l.Acquire(t.Context(), "url", 1, map[string]int{"a": 1})
+		require.NoError(t, err)
+		held2, err := l.Acquire(t.Context(), "url", 1, map[string]int{"a": 1})
+		require.NoError(t, err)
+
+		// Enqueue weighted A2 (w=2), cancelable B1 (w=1), and C1 (w=1).
+		ctxCancel, cancel := context.WithCancel(WithDatasourceLimitGroup(t.Context(), "B"))
+		gotA2 := make(chan func(), 1)
+		gotC1 := make(chan func(), 1)
+		errB1 := make(chan error, 1)
+
+		go func() {
+			rel, err := l.Acquire(WithDatasourceLimitGroup(t.Context(), "A"), "url", 1, map[string]int{"a": 2})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			gotA2 <- rel
+		}()
+		synctest.Wait()
+		go func() {
+			_, err := l.Acquire(ctxCancel, "url", 1, map[string]int{"a": 1})
+			errB1 <- err
+		}()
+		synctest.Wait()
+		go func() {
+			rel, err := l.Acquire(WithDatasourceLimitGroup(t.Context(), "C"), "url", 1, map[string]int{"a": 1})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			gotC1 <- rel
+		}()
+		synctest.Wait()
+
+		// Canceling B1 leaves A2 and C1 intact.
+		cancel()
+		require.ErrorIs(t, <-errB1, context.Canceled)
+
+		// Releasing one slot is not enough for A2 (w=2); C1 must not starve A2.
+		held1()
+		synctest.Wait()
+		require.Empty(t, gotA2)
+		require.Empty(t, gotC1)
+
+		// Releasing the second slot grants A2 first, then C1 after A2 finishes.
+		held2()
+		synctest.Wait()
+		require.Len(t, gotA2, 1)
+		require.Empty(t, gotC1)
+		(<-gotA2)()
+		synctest.Wait()
+		require.Len(t, gotC1, 1)
+		(<-gotC1)()
+		synctest.Wait()
+		require.Empty(t, l.scopes)
+	})
+}
+
+func TestDatasourceLimiterReservedSlots(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewDatasourceLimiter(4, 30*time.Second, WithReservedSlots(1, "interactive"))
+		agentCtx := WithDatasourceLimitGroup(t.Context(), "agent")
+		interactiveCtx := WithDatasourceLimitGroup(t.Context(), "interactive")
+
+		// Agents can occupy at most 3 of 4 slots.
+		a1, err := l.Acquire(agentCtx, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+		a2, err := l.Acquire(agentCtx, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+		a3, err := l.Acquire(agentCtx, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+
+		// A 4th agent queues even though the 4th slot is idle.
+		gotA4 := make(chan func(), 1)
+		go func() {
+			rel, err := l.Acquire(agentCtx, "url", 1, map[string]int{"ds": 1})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			gotA4 <- rel
+		}()
+		synctest.Wait()
+		require.Empty(t, gotA4)
+
+		// An interactive query takes the 4th reserved slot immediately without waiting behind A4.
+		i1, err := l.Acquire(interactiveCtx, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+		require.Empty(t, gotA4)
+
+		// Releasing i1 still keeps the 4th slot unavailable to A4.
+		i1()
+		synctest.Wait()
+		require.Empty(t, gotA4)
+
+		// An earlier weighted interactive query (w=2) blocks a later interactive query (w=1)
+		// when only 1 slot is free.
+		gotI2 := make(chan func(), 1)
+		gotI3 := make(chan func(), 1)
+		go func() {
+			rel, err := l.Acquire(interactiveCtx, "url", 1, map[string]int{"ds": 2})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			gotI2 <- rel
+		}()
+		synctest.Wait()
+		go func() {
+			rel, err := l.Acquire(interactiveCtx, "url", 1, map[string]int{"ds": 1})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			gotI3 <- rel
+		}()
+		synctest.Wait()
+		require.Empty(t, gotI2)
+		require.Empty(t, gotI3)
+
+		// Releasing one agent frees a 2nd slot: A4 is ahead of I2 in queue and takes its unreserved slot first,
+		// or once another agent releases, I2 gets 2 slots before I3.
+		a1()
+		synctest.Wait()
+		require.Len(t, gotA4, 1)
+		(<-gotA4)()
+		synctest.Wait()
+		require.Len(t, gotI2, 1)
+		require.Empty(t, gotI3)
+
+		// Interactive can occupy all 4 slots when agents release.
+		a2()
+		a3()
+		synctest.Wait()
+		require.Len(t, gotI3, 1)
+		i4, err := l.Acquire(interactiveCtx, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+		require.Equal(t, 4, l.scopes[queryScope{"url", 1}].active["ds"])
+
+		(<-gotI2)()
+		(<-gotI3)()
+		i4()
+		synctest.Wait()
+		require.Empty(t, l.scopes)
+	})
+
+	// Oversized non-reserved batch caps at limit-reserved, keeping reserved slot available.
+	synctest.Test(t, func(t *testing.T) {
+		l := NewDatasourceLimiter(4, 0, WithReservedSlots(1, "interactive"))
+		agentCtx := WithDatasourceLimitGroup(t.Context(), "agent")
+		interactiveCtx := WithDatasourceLimitGroup(t.Context(), "interactive")
+
+		big, err := l.Acquire(agentCtx, "url", 1, map[string]int{"ds": 10})
+		require.NoError(t, err)
+		require.Equal(t, 3, l.scopes[queryScope{"url", 1}].active["ds"])
+
+		// Another agent is rejected immediately in timeout=0 mode.
+		_, err = l.Acquire(agentCtx, "url", 1, map[string]int{"ds": 1})
+		require.ErrorIs(t, err, ErrDatasourceBusy)
+
+		// Interactive still gets the 4th slot immediately.
+		i1, err := l.Acquire(interactiveCtx, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+		i1()
+		big()
+		require.Empty(t, l.scopes)
+	})
+
+	// Boundary option values clamp safely and never deadlock non-reserved callers.
+	lClamped := NewDatasourceLimiter(4, 0, WithReservedSlots(10, "interactive"))
+	require.Equal(t, 3, lClamped.reservedSlots)
+	lOne := NewDatasourceLimiter(1, 0, WithReservedSlots(1, "interactive"))
+	require.Zero(t, lOne.reservedSlots)
+	lEmpty := NewDatasourceLimiter(4, 0, WithReservedSlots(1, ""))
+	require.Zero(t, lEmpty.reservedSlots)
+}
+
+func TestDatasourceLimiterFairAndReservedCombined(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewDatasourceLimiter(3, 30*time.Second, WithFairScheduling(true), WithReservedSlots(1, "interactive"))
+		ctxA := WithDatasourceLimitGroup(t.Context(), "agentA")
+		ctxB := WithDatasourceLimitGroup(t.Context(), "agentB")
+		ctxI := WithDatasourceLimitGroup(t.Context(), "interactive")
+
+		// Fill both unreserved slots.
+		h1, err := l.Acquire(ctxA, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+		h2, err := l.Acquire(ctxA, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+
+		type granted struct {
+			id      string
+			release func()
+		}
+		ch := make(chan granted, 4)
+		enqueue := func(id string, ctx context.Context) {
+			go func() {
+				rel, err := l.Acquire(ctx, "url", 1, map[string]int{"ds": 1})
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				ch <- granted{id: id, release: rel}
+			}()
+			synctest.Wait()
+		}
+
+		enqueue("A1", ctxA)
+		enqueue("A2", ctxA)
+		enqueue("B1", ctxB)
+
+		// Interactive succeeds immediately while unreserved slots are full and queued.
+		i1, err := l.Acquire(ctxI, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+		i1()
+
+		// Releasing h1 grants A1 and rotates A2 behind B1; releasing h2 grants B1 next.
+		h1()
+		synctest.Wait()
+		g1 := <-ch
+		require.Equal(t, "A1", g1.id)
+
+		h2()
+		synctest.Wait()
+		g2 := <-ch
+		require.Equal(t, "B1", g2.id)
+
+		g1.release()
+		synctest.Wait()
+		g3 := <-ch
+		require.Equal(t, "A2", g3.id)
+
+		g2.release()
+		g3.release()
+		synctest.Wait()
+		require.Empty(t, l.scopes)
+	})
+}
