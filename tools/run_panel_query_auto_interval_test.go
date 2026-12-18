@@ -300,3 +300,51 @@ func TestRunSinglePanelQuery_DatasourceTimeIntervalLowerLimit(t *testing.T) {
 	assert.EqualValues(t, 60000, sent["intervalMs"])
 	assert.Equal(t, 2, lookups)
 }
+
+// The datasource API reports the canonical plugin ID, so a panel that still
+// declares the "postgres" alias must keep the datasource's timeInterval, while a
+// lookup that returns a different plugin is ignored.
+func TestRunSinglePanelQuery_DatasourceTimeIntervalPluginAlias(t *testing.T) {
+	for _, tc := range []struct {
+		panelType, dsType, want string
+	}{
+		{"postgres", "postgres", "5m"},
+		{"postgres", "grafana-postgresql-datasource", "5m"},
+		{"grafana-postgresql-datasource", "postgres", "5m"},
+		{"grafana-postgresql-datasource", "grafana-postgresql-datasource", "5m"},
+		{"mysql", "grafana-postgresql-datasource", "1m"},
+	} {
+		t.Run(tc.panelType+"/"+tc.dsType, func(t *testing.T) {
+			var sent map[string]interface{}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/api/datasources/uid/sql-uid":
+					_, _ = io.WriteString(w, `{"uid":"sql-uid","type":"`+tc.dsType+`","jsonData":{"timeInterval":"5m"}}`)
+				case "/api/ds/query":
+					var payload struct {
+						Queries []map[string]interface{} `json:"queries"`
+					}
+					require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+					sent = payload.Queries[0]
+					_ = json.NewEncoder(w).Encode(backend.QueryDataResponse{Responses: backend.Responses{"A": {}}})
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+
+			db := map[string]interface{}{"panels": []interface{}{map[string]interface{}{
+				"id": float64(1), "title": "p",
+				"datasource": map[string]interface{}{"type": tc.panelType, "uid": "sql-uid"},
+				"targets": []interface{}{map[string]interface{}{
+					"refId": "A", "format": "time_series", "rawQuery": true,
+					"rawSql": "SELECT $__timeGroupAlias(t, $__interval), count(*) FROM m GROUP BY 1",
+				}},
+			}}}
+			_, err := runSinglePanelQuery(enforceTestCtx(server, false), singlePanelQueryParams{DB: db, PanelID: 1, Start: "2024-01-15T10:00:00Z", End: "2024-01-15T11:00:00Z"})
+			require.NoError(t, err)
+			assert.Contains(t, safeString(sent, "rawSql"), "$__timeGroupAlias(t, "+tc.want+")")
+		})
+	}
+}

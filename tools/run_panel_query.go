@@ -309,7 +309,7 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 		// The panel declared its datasource type, so the lookup above was skipped, but
 		// the datasource's timeInterval is the interval's lower limit when the panel
 		// sets none, and for Prometheus also the scrape interval.
-		if ds, err := datasource.ByUID(ctx, datasourceUID); err == nil && strings.EqualFold(ds.Type, datasourceType) {
+		if ds, err := datasource.ByUID(ctx, datasourceUID); err == nil && samePlugin(ds.Type, datasourceType) {
 			datasourceJSONData = ds.JSONData
 			nativePrometheus = ds.Type == "prometheus"
 		}
@@ -1107,6 +1107,16 @@ func prometheusScrapeInterval(minStep string, jsonData interface{}) time.Duratio
 func (o intervalOptions) withExecutionStep(ctx context.Context, start, end time.Time) intervalOptions {
 	o.executionStep = time.Duration(panelPrometheusStep(ctx, end.Sub(start))) * time.Second
 	return o
+}
+
+// samePlugin reports whether two datasource types name the same plugin. The
+// datasource API reports the canonical plugin ID, while older panels may still
+// declare the "postgres" alias.
+func samePlugin(a, b string) bool {
+	isPostgres := func(t string) bool {
+		return strings.EqualFold(t, "postgres") || strings.EqualFold(t, "grafana-postgresql-datasource")
+	}
+	return strings.EqualFold(a, b) || (isPostgres(a) && isPostgres(b))
 }
 
 // hasDatasourceMinInterval reports whether the plugin takes a min interval from its settings.
