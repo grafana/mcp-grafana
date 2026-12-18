@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/grafana/mcp-grafana/v2/tools/sql"
 	"github.com/stretchr/testify/assert"
@@ -145,7 +146,7 @@ func TestFormatForDatasource(t *testing.T) {
 		{"elasticsearch", `("a.b" OR "O'Brien")`, `'a.b','O''Brien'`},
 		{"grafana-bigquery-datasource", `a.b`, `"a.b","O'Brien"`},
 		{"stackdriver", `a.b`, `'a.b','O''Brien'`},
-		{"influxdb", `a.b`, `'a.b','O''Brien'`},
+		{"influxdb", `(a\.b|O'Brien)`, `'a.b','O''Brien'`},
 		{"cloudwatch", `a.b`, `'a.b','O''Brien'`},
 		{"grafana-clickhouse-datasource", `'a.b','O'Brien'`, `'a.b','O''Brien'`},
 		{"vertamedia-clickhouse-datasource", `a.b`, `'a.b','O''Brien'`},
@@ -160,6 +161,24 @@ func TestFormatForDatasource(t *testing.T) {
 	}
 	// Routing is unchanged: stackdriver still runs on the Prometheus executor.
 	assert.Equal(t, "prometheus", normalizeDatasourceType("stackdriver"))
+}
+
+// The InfluxDB plugin writes a multi-value selection as a regex group, even
+// with one value, each value regex-escaped, and leaves any other variable raw.
+func TestVariableInterpolatorInfluxDBUnformatted(t *testing.T) {
+	values := templateVariableValues{
+		"host":   {"a", "b"},
+		"one":    {"web-1"},
+		"path":   {`C:\logs`, "/var/log", "x(1)+[y]{2}?*^$|."},
+		"bucket": {"1m"},
+	}
+	multi := map[string]bool{"host": true, "one": true, "path": true}
+	in := newVariableInterpolator(values, multi)
+	in.includeAll = map[string]bool{"bucket": true}
+	got := in.interpolateQuery(`SELECT mean("usage") FROM "cpu" WHERE "host" =~ /^$host$/ AND "h" =~ /^${one}$/ AND "p" =~ /^[[path]]$/ GROUP BY time($bucket)`, "influxdb")
+	assert.Equal(t, `SELECT mean("usage") FROM "cpu" WHERE "host" =~ /^(a|b)$/ AND "h" =~ /^(web-1)$/ AND "p" =~ /^(C:\\logs|\/var\/log|x\(1\)\+\[y\]\{2\}\?\*\^\$\|\.)$/ GROUP BY time(1m)`, got)
+	// Explicit formats are unchanged.
+	assert.Equal(t, `'a','b'`, in.interpolateQuery("${host:sqlstring}", "influxdb"))
 }
 
 // The ClickHouse plugin quotes a multi-value selection, even with one value or
@@ -389,4 +408,18 @@ func TestVariableInterpolatorMatchesGrafana(t *testing.T) {
 		}
 	}
 	assert.Zero(t, mismatches, "mismatches out of %d cases", len(golden.Cases))
+}
+
+// get_dashboard_panel_queries doesn't read the datasource, so the panel's
+// queryType is all it has to tell a Flux query from InfluxQL.
+func TestPreparePanelExpressionInfluxDBDialect(t *testing.T) {
+	in := newVariableInterpolator(templateVariableValues{"host": {"a", "b"}, "one": {"a.1"}}, map[string]bool{"host": true, "one": true})
+	from := time.Date(2024, 1, 15, 10, 0, 0, 0, time.UTC)
+	query := `r.host == "$one" or r.host == "$host"`
+
+	flux := influxDBPanelDialect(map[string]interface{}{"queryType": "flux"}, nil)
+	assert.Equal(t, `r.host == "a.1" or r.host == "{a,b}"`, preparePanelExpression(in, query, "influxdb", flux, from, from.Add(time.Hour), intervalOptions{}))
+
+	influxQL := influxDBPanelDialect(map[string]interface{}{}, nil)
+	assert.Equal(t, `r.host == "(a\.1)" or r.host == "(a|b)"`, preparePanelExpression(in, query, "influxdb", influxQL, from, from.Add(time.Hour), intervalOptions{}))
 }
