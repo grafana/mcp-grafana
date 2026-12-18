@@ -360,6 +360,11 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 			// Report the Lucene query that ran, with macros substituted as well as variables.
 			query = safeString(target, "query")
 		}
+	case ZabbixDatasourceType:
+		results, target, err = executeZabbixPanelQuery(ctx, datasourceUID, datasourceType, panelData, params.Start, params.End, interp)
+		if err == nil {
+			query = zabbixQuerySummary(target)
+		}
 	case "influxdb":
 		results, err = executeInfluxDBQuery(ctx, datasourceUID, panelData, query, params.Start, params.End)
 	case "bigquery":
@@ -758,7 +763,7 @@ func panelQueryExpression(target map[string]interface{}, datasourceType string) 
 func usesStructuredTarget(datasourceType string) bool {
 	switch normalizeDatasourceType(datasourceType) {
 	// An Elasticsearch target with an empty Lucene query matches all documents.
-	case "cloudwatch", "infinity", elasticsearchDatasourceType:
+	case "cloudwatch", "infinity", elasticsearchDatasourceType, ZabbixDatasourceType:
 		return true
 	default:
 		return false
@@ -1442,6 +1447,11 @@ func generatePanelQueryHints(datasourceType, query string) []string {
 		hints = append(hints,
 			"- The Lucene query or filters may not match any documents for these variables - the query field shows the substituted Lucene query",
 			"- The index pattern or time field in the datasource settings may not cover these documents - query_elasticsearch with the same index shows what is there",
+		)
+	case ZabbixDatasourceType:
+		hints = append(hints,
+			"- The group, host or item filters may not match any items for these variables - the query field shows the substituted filters",
+			"- Items may have no history in this range - check the item's history and trends retention in Zabbix",
 		)
 	case Neo4jDatasourceType:
 		hints = append(hints,
