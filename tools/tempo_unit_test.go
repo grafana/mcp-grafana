@@ -286,6 +286,50 @@ func TestTidyTempoSearchResults(t *testing.T) {
 	})
 }
 
+// On /api/ds/query the Tempo datasource puts the search metrics in the Traces
+// frame's Meta.Custom. Older datasource builds leave it out.
+func TestTempoSearch_DSQueryPartialResults(t *testing.T) {
+	spans := data.NewFrame("Spans", data.NewField("spanID", nil, []string{"s1"}))
+	for name, tc := range map[string]struct {
+		custom   any
+		wantNote string
+	}{
+		"partial metrics": {
+			custom:   map[string]any{"metrics": map[string]any{"inspectedBytes": 1024, "completedJobs": 3, "totalJobs": 5}},
+			wantNote: "Partial results: only 3 of 5 search jobs completed, so some matching traces may be missing.",
+		},
+		"no metrics": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			frames := tempoTracesFrame(t, spans)
+			if tc.custom != nil {
+				frames[0].SetMeta(&data.FrameMeta{Custom: tc.custom})
+			}
+			ts, cleanup, _ := tempoDSQueryServer(t, frames)
+			defer cleanup()
+
+			call := tempoTestContext(t, ts.URL)
+			result, err := call(makeTempoRequest("search_tempo_traces", map[string]any{
+				"datasourceUid": "test-tempo",
+				"query":         `{ }`,
+				"start":         "2025-01-01T00:00:00Z",
+				"end":           "2025-01-01T01:00:00Z",
+			}))
+			require.NoError(t, err)
+			require.False(t, result.IsError, "%v", result.Content)
+
+			var resp map[string]any
+			require.NoError(t, json.Unmarshal([]byte(result.Content[0].(*mcp.TextContent).Text), &resp))
+			assert.Len(t, resp["traces"], 1)
+			if tc.wantNote == "" {
+				assert.NotContains(t, resp, "note")
+			} else {
+				assert.Equal(t, tc.wantNote, resp["note"])
+			}
+		})
+	}
+}
+
 func TestTempoSearch_DefaultTimeBounds(t *testing.T) {
 	ts, cleanup, payload := tempoDSQueryServer(t, tempoTracesFrame(t, nil))
 	defer cleanup()
