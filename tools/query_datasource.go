@@ -513,11 +513,11 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 		}()
 	}
 	if listed.restricted {
-		if ds.Type != "prometheus" || ds.UID != uid {
+		if !isPromFlavor(ds.Type) || ds.UID != uid {
 			return nil, fmt.Errorf("read-only queries require a resolved Prometheus datasource")
 		}
 		for _, q := range queries {
-			if err := prepareReadOnlyPromTarget(q, uid); err != nil {
+			if err := prepareReadOnlyPromTarget(q, uid, ds.Type); err != nil {
 				return nil, err
 			}
 		}
@@ -583,15 +583,16 @@ func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any
 	return batch, nil
 }
 
-// prepareReadOnlyPromTarget accepts only fields used for ordinary PromQL queries.
-func prepareReadOnlyPromTarget(q map[string]any, uid string) error {
+// prepareReadOnlyPromTarget accepts only fields used for ordinary PromQL queries. pluginType is the resolved type of
+// the datasource: built-in prometheus or a Grafana flavor such as grafana-amazonprometheus-datasource.
+func prepareReadOnlyPromTarget(q map[string]any, uid, pluginType string) error {
 	var unsupported []string
 	for k, v := range q {
 		valid := false
 		switch k {
 		case "datasource":
 			ds, ok := v.(map[string]any)
-			valid = ok && ds["uid"] == uid && (ds["type"] == nil || ds["type"] == "prometheus")
+			valid = ok && ds["uid"] == uid && (ds["type"] == nil || ds["type"] == "prometheus" || ds["type"] == pluginType)
 		case "expr", "refId", "interval", "legendFormat", "format":
 			_, valid = v.(string)
 		case "instant", "range":
@@ -622,7 +623,7 @@ func prepareReadOnlyPromTarget(q map[string]any, uid string) error {
 		return fmt.Errorf("query %v must select one of instant or range", q["refId"])
 	}
 	q["instant"], q["range"] = instant, rangeQuery
-	q["datasource"] = map[string]any{"uid": uid, "type": "prometheus"}
+	q["datasource"] = map[string]any{"uid": uid, "type": pluginType}
 	return nil
 }
 
@@ -859,7 +860,7 @@ var QueryDatasource = newQueryDatasource(saveListing{})
 func newQueryDatasource(listed saveListing) mcpgrafana.Tool {
 	description := "Query any Grafana data source with /api/ds/query queries and return the frames for the Grafana App."
 	if listed.restricted {
-		description = "Run instant and range queries against data sources of type prometheus and return the frames for the Grafana App."
+		description = "Run instant and range queries against Prometheus data sources (including Amazon and Azure Managed Prometheus) and return the frames for the Grafana App."
 	}
 	tool := withOptionsNeedType(mcpgrafana.MustTool(
 		"query_datasource",

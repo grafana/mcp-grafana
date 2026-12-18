@@ -52,6 +52,14 @@ func runDatasourceTool(t *testing.T, tool mcpgrafana.Tool, arguments, response s
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"uid":"prom","name":"Prometheus","type":"prometheus"}`))
 			return
+		case "/api/datasources/uid/lookalike":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"uid":"lookalike","type":"grafana-foo-bar-prometheus-datasource"}`))
+			return
+		case "/api/datasources/uid/amp":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"uid":"amp","name":"Amazon Managed Prometheus","type":"grafana-amazonprometheus-datasource"}`))
+			return
 		default:
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -604,11 +612,24 @@ func TestRestrictedPrometheusBatch(t *testing.T) {
 		require.Equal(t, false, target["instant"])
 		require.Equal(t, true, target["range"])
 		require.Equal(t, map[string]any{"uid": "prom", "type": "prometheus"}, target["datasource"])
-		for _, uid := range []string{"sql", "custom", "unknown"} {
+		for _, uid := range []string{"sql", "custom", "cloud", "lookalike", "unknown"} {
 			result, posted, err := runDatasourceTool(t, tool, fmt.Sprintf(`{"datasourceUid":%q,"queries":[{"refId":"A","expr":"up"}]}`, uid), dsQueryResponse)
 			require.True(t, err != nil || result.IsError)
 			require.Nil(t, posted)
 		}
+		// A Grafana Prometheus flavor is accepted, keeps its own plugin type in the target, and gets the matchers.
+		for _, ds := range []string{`"datasource":{"uid":"amp"},`, `"datasource":{"uid":"amp","type":"prometheus"},`, `"datasource":{"uid":"amp","type":"grafana-amazonprometheus-datasource"},`, ``} {
+			result, posted, err := runDatasourceTool(t, tool, fmt.Sprintf(`{"datasourceUid":"amp","queries":[{"refId":"A",%s"expr":"up"}]}`, ds), dsQueryResponse,
+				mcpgrafana.GrafanaConfig{PrometheusEnforcedMatchers: matchers})
+			require.NoError(t, err)
+			require.False(t, result.IsError)
+			target := posted["queries"].([]any)[0].(map[string]any)
+			require.Equal(t, map[string]any{"uid": "amp", "type": "grafana-amazonprometheus-datasource"}, target["datasource"])
+			require.Equal(t, `up{tenant="example"}`, target["expr"])
+		}
+		result, posted, err = runDatasourceTool(t, tool, `{"datasourceUid":"amp","queries":[{"refId":"A","datasource":{"uid":"amp","type":"mysql"},"expr":"up"}]}`, dsQueryResponse)
+		require.True(t, err != nil || result.IsError)
+		require.Nil(t, posted)
 		result, posted, err = runDatasourceTool(t, tool,
 			`{"datasourceUid":"prom","queries":[{"refId":"A","expr":"up"},{"refId":"B","expr":"up("}]}`,
 			dsQueryResponse, mcpgrafana.GrafanaConfig{PrometheusGuardrailMode: "off"})

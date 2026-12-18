@@ -218,7 +218,7 @@ These flags select which tools the server registers:
 - `--disable-datasource`: Disable data source tools.
 - `--disable-incident`: Disable incident tools.
 - `--disable-prometheus`: Disable Prometheus tools.
-- `--disable-write`: Disable write tools (read-only mode; refer to the following section). Direct and charted `query_datasource` calls support only instant and range queries against data sources with plugin type `prometheus`. Amazon and Azure Managed Prometheus plugins are excluded.
+- `--disable-write`: Disable write tools (read-only mode; refer to the following section). Direct and charted `query_datasource` calls support only instant and range queries against Prometheus data sources: plugin type `prometheus`, or Amazon or Azure Managed Prometheus (`grafana-amazonprometheus-datasource` or `grafana-azureprometheus-datasource`).
 - `--disable-query`: Disable query tools (tools that execute a query against a data source; refer to the following section).
 - `--enable-query`: Under `--disable-write`, restore unrestricted `query_datasource` execution and the raw-SQL tools (`query_sql`, `query_influxdb`). `--disable-query` takes precedence.
 - `--enable-write-tools`: Comma-separated list of individual tool names to keep registered under `--disable-write`, for example, `update_dashboard`, `query_sql`, or `generate_deeplink`. Any tool that `--disable-write` removes can be named. For a tool with a read-only variant, such as `generate_deeplink` or `grafana_api_request`, it keeps the full variant. Has no effect on a tool whose whole category is disabled, and `--disable-query` still removes query tools.
