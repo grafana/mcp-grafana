@@ -54,6 +54,8 @@ func TestAssertTools(t *testing.T) {
 				},
 				"suggestionSrcEntities": []interface{}{},
 				"alertCategories":       []interface{}{"saturation", "amend", "anomaly", "failure", "error"},
+				"includeTimelineFields": true,
+				"includeHealthStates":   false,
 			}
 			require.Equal(t, expectedBody, requestBody)
 
@@ -103,6 +105,8 @@ func TestAssertTools(t *testing.T) {
 				},
 				"suggestionSrcEntities": []interface{}{},
 				"alertCategories":       []interface{}{"saturation", "amend", "anomaly", "failure", "error"},
+				"includeTimelineFields": true,
+				"includeHealthStates":   false,
 			}
 			require.Equal(t, expectedBody, requestBody)
 
