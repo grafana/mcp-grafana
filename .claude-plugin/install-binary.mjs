@@ -110,12 +110,15 @@ async function verifyChecksum(filePath, checksumsContent, archiveName) {
 // Extract the archive with tar. On Windows use the bsdtar that ships in
 // System32 (Windows 10 1803+), which reads zip files; a Git or MSYS tar earlier
 // on PATH cannot. stderr is passed through so a failed extraction says why.
-function extractArchive(archivePath, destDir) {
+// Extracts dir/archiveName into dir. tar runs inside dir and gets only the archive's (ASCII) file name, because
+// Windows' tar.exe reads its arguments in the ANSI code page and would mangle a non-ASCII temp path such as a
+// user profile directory. The working directory is set through the Unicode API, so it is not affected.
+function extractArchive(dir, archiveName) {
   const tarCmd = platform === 'win32'
     ? join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe')
     : 'tar';
   return new Promise((resolve, reject) => {
-    const tar = spawn(tarCmd, ['-xf', archivePath, '-C', destDir], { stdio: ['ignore', 'ignore', 'inherit'] });
+    const tar = spawn(tarCmd, ['-xf', archiveName], { cwd: dir, stdio: ['ignore', 'ignore', 'inherit'] });
     tar.on('error', reject);
     tar.on('close', (code) => {
       if (code === 0) resolve();
@@ -171,7 +174,7 @@ async function main() {
 
       // Extract archive
       console.error('Extracting archive...');
-      await extractArchive(ARCHIVE_PATH, TEMP_DIR);
+      await extractArchive(TEMP_DIR, ARCHIVE_NAME);
 
       // Move binary to plugin root
       const extractedBinary = join(TEMP_DIR, BINARY_NAME);
