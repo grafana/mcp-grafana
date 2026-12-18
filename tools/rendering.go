@@ -37,7 +37,7 @@ func (s *StringOrSlice) UnmarshalJSON(data []byte) error {
 	// Try to unmarshal as an array of strings.
 	var arr []string
 	if err := json.Unmarshal(data, &arr); err != nil {
-		return fmt.Errorf("variables value must be a string or array of strings, got: %s", string(data))
+		return fmt.Errorf("value must be a string or array of strings, got: %s", string(data))
 	}
 	*s = StringOrSlice(arr)
 	return nil
@@ -181,6 +181,10 @@ func getPanelImage(ctx context.Context, args GetPanelImageParams) (*mcp.CallTool
 			err = fmt.Errorf("%w of %d bytes; try a smaller width, height or scale", errResponseBodyTooLarge, defaultResponseLimitBytes)
 		}
 		return nil, fmt.Errorf("failed to read image data: %w", err)
+	}
+
+	if http.DetectContentType(imageData) != "image/png" {
+		return nil, fmt.Errorf("failed to render image: expected a PNG image")
 	}
 
 	// Rendering succeeded, so always return the image. The deeplink is
@@ -518,7 +522,7 @@ func buildDashboardDeeplink(baseURL string, args GetPanelImageParams) (string, e
 
 var GetPanelImage = mcpgrafana.MustTool(
 	"get_panel_image",
-	"Render a Grafana dashboard panel, full dashboard or Explore view as a PNG image. Returns the image as base64 encoded data. Requires the Grafana Image Renderer service to be installed. "+
+	"Export a static PNG of a Grafana dashboard panel, full dashboard or Explore view. Returns the image as base64 encoded data. Requires the Grafana Image Renderer service to be installed. "+
 		"Exactly one of dashboardUid (for stored dashboards), provisioningPreview (for dashboards staged on a provisioning repository branch, e.g. a git-sync PR) or explore (an ad-hoc datasource query rendered in Explore, no saved dashboard needed) must be supplied. "+
 		fmt.Sprintf("Defaults in CSS pixels: panel %dx%d, dashboard %dx%d, Explore %dx%d. Scale defaults to %d for all views and is clamped to %d-%d. Use this for generating visual snapshots of dashboards for reports, alerts, or presentations.",
 			defaultPanelWidth, defaultPanelHeight, defaultDashboardWidth, defaultDashboardHeight, defaultExploreWidth, defaultExploreHeight, defaultRenderScale, defaultRenderScale, maxRenderScale),

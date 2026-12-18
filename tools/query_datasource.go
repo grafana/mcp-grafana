@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/grafana/grafana-openapi-client-go/models"
 	"github.com/grafana/grafana-plugin-sdk-go/backend/gtime"
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 	"github.com/grafana/mcp-grafana/v2/internal/datasource"
@@ -22,13 +23,13 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// query_datasource is a source of render_grafana_app: it charts the queries of any data source. It is not
-// registered, so the model reaches it only through render_grafana_app (viz-contract tool.3).
-
+// query_datasource has a direct values handler and an App source that adds chart presentation.
 const (
 	defaultDSFrom          = "now-1h"
 	defaultDSTo            = "now"
 	defaultDSMaxDataPoints = 1000
+	directResultBytes      = 32 << 10
+	directDefaultPoints    = 20
 	maxDSResultBytes       = 1 << 20
 	maxDSTitleChars        = 100
 )
@@ -54,17 +55,22 @@ func (dsTime) JSONSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{AnyOf: []*jsonschema.Schema{{Type: "string"}, {Type: "integer"}}}
 }
 
-type QueryDatasourceParams struct {
+type datasourceValuesParams struct {
 	DatasourceUID string           `json:"datasourceUid" jsonschema:"required,description=UID of the data source. All queries use this data source."`
 	Queries       []map[string]any `json:"queries" jsonschema:"required,description=The queries of /api/ds/query: a unique refId and the fields of the data source\\, for example expr and legendFormat for Prometheus."`
 	From          dsTime           `json:"from,omitempty" jsonschema:"description=Start of the time range\\, in a format that /api/ds/query accepts\\, for example now-6h or epoch milliseconds. Defaults to now-1h."`
 	To            dsTime           `json:"to,omitempty" jsonschema:"description=End of the time range\\, in a format that /api/ds/query accepts\\, for example now or epoch milliseconds. Defaults to now."`
-	Type          dsChartType      `json:"type,omitempty" jsonschema:"description=Optional chart to draw. With no type\\, the chart comes from the data. get_chart_options gives the data that a chart needs."`
-	Unit          string           `json:"unit,omitempty" jsonschema:"minLength=1,description=Optional Grafana unit ID for all values\\, for example bytes\\, percent or reqps."`
-	Title         *dsTitle         `json:"title,omitempty" jsonschema:"description=Optional title of the chart\\, for example HTTP requests by handler. The chart shows it as a panel title."`
-	Options       map[string]any   `json:"options,omitempty" jsonschema:"description=Optional panel options of the chart\\, as in a Grafana panel JSON. Needs type. Do not guess: get_chart_options lists them."`
-	FieldConfig   map[string]any   `json:"fieldConfig,omitempty" jsonschema:"description=Optional field options of the chart: defaults and overrides\\, as in a Grafana panel JSON. Needs type. get_chart_options lists them."`
-	Debug         bool             `json:"debug,omitempty" jsonschema:"description=With true\\, the result also has log lines that say what the tool did with the arguments\\, to find the cause of a problem."`
+}
+
+type QueryDatasourceParams struct {
+	datasourceValuesParams
+	Type        dsChartType    `json:"type,omitempty" jsonschema:"description=Optional chart to draw. With no type\\, the chart comes from the data. get_chart_options gives the data that a chart needs."`
+	Unit        string         `json:"unit,omitempty" jsonschema:"minLength=1,description=Optional Grafana unit ID for all values\\, for example bytes\\, percent or reqps."`
+	Title       *dsTitle       `json:"title,omitempty" jsonschema:"description=Optional title of the chart\\, for example HTTP requests by handler. The chart shows it as a panel title."`
+	Options     map[string]any `json:"options,omitempty" jsonschema:"description=Optional panel options of the chart\\, as in a Grafana panel JSON. Needs type. Do not guess: get_chart_options lists them."`
+	FieldConfig map[string]any `json:"fieldConfig,omitempty" jsonschema:"description=Optional field options of the chart: defaults and overrides\\, as in a Grafana panel JSON. Needs type. get_chart_options lists them."`
+	DataLines   bool           `json:"dataLines,omitempty" jsonschema:"description=With true\\, the result also has one line for each number field with its points\\, min\\, max and last value."`
+	Debug       bool           `json:"debug,omitempty" jsonschema:"description=With true\\, the result also has log lines that say what the tool did with the arguments\\, to find the cause of a problem."`
 }
 
 // dsTitle is the title of the chart (tool.31). The schema is that of the contract: some text that is not white space,
@@ -125,17 +131,25 @@ type QueryDatasourceResult struct {
 	Chart        string          `json:"chart"`
 	Panel        dsPanel         `json:"panel"`
 	Alternatives []dsAlternative `json:"alternatives"`
-	Data         dsData          `json:"data"`
-	GrafanaURL   string          `json:"grafanaUrl,omitempty"`
+	// Queries are the queries of the arguments with the format that the chart needs (tool.86).
+	Queries    []map[string]any `json:"queries,omitempty"`
+	Data       dsData           `json:"data"`
+	GrafanaURL string           `json:"grafanaUrl,omitempty"`
 	// DatasourceName is the display name of the data source, for the App to show in place of its UID.
-	DatasourceName string `json:"datasourceName,omitempty"`
-	Save           dsSave `json:"save"`
+	DatasourceName string              `json:"datasourceName,omitempty"`
+	Suggestions    map[string][]string `json:"suggestions,omitempty"`
+	Save           dsSave              `json:"save"`
 
 	// notes are for render_grafana_app, not for the App (tool.28, tool.29).
 	notes []string
 	// listed has the tools that the server lists, so the chart line names only those.
 	listed saveListing
+	// dataLines are for render_grafana_app, with dataLines true (tool.53).
+	dataLines []string
 }
+
+// AppDataLines gives the data lines, after the chart line (tool.53).
+func (r *QueryDatasourceResult) AppDataLines() []string { return r.dataLines }
 
 // AppChartLine tells the model the chart of the result, and the tools that take it (tool.46, save.29). It names a
 // tool only when the server lists it.
@@ -146,6 +160,10 @@ func (r *QueryDatasourceResult) AppChartLine() string {
 	}
 	if r.listed.dashboard || r.listed.notebook {
 		line += " save_chart saves it to a dashboard."
+		// The model does not read the structured content, so the line gives the format of the queries (save.29).
+		if len(r.Queries) > 0 {
+			line += fmt.Sprintf(" Save it with format %v on each query.", r.Queries[0]["format"])
+		}
 	}
 	return line
 }
@@ -170,6 +188,47 @@ func failedQueryNotes(results map[string]vizResult) []string {
 	return notes
 }
 
+// emptyQueryNotes shows the first suggestion per empty target, falling back to the schema tool when listed.
+func emptyQueryNotes(results map[string]vizResult, listed saveListing, suggestions map[string][]string) []string {
+	var refIDs []string
+	for refID, e := range results {
+		if e.Error == "" && !hasRows(e) && (listed.querySchema || len(suggestions[refID]) > 0) {
+			refIDs = append(refIDs, refID)
+		}
+	}
+	slices.Sort(refIDs)
+	notes := make([]string, 0, len(refIDs))
+	for _, refID := range refIDs {
+		if actions := suggestions[refID]; len(actions) > 0 {
+			note := fmt.Sprintf("Query %s: %s", refID, actions[0])
+			if utf8.RuneCountInString(note) > maxAppNoteChars {
+				note = fmt.Sprintf("Query %s returned no rows. See suggestions for the full diagnostic.", refID)
+				if utf8.RuneCountInString(note) > maxAppNoteChars {
+					note = "An empty query has a diagnostic in suggestions, keyed by refId."
+				}
+			}
+			notes = append(notes, note)
+			continue
+		}
+		notes = append(notes, fmt.Sprintf("Query %s returned no rows. If data was expected, get_query_schema describes the query object of the data source.", refID))
+	}
+	return notes
+}
+
+// hasRows reports whether any frame of a result has a row.
+func hasRows(r vizResult) bool {
+	for _, f := range r.Frames {
+		if len(f.Data.Values) == 0 {
+			continue
+		}
+		var col []json.RawMessage
+		if json.Unmarshal(f.Data.Values[0], &col) == nil && len(col) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // dsSave tells the App if the user can save the chart (tool.51), and to which targets. Available is true when any
 // target is, so an App that reads only it still shows Save.
 type dsSave struct {
@@ -180,8 +239,9 @@ type dsSave struct {
 
 // saveListing says which tools the server lists next to query_datasource: the targets of save_chart, and
 // get_chart_options. The zero value has no save_chart and has get_chart_options. noChartOptions is true when the
-// policy of the server denies get_chart_options: the texts for the model then do not name that tool.
-type saveListing struct{ dashboard, notebook, noChartOptions bool }
+// policy of the server denies get_chart_options: the texts for the model then do not name that tool. querySchema is
+// true when the server lists get_query_schema, which the note of a query with no rows names.
+type saveListing struct{ restricted, dashboard, notebook, noChartOptions, querySchema, metricNames, labelValues bool }
 
 type dsPanel struct {
 	Type        string         `json:"type"`
@@ -221,8 +281,25 @@ func (panel dsPanel) withChartOptions(args QueryDatasourceParams, options, defau
 }
 
 type dsAlternative struct {
-	Chart string  `json:"chart"`
-	Panel dsPanel `json:"panel"`
+	Chart   string           `json:"chart"`
+	Panel   dsPanel          `json:"panel"`
+	Queries []map[string]any `json:"queries,omitempty"`
+}
+
+// dsChartQueries gives the queries of the arguments, each with the format of the queryFormat of the chart, when
+// that format matches the frames. Else it gives nil (tool.86).
+func dsChartQueries(chart string, summary map[string]any, queries []map[string]any) []map[string]any {
+	c := vizChartByName(vizCharts, chart)
+	if c == nil || c.QueryFormat == nil || !vizMatches(summary, c.QueryFormat.When) {
+		return nil
+	}
+	out := make([]map[string]any, len(queries))
+	for i, q := range queries {
+		out[i] = make(map[string]any, len(q)+1)
+		maps.Copy(out[i], q)
+		out[i]["format"] = c.QueryFormat.Format
+	}
+	return out
 }
 
 type dsData struct {
@@ -281,81 +358,57 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		}
 		canSave <- save
 	}()
-	client, baseURL, err := newDSQueryHTTPClient(ctx)
+	batch, err := queryGrafanaBatch(ctx, args.DatasourceUID, queries, args.From, args.To, from, to, maxDSResultBytes, listed)
+	if errors.Is(err, errResponseBodyTooLarge) {
+		return dsTooLarge(maxDSResultBytes), nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	// Best effort, and alongside the query so the chart does not wait for it: without the name the App shows the UID.
-	name := make(chan string, 1)
-	go func() {
-		defer close(name)
-		if mcpgrafana.GrafanaClientFromContext(ctx) == nil {
-			return
-		}
-		if ds, err := datasource.ByUID(ctx, args.DatasourceUID); err == nil {
-			name <- ds.Name
-		}
-	}()
-	// The raw body, so that data.results is the results object of the response with no change (tool.15). The
-	// results are in the structured content as they came, and Grafana writes compact JSON, so a body past the budget
-	// gives a result past it: stop reading there (tool.24).
-	queryStart := time.Now()
-	status, raw, err := doDSQueryRaw(ctx, client, baseURL, map[string]any{
-		"queries": queries,
-		"from":    string(cmp.Or(args.From, defaultDSFrom)),
-		"to":      string(cmp.Or(args.To, defaultDSTo)),
-	}, maxDSResultBytes)
-	if errors.Is(err, errResponseBodyTooLarge) {
-		return dsTooLarge(), nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("querying data source %s: %w", args.DatasourceUID, err)
-	}
-	capturedAt := dsNow().UnixMilli()
-	results, rawResults, decodeErr := decodeDSResults(raw)
-	frames := 0
-	for _, r := range results {
-		frames += len(r.Frames)
-	}
-	log.add("info", "queried", "queries", strconv.Itoa(len(queries)), "status", strconv.Itoa(status),
-		"took", fmt.Sprintf("%dms", time.Since(queryStart).Milliseconds()), "results", strconv.Itoa(len(results)), "frames", strconv.Itoa(frames))
-	// tool.16: a status other than 200 with results is a partial result, and the failed queries become notes
-	// (tool.29). Without results, it is an error.
-	if status != http.StatusOK && (decodeErr != nil || len(results) == 0) {
-		return nil, fmt.Errorf("querying data source %s: %w", args.DatasourceUID, dsQueryStatusError(status, raw))
-	}
-	if decodeErr != nil {
-		return nil, fmt.Errorf("reading the response of data source %s: %w", args.DatasourceUID, decodeErr)
-	}
-	if len(results) == 0 {
-		return nil, fmt.Errorf("the data source %s returned no results", args.DatasourceUID)
-	}
-
-	chart, alternatives, code, mismatch := chooseDSChart(results, args.Type, args.Unit, args.Title.text())
+	results := batch.results
+	summary := vizSummary(results)
+	chart, alternatives, code, mismatch := chooseDSChart(summary, args.Type, args.Unit, args.Title.text())
 	if mismatch == "" {
-		log.add("info", "chart", "chart", chart.Name, "cause", dsChartCause(args.Type, results, chart), "alternatives", strconv.Itoa(len(alternatives)))
+		log.add("info", "chart", "chart", chart.Name, "cause", dsChartCause(args.Type, summary, chart), "alternatives", strconv.Itoa(len(alternatives)))
 	}
 	if mismatch != "" {
 		return dsToolError(code, mismatch), nil
 	}
+	for i := range alternatives {
+		alternatives[i].Queries = dsChartQueries(alternatives[i].Chart, summary, args.Queries)
+	}
 	result := &QueryDatasourceResult{
 		Chart:        chart.Name,
+		Queries:      dsChartQueries(chart.Name, summary, args.Queries),
 		Panel:        dsPanelOf(*chart, args.Unit, args.Title.text()).withChartOptions(args, options, defaults),
 		Alternatives: alternatives,
 		Data: dsData{
 			Range:      dsRange{From: from.UnixMilli(), To: to.UnixMilli()},
-			CapturedAt: capturedAt,
-			Results:    rawResults,
+			CapturedAt: batch.capturedAt,
+			Results:    batch.raw,
 		},
 		Save:   <-canSave,
 		notes:  failedQueryNotes(results),
 		listed: listed,
 	}
+	if args.DataLines {
+		refIDs := make([]string, 0, len(args.Queries))
+		for _, q := range args.Queries {
+			if id, ok := q["refId"].(string); ok {
+				refIDs = append(refIDs, id)
+			}
+		}
+		result.dataLines = vizDataLines(refIDs, results, summary)
+	}
 	// The App links to Grafana when the Source knows a URL a browser can open (tool.27).
 	if url, err := grafanaBaseURLFromContext(ctx); err == nil {
 		result.GrafanaURL = url
 	}
-	result.DatasourceName = <-name
+	if ds := batch.source; ds != nil {
+		result.DatasourceName = ds.Name
+		result.Suggestions = batch.suggestions
+	}
+	result.notes = append(result.notes, emptyQueryNotes(results, listed, result.Suggestions)...)
 	// Past the budget the Source gives the too-large tool error, and no structured content (tool.24). The size is that
 	// of the result with the results as they came, so they are not encoded again here; json.Marshal compacts them
 	// later, so the result is never larger.
@@ -364,19 +417,220 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		return nil, err
 	}
 	if size > maxDSResultBytes {
-		return dsTooLarge(), nil
+		return dsTooLarge(maxDSResultBytes), nil
 	}
 	out := mcpgrafana.NewToolResultText(fmt.Sprintf("Queried data source %s.", args.DatasourceUID))
 	out.StructuredContent = result
 	return out, nil
 }
 
+type grafanaBatchResult struct {
+	source      *models.DataSource
+	capturedAt  int64
+	raw         json.RawMessage
+	results     map[string]vizResult
+	suggestions map[string][]string
+}
+
+// Mirrors Grafana promlib CalculatePrometheusInterval and calculateRateInterval.
+func datasourcePrometheusTiming(ds *models.DataSource, q map[string]any, expr string, window time.Duration) (string, time.Duration, error) {
+	stepMs, _ := json.Marshal(q["intervalMs"])
+	ms, err := strconv.ParseFloat(string(stepMs), 64)
+	if err != nil || ms < 1 || ms > float64((1<<63-1)/int64(time.Millisecond)) {
+		return "", 0, fmt.Errorf("invalid intervalMs for query %v", q["refId"])
+	}
+	settings, _ := ds.JSONData.(map[string]any)
+	dsInterval, _ := settings["timeInterval"].(string)
+	interval, _ := q["interval"].(string)
+	intervalVariable := false
+	rateVariable := false
+	switch interval {
+	case "$__rate_interval", "${__rate_interval}", "$__rate_interval_ms", "${__rate_interval_ms}":
+		rateVariable = true
+		interval = ""
+	case "$__interval", "${__interval}", "$__interval_ms", "${__interval_ms}":
+		intervalVariable = true
+		interval = ""
+	case "0s":
+		interval = ""
+	}
+	step, err := gtime.GetIntervalFrom(dsInterval, interval, int64(ms), 15*time.Second)
+	if err != nil || step <= 0 {
+		return "", 0, fmt.Errorf("invalid interval for query %v", q["refId"])
+	}
+	scrape, err := gtime.GetIntervalFrom(dsInterval, interval, 0, 15*time.Second)
+	if err != nil || scrape <= 0 {
+		return "", 0, fmt.Errorf("invalid datasource scrape interval")
+	}
+	points, err := strconv.ParseFloat(fmt.Sprint(q["maxDataPoints"]), 64)
+	if err != nil || points < 1 {
+		return "", 0, fmt.Errorf("invalid maxDataPoints for query %v", q["refId"])
+	}
+	if calculated := time.Duration(float64(window) / points); calculated >= step {
+		step = gtime.RoundInterval(calculated)
+	}
+	step = max(step, gtime.RoundInterval(window/11000))
+	if intervalVariable {
+		scrape = step
+	}
+	rate := max(step+scrape, 4*scrape)
+	if rateVariable {
+		step = rate
+	} else if f := q["intervalFactor"]; f != nil {
+		value := fmt.Sprint(f)
+		if number, ok := f.(float64); ok {
+			value = strconv.FormatFloat(number, 'f', -1, 64)
+		}
+		factor, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || factor < 0 || factor > int64((1<<63-1)/step) {
+			return "", 0, fmt.Errorf("invalid intervalFactor for query %v", q["refId"])
+		}
+		step *= time.Duration(max(int64(1), factor))
+		rate = max(step+scrape, 4*scrape)
+	}
+	return promGuardMacros(expr, window, step.Milliseconds(), rate.Milliseconds()), step, nil
+}
+
+func queryGrafanaBatch(ctx context.Context, uid string, queries []map[string]any, fromExpr, toExpr dsTime, from, to time.Time, limit int, listed saveListing) (*grafanaBatchResult, error) {
+	client, baseURL, err := newDSQueryHTTPClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var ds *models.DataSource
+	mode := mcpgrafana.GrafanaConfigFromContext(ctx).PrometheusGuardrailMode
+	policy := len(prometheusEnforcedMatchers(ctx)) > 0 || (mode != "" && mode != mcpgrafana.PrometheusGuardrailOff)
+	var lookup chan *models.DataSource
+	if policy || listed.restricted {
+		ds, err = datasource.ByUID(ctx, uid)
+		if err != nil || ds == nil || ds.Type == "" || uid == "default" {
+			return nil, fmt.Errorf("cannot verify datasource %q for Prometheus query policy", uid)
+		}
+	} else if mcpgrafana.GrafanaClientFromContext(ctx) != nil {
+		lookup = make(chan *models.DataSource, 1)
+		go func() {
+			source, _ := datasource.ByUID(ctx, uid)
+			lookup <- source
+		}()
+	}
+	if listed.restricted {
+		if ds.Type != "prometheus" || ds.UID != uid {
+			return nil, fmt.Errorf("read-only queries require a resolved Prometheus datasource")
+		}
+		for _, q := range queries {
+			if err := prepareReadOnlyPromTarget(q, uid); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if (policy || listed.restricted) && isPromFlavor(ds.Type) {
+		for _, q := range queries {
+			expr, ok := q["expr"].(string)
+			if !ok {
+				return nil, fmt.Errorf("query %v needs a Prometheus expression", q["refId"])
+			}
+			expanded, step, err := datasourcePrometheusTiming(ds, q, expr, to.Sub(from))
+			if err != nil {
+				return nil, err
+			}
+			if listed.restricted {
+				if _, err := promGuardParser.ParseExpr(expanded); err != nil {
+					return nil, fmt.Errorf("invalid PromQL for query %v: %w", q["refId"], err)
+				}
+			}
+			kind := "range"
+			if q["instant"] == true && q["range"] != true {
+				kind = "instant"
+			}
+			prepared, err := preparePrometheusExpression(ctx, expanded, kind, from, to, step, func() (*prometheusBackend, error) { return newPrometheusBackend(ctx, uid, ds) })
+			if err != nil {
+				return nil, err
+			}
+			if len(prometheusEnforcedMatchers(ctx)) > 0 {
+				q["expr"] = prepared
+			}
+		}
+	}
+	queryStart := time.Now()
+	response, err := executeDatasourceBatch(ctx, client, baseURL,
+		string(cmp.Or(fromExpr, defaultDSFrom)), string(cmp.Or(toExpr, defaultDSTo)), queries, int64(limit))
+	if err != nil {
+		return nil, fmt.Errorf("querying data source %s: %w", uid, err)
+	}
+	batch := &grafanaBatchResult{capturedAt: dsNow().UnixMilli()}
+	batch.results, batch.raw, err = decodeDSResults(response.body)
+	frames := 0
+	for _, r := range batch.results {
+		frames += len(r.Frames)
+	}
+	vizDebugLogFrom(ctx).add("info", "queried", "queries", strconv.Itoa(len(queries)), "status", strconv.Itoa(response.status),
+		"took", fmt.Sprintf("%dms", time.Since(queryStart).Milliseconds()), "results", strconv.Itoa(len(batch.results)), "frames", strconv.Itoa(frames))
+	if response.status != http.StatusOK && (err != nil || len(batch.results) == 0) {
+		return nil, fmt.Errorf("querying data source %s: %w", uid, dsQueryStatusError(response.status, response.body))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading the response of data source %s: %w", uid, err)
+	}
+	if len(batch.results) == 0 {
+		return nil, fmt.Errorf("the data source %s returned no results", uid)
+	}
+	if lookup != nil {
+		ds = <-lookup
+	}
+	batch.source = ds
+	if ds != nil {
+		batch.suggestions = emptyResultSuggestions(ctx, ds, queries, batch.results, from, to, listed)
+	}
+	return batch, nil
+}
+
+// prepareReadOnlyPromTarget accepts only fields used for ordinary PromQL queries.
+func prepareReadOnlyPromTarget(q map[string]any, uid string) error {
+	var unsupported []string
+	for k, v := range q {
+		valid := false
+		switch k {
+		case "datasource":
+			ds, ok := v.(map[string]any)
+			valid = ok && ds["uid"] == uid && (ds["type"] == nil || ds["type"] == "prometheus")
+		case "expr", "refId", "interval", "legendFormat", "format":
+			_, valid = v.(string)
+		case "instant", "range":
+			_, valid = v.(bool)
+		case "intervalMs", "maxDataPoints", "intervalFactor":
+			switch v.(type) {
+			case int, int64, float64:
+				valid = true
+			}
+		}
+		if !valid {
+			unsupported = append(unsupported, k)
+		}
+	}
+	if len(unsupported) > 0 {
+		slices.Sort(unsupported)
+		return fmt.Errorf("unsupported read-only Prometheus query field(s): %s. Supported: datasource, expr, refId, interval, intervalMs, intervalFactor, maxDataPoints, legendFormat, format, instant, range", strings.Join(unsupported, ", "))
+	}
+	if expr, _ := q["expr"].(string); strings.TrimSpace(expr) == "" {
+		return fmt.Errorf("missing Prometheus expression")
+	}
+	instant := q["instant"] == true
+	rangeQuery, specified := q["range"].(bool)
+	if !specified {
+		rangeQuery = !instant
+	}
+	if instant == rangeQuery {
+		return fmt.Errorf("query %v must select one of instant or range", q["refId"])
+	}
+	q["instant"], q["range"] = instant, rangeQuery
+	q["datasource"] = map[string]any{"uid": uid, "type": "prometheus"}
+	return nil
+}
+
 // chooseDSChart gives the chart of the type, or the chart of the pick, and the other charts that fit the frames
 // (tool.18 to tool.23). If the frames have rows, they must fit the chart: a type that does not fit gives
 // type-mismatch (tool.20), and a pick falls back to the first chart that fits, or gives pick-mismatch (tool.68).
 // On a tool error, the third and fourth values are its code and message.
-func chooseDSChart(results map[string]vizResult, chartType dsChartType, unit, title string) (*vizChart, []dsAlternative, string, string) {
-	summary := vizSummary(results)
+func chooseDSChart(summary map[string]any, chartType dsChartType, unit, title string) (*vizChart, []dsAlternative, string, string) {
 	var fitting []string
 	for _, c := range vizCharts {
 		if vizFits(summary, c) {
@@ -410,11 +664,11 @@ func chooseDSChart(results map[string]vizResult, chartType dsChartType, unit, ti
 }
 
 // dsChartCause says who chose the chart: the type of the model, the pick rule, or the fallback of tool.68.
-func dsChartCause(chartType dsChartType, results map[string]vizResult, chart *vizChart) string {
+func dsChartCause(chartType dsChartType, summary map[string]any, chart *vizChart) string {
 	if chartType != "" {
 		return "type"
 	}
-	if picked := vizPick(vizSummary(results)); picked != nil && picked.Name == chart.Name {
+	if picked := vizPick(summary); picked != nil && picked.Name == chart.Name {
 		return "pick"
 	}
 	return "fits"
@@ -450,8 +704,12 @@ func dsResultSize(result QueryDatasourceResult) (int, error) {
 	return len(body) - len("null") + len(results), nil
 }
 
-func dsTooLarge() *mcp.CallToolResult {
-	return dsToolError("too-large", fmt.Sprintf("The result is larger than %d bytes. Use a shorter range, a larger intervalMs or fewer series.", maxDSResultBytes))
+func directResultTooLarge() *mcp.CallToolResult {
+	return dsToolError("too-large", fmt.Sprintf("The result is larger than %d bytes. Lower maxDataPoints in each query or request fewer series.", directResultBytes))
+}
+
+func dsTooLarge(limit int) *mcp.CallToolResult {
+	return dsToolError("too-large", fmt.Sprintf("The result is larger than %d bytes. Use a shorter range, a larger intervalMs or fewer series.", limit))
 }
 
 // dsToolError is a tool error of states.json: one text item, the code, a colon, a space and the message (tool.25).
@@ -491,6 +749,10 @@ func dsIntervalMs(rangeMs int64, maxDataPoints float64) int64 {
 
 // prepareDSQueries checks the queries and gives each one the defaults of tool.9 to tool.12. The input is not changed.
 func prepareDSQueries(uid string, queries []map[string]any, from, to time.Time) ([]map[string]any, error) {
+	return prepareDSQueriesWithDefault(uid, queries, from, to, defaultDSMaxDataPoints)
+}
+
+func prepareDSQueriesWithDefault(uid string, queries []map[string]any, from, to time.Time, points int) ([]map[string]any, error) {
 	if len(queries) == 0 {
 		return nil, fmt.Errorf("queries needs at least one query")
 	}
@@ -518,7 +780,7 @@ func prepareDSQueries(uid string, queries []map[string]any, from, to time.Time) 
 		} else {
 			query["datasource"] = map[string]any{"uid": uid}
 		}
-		maxDataPoints := float64(defaultDSMaxDataPoints)
+		maxDataPoints := float64(points)
 		if v, ok := in["maxDataPoints"]; ok {
 			n, isNumber := v.(float64)
 			if !isNumber || n < 1 {
@@ -526,7 +788,7 @@ func prepareDSQueries(uid string, queries []map[string]any, from, to time.Time) 
 			}
 			maxDataPoints = n
 		} else {
-			query["maxDataPoints"] = defaultDSMaxDataPoints
+			query["maxDataPoints"] = points
 		}
 		if _, ok := in["intervalMs"]; !ok {
 			query["intervalMs"] = dsIntervalMs(rangeMs, maxDataPoints)
@@ -536,22 +798,80 @@ func prepareDSQueries(uid string, queries []map[string]any, from, to time.Time) 
 	return out, nil
 }
 
-// QueryDatasource is not a registered tool: render_grafana_app runs it.
+type datasourceValuesResult struct {
+	Results     json.RawMessage     `json:"results"`
+	Suggestions map[string][]string `json:"suggestions,omitempty"`
+}
+
+// queryDatasourceValues is the direct entry point. The App uses its own presentation
+// schema under the same source name.
+var queryDatasourceValues = newDatasourceValues(saveListing{})
+
+func newDatasourceValues(listed saveListing) mcpgrafana.Tool {
+	return mcpgrafana.MustTool(
+		"query_datasource",
+		"Return Grafana datasource query values as frames, with field names, labels and samples, without opening a chart. Set maxDataPoints (default 20) or intervalMs in each query to control sampling.",
+		func(ctx context.Context, args datasourceValuesParams) (*mcp.CallToolResult, error) {
+			if args.DatasourceUID == "" {
+				return nil, fmt.Errorf("datasourceUid is required")
+			}
+			from, to, err := resolveDSRange(args.From, args.To, dsNow())
+			if err != nil {
+				return nil, err
+			}
+			queries, err := prepareDSQueriesWithDefault(args.DatasourceUID, args.Queries, from, to, directDefaultPoints)
+			if err != nil {
+				return nil, err
+			}
+			batch, err := queryGrafanaBatch(ctx, args.DatasourceUID, queries, args.From, args.To, from, to, directResultBytes, listed)
+			if errors.Is(err, errResponseBodyTooLarge) {
+				return directResultTooLarge(), nil
+			}
+			if err != nil {
+				return nil, err
+			}
+			var output strings.Builder
+			encoder := json.NewEncoder(&output)
+			encoder.SetEscapeHTML(false)
+			if err := encoder.Encode(datasourceValuesResult{Results: batch.raw, Suggestions: batch.suggestions}); err != nil {
+				return nil, err
+			}
+			body := strings.TrimSuffix(output.String(), "\n")
+			if len(body) > directResultBytes {
+				return directResultTooLarge(), nil
+			}
+			return mcpgrafana.NewToolResultText(body), nil
+		},
+		mcpgrafana.WithTitleAnnotation("Query datasource values"),
+		mcpgrafana.WithIdempotentHintAnnotation(true),
+		mcpgrafana.WithReadOnlyHintAnnotation(listed.restricted),
+		mcpgrafana.WithDestructiveHintAnnotation(!listed.restricted),
+		mcpgrafana.WithOpenWorldHintAnnotation(false),
+		mcpgrafana.RequiresPermissions(datasourceQuery...),
+	)
+
+}
+
+// QueryDatasource is the chart-producing source used by render_grafana_app.
 var QueryDatasource = newQueryDatasource(saveListing{})
 
 // newQueryDatasource makes query_datasource. Its results say if the user can save to the listed targets (tool.51).
 func newQueryDatasource(listed saveListing) mcpgrafana.Tool {
+	description := "Query any Grafana data source with /api/ds/query queries and return the frames for the Grafana App."
+	if listed.restricted {
+		description = "Run instant and range queries against data sources of type prometheus and return the frames for the Grafana App."
+	}
 	tool := withOptionsNeedType(mcpgrafana.MustTool(
 		"query_datasource",
-		"Query any Grafana data source with /api/ds/query queries and return the frames for the Grafana App.",
+		description,
 		func(ctx context.Context, args QueryDatasourceParams) (*mcp.CallToolResult, error) {
 			return queryDatasourceWith(ctx, args, listed)
 		},
 		mcpgrafana.WithTitleAnnotation("Query a data source"),
 		mcpgrafana.WithIdempotentHintAnnotation(true),
-		// The queries pass to the data source unfiltered, so they can mutate data (tool.2).
-		mcpgrafana.WithReadOnlyHintAnnotation(false),
-		mcpgrafana.WithDestructiveHintAnnotation(true),
+		// Unrestricted queries pass to the data source unfiltered, so they can mutate data (tool.2).
+		mcpgrafana.WithReadOnlyHintAnnotation(listed.restricted),
+		mcpgrafana.WithDestructiveHintAnnotation(!listed.restricted),
 		mcpgrafana.WithOpenWorldHintAnnotation(false),
 		mcpgrafana.RequiresPermissions(datasourceQuery...),
 	), listed)

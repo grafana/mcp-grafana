@@ -2,7 +2,7 @@ import type { App } from '@modelcontextprotocol/ext-apps';
 
 import constants from '@grafana/viz-contract/registry/constants.json';
 
-import type { MessageRequest, RefreshRequest, RenderState } from '../renderer/renderer.js';
+import type { ChartImage, MessageRequest, RefreshRequest, RenderState } from '../renderer/renderer.js';
 import type { McpAppColorMode, McpAppFeedback } from '../src/McpAppShell';
 import type { ParsedMetrics } from '../src/metrics/pickViz';
 import type { TraceViewResult } from '../src/trace/types';
@@ -11,7 +11,7 @@ import { loadRenderer, type Renderer } from './loadRenderer';
 import { extractToolPayload, parsePrometheusResult } from './parsePrometheusResult';
 import { parseTraceResult } from './parseTraceResult';
 import { buildVizDebugReport, DEBUG_REPORT_URI } from './vizDebugReport';
-import { createVizLog, debugContextLines, type LogEntry, type LogLevel, vizLogLevel } from './vizLog';
+import { createVizLog, debugContextLines, type LogEntry, type LogLevel, visible, vizLogLevel } from './vizLog';
 import { vizMessageText, vizQueryMessageText } from './vizMessage';
 import { vizFailureContext, vizModelContext } from './vizModelContext';
 import { forChart, runVizRefresh, toolError, withType } from './vizRefresh';
@@ -72,8 +72,12 @@ export type AppHostSnapshot = {
   serverTools: boolean;
   /** The host takes text messages, or does not say (state.20), so the viz view can give Ask in chat. */
   messages: boolean;
+  /** The host saves files (downloadFile), so the viz view can give Download chart as PNG. */
+  downloads: boolean;
   /** The last Ask in chat: not answered yet, or failed, with the text to copy if any (state.25 to state.27). */
   vizMessage?: { sending: true } | { error: string; text?: string };
+  /** The last PNG download of the chart on screen: making the image and saving it, or its error until Close. */
+  vizImage?: { saving: true } | { error: string };
   /** The saves of the chart on screen (save.49 to save.56). */
   vizSave?: SaveState;
   /**
@@ -141,8 +145,28 @@ export type AppHostState = {
    * ui/download-file, or as text for a text box when the Host has no downloadFile or refuses it.
    */
   downloadVizReport: (spec: VizSpec | undefined, dataValues: boolean) => Promise<{ text?: string }>;
+  /**
+   * Saves the PNG that `capture` makes (the toImage of the Renderer) as a file with ui/download-file, named after
+   * `spec`, the viz spec on screen. The outcome goes to vizImage. A download while one runs does nothing. The wait
+   * ends with no error after imageTimeoutMs. The outcome is dropped after a new tool call, or when Ask in chat or
+   * Save starts.
+   */
+  downloadVizImage: (spec: VizSpec, capture: () => Promise<ChartImage>) => Promise<void>;
+  /** Closes the error of a failed PNG download. */
+  closeVizImage: () => void;
   close: () => void;
 };
+
+/**
+ * The file of a chart image (state.32): the title or the panel type, with no lone surrogate and no hidden characters
+ * (state.23 steps 1 and 2), white space and the characters that a file name cannot have as -, cut to
+ * maxImageNameChars code points, or chart.
+ */
+export function vizImageUri(spec: VizSpec): string {
+  const shown = visible((spec.panel.title || spec.panel.type).replace(/\p{Cs}/gu, ''));
+  const name = [...shown.replace(/\s+|[/\\:*?"<>|]/g, '-')].slice(0, constants.maxImageNameChars.value).join('');
+  return `file:///${encodeURIComponent(name || 'chart')}.png`;
+}
 
 const WAITING = 'Waiting for query results…';
 /** A part of the text of the schema answer of render_grafana_app (schemaAnswerMarker in tools/app.go). */
@@ -198,6 +222,7 @@ export function createAppHostState(app: App): AppHostState {
     refreshing: false,
     serverTools: false,
     messages: false,
+    downloads: false,
     generation: 0,
   };
   const listeners = new Set<() => void>();
@@ -303,6 +328,8 @@ export function createAppHostState(app: App): AppHostState {
   // The newest save started, and the save whose panel vizSave shows.
   let lastSave = 0;
   let shownSave = 0;
+  // The id of the last PNG download. Only its outcome counts.
+  let lastImage = 0;
 
   const sendModelContext = (build: () => string) => {
     if (!app.getHostCapabilities()?.updateModelContext) return;
@@ -386,6 +413,17 @@ export function createAppHostState(app: App): AppHostState {
     if (vizArgs && viz) sendModelContext(() => vizFailureContext(vizArgs, viz, message, vizChart));
   };
 
+  /** Saves one file with ui/download-file. Gives false when the Host has no downloadFile, refuses it or fails. */
+  const downloadFile = async (resource: { uri: string; mimeType: string } & ({ text: string } | { blob: string })) => {
+    if (!app.getHostCapabilities()?.downloadFile) return false;
+    try {
+      const result = await logged('ui/download-file', app.downloadFile({ contents: [{ type: 'resource', resource }] }));
+      return !result.isError;
+    } catch {
+      return false;
+    }
+  };
+
   const downloadVizReport = async (spec: VizSpec | undefined, dataValues: boolean) => {
     const report = buildVizDebugReport({
       hostInfo: app.getHostVersion(),
@@ -398,18 +436,43 @@ export function createAppHostState(app: App): AppHostState {
     });
     const text = JSON.stringify(report, null, 2);
     // The report goes only to the user, never to the model (state.52).
-    if (!app.getHostCapabilities()?.downloadFile) return { text };
+    return (await downloadFile({ uri: DEBUG_REPORT_URI, mimeType: 'application/json', text })) ? {} : { text };
+  };
+
+  // As the debug report, the image goes only to the user, never to the model.
+  const downloadVizImage = async (spec: VizSpec, capture: () => Promise<ChartImage>) => {
+    const { vizImage, downloads, generation } = snapshot;
+    if (!downloads || (vizImage && 'saving' in vizImage)) return;
+    // The banner shows the latest action, so an older Ask in chat error goes.
+    closeVizMessage();
+    const id = ++lastImage;
+    const finish = (error?: string) => {
+      clearTimeout(timeout);
+      if (id !== lastImage || isStale(generation)) return;
+      lastImage++;
+      set({ vizImage: error ? { error } : undefined });
+    };
+    // state.33: a Host that never answers can still have saved the file, so the wait ends with no error.
+    const timeout = setTimeout(() => finish(), constants.imageTimeoutMs.value);
+    set({ vizImage: { saving: true } });
     try {
-      const result = await logged(
-        'ui/download-file',
-        app.downloadFile({
-          contents: [{ type: 'resource', resource: { uri: DEBUG_REPORT_URI, mimeType: 'application/json', text } }],
-        }),
-      );
-      return result.isError ? { text } : {};
+      const { data } = await capture();
+      finish((await downloadFile({ uri: vizImageUri(spec), mimeType: 'image/png', blob: data })) ? undefined : 'The chart image was not saved.');
     } catch {
-      return { text };
+      finish('Could not make an image of the chart.');
     }
+  };
+
+  const closeVizImage = () => {
+    if (snapshot.vizImage && 'error' in snapshot.vizImage) set({ vizImage: undefined });
+  };
+
+  // The banner shows the latest action, so a newer Ask in chat or Save drops a download wait as well
+  // as its error, and that download's outcome no longer shows.
+  const leaveVizImage = () => {
+    if (!snapshot.vizImage) return;
+    lastImage++;
+    set({ vizImage: undefined });
   };
 
   const pickVizChart = (chart: string) => {
@@ -449,7 +512,7 @@ export function createAppHostState(app: App): AppHostState {
     viewKey = undefined;
     // The answer to a message about the last chart changes nothing.
     lastMessage++;
-    return { generation: snapshot.generation + 1, notice: undefined, refreshing: false };
+    return { generation: snapshot.generation + 1, notice: undefined, refreshing: false, vizImage: undefined };
   };
 
   app.ontoolinput = (params) => {
@@ -528,7 +591,7 @@ export function createAppHostState(app: App): AppHostState {
       const capabilities = app.getHostCapabilities();
       // A Host with no message capability can still take ui/message (state.20).
       const messages = !capabilities?.message || !!capabilities.message.text;
-      set({ serverTools: !!capabilities?.serverTools, messages });
+      set({ serverTools: !!capabilities?.serverTools, messages, downloads: !!capabilities?.downloadFile });
       // The host context arrives during the handshake; replay it once connected.
       const context = app.getHostContext();
       if (context) app.onhostcontextchanged?.(context);
@@ -597,11 +660,17 @@ export function createAppHostState(app: App): AppHostState {
       const later = snapshot.vizChart;
       const keptLater = later !== undefined && later !== vizChart && vizCharts(outcome.viz).includes(later);
       const before = shownChart(snapshot.viz ?? viz, later);
+      let nextChart: string | undefined;
+      if (keptLater) {
+        nextChart = later;
+      } else if (keptPick) {
+        nextChart = vizChart;
+      }
       set({
         vizArgs: keptPick ? withType(outcome.args, vizArgs.type) : outcome.args,
         viz: outcome.viz,
         vizNotices: outcome.notices,
-        vizChart: keptLater ? later : keptPick ? vizChart : undefined,
+        vizChart: nextChart,
       });
       saveView();
       // Tell the model of a new range (state.14), or of a new chart once it has a context. Uses the last state.
@@ -628,6 +697,7 @@ export function createAppHostState(app: App): AppHostState {
     };
     // With no answer, the Host can still have the message, so the App shows no error (state.27).
     const timeout = setTimeout(() => answer(false), constants.messageTimeoutMs.value);
+    leaveVizImage();
     set({ vizMessage: { sending: true } });
     sendMessage({ role: 'user', content: [{ type: 'text', text }] }).then(
       (result) => answer(!!result.isError),
@@ -638,8 +708,10 @@ export function createAppHostState(app: App): AppHostState {
   const askVizPoint = (spec: VizSpec, request: MessageRequest) => {
     if (messageSending()) return;
     const text = vizMessageText(spec, request);
-    if (text === undefined) set({ vizMessage: { error: MESSAGE_TOO_LONG } });
-    else sendVizMessage(text);
+    if (text === undefined) {
+      leaveVizImage();
+      set({ vizMessage: { error: MESSAGE_TOO_LONG } });
+    } else sendVizMessage(text);
   };
 
   // state.39 to state.41: the App shows the control only when the text fits (state.40).
@@ -666,11 +738,12 @@ export function createAppHostState(app: App): AppHostState {
     // An answer after a new tool call is about a chart that is gone.
     const stale = () => snapshot.generation !== generation;
     const id = ++lastSave;
+    leaveVizImage();
     // A new save keeps the saved panel on screen until it has one of its own.
     set({ vizSave: { saving: true, saved: vizSave?.saved, defaults: vizSave?.defaults } });
     const outcome = await runVizSave(
       (args) => callServerTool({ name: 'save_chart', arguments: withOrg(args) }),
-      saveChartArgs(vizArgs, shownChart(viz, vizChart), target),
+      saveChartArgs(vizArgs, viz, shownChart(viz, vizChart), target),
       {
         timeoutMs: constants.saveTimeoutMs.value,
         stale,
@@ -681,6 +754,7 @@ export function createAppHostState(app: App): AppHostState {
           shownSave = id;
           set({ vizSave: { saving: !!snapshot.vizSave?.saving, saved, defaults } });
           closeVizMessage();
+          closeVizImage();
         },
       },
     );
@@ -689,22 +763,27 @@ export function createAppHostState(app: App): AppHostState {
     if (outcome.saved) shownSave = id;
     const { saved, defaults } = outcome.saved ? outcome : (snapshot.vizSave ?? {});
     set({ vizSave: { saving: false, ...outcome, saved, defaults } });
-    // An older Ask in chat error would hide the saved panel.
-    if (outcome.saved) closeVizMessage();
+    // An older Ask in chat or PNG error would hide the saved panel.
+    if (outcome.saved) {
+      closeVizMessage();
+      closeVizImage();
+    }
     return !!outcome.saved;
   };
 
   const searchVizSave = async (kind: SaveSearchKind, query: string) => {
-    const result = await callServerTool(
-      kind === 'dashboard'
-        ? { name: 'search_dashboards', arguments: withOrg({ ...(query ? { query } : {}), limit: SEARCH_LIMIT }) }
-        : kind === 'folder'
-          ? { name: 'search_folders', arguments: withOrg({ query }) }
-          : // search_notebooks needs a query; with none, the newest notebooks.
-            query
-            ? { name: 'search_notebooks', arguments: withOrg({ query, limit: SEARCH_LIMIT }) }
-            : { name: 'list_notebooks', arguments: withOrg({ limit: SEARCH_LIMIT }) },
-    ).catch(() => {
+    let call: Parameters<App['callServerTool']>[0];
+    if (kind === 'dashboard') {
+      call = { name: 'search_dashboards', arguments: withOrg({ ...(query ? { query } : {}), limit: SEARCH_LIMIT }) };
+    } else if (kind === 'folder') {
+      call = { name: 'search_folders', arguments: withOrg({ query }) };
+    } else if (query) {
+      // search_notebooks needs a query; with none, the newest notebooks.
+      call = { name: 'search_notebooks', arguments: withOrg({ query, limit: SEARCH_LIMIT }) };
+    } else {
+      call = { name: 'list_notebooks', arguments: withOrg({ limit: SEARCH_LIMIT }) };
+    }
+    const result = await callServerTool(call).catch(() => {
       // A JSON-RPC error: the server has no search tools, or the Host refused the call.
       throw new Error(SEARCH_UNAVAILABLE);
     });
@@ -771,6 +850,8 @@ export function createAppHostState(app: App): AppHostState {
     vizLogLevel: () => vizLogLevel(vizDebug()),
     vizLogEntries: () => log.entries(),
     downloadVizReport,
+    downloadVizImage,
+    closeVizImage,
     close: () => void app.close(),
   };
 }

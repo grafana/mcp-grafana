@@ -107,25 +107,22 @@ async function verifyChecksum(filePath, checksumsContent, archiveName) {
   throw new Error(`No checksum found for ${archiveName}`);
 }
 
-// Extract tar.gz archive using system tar command
-function extractTarGz(archivePath, destDir) {
+// Extract the archive with tar. On Windows use the bsdtar that ships in
+// System32 (Windows 10 1803+), which reads zip files; a Git or MSYS tar earlier
+// on PATH cannot. stderr is passed through so a failed extraction says why.
+// Extracts dir/archiveName into dir. tar runs inside dir and gets only the archive's (ASCII) file name, because
+// Windows' tar.exe reads its arguments in the ANSI code page and would mangle a non-ASCII temp path such as a
+// user profile directory. The working directory is set through the Unicode API, so it is not affected.
+function extractArchive(dir, archiveName) {
+  const tarCmd = platform === 'win32'
+    ? join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe')
+    : 'tar';
   return new Promise((resolve, reject) => {
-    const tar = spawn('tar', ['-xzf', archivePath, '-C', destDir]);
+    const tar = spawn(tarCmd, ['-xf', archiveName], { cwd: dir, stdio: ['ignore', 'ignore', 'inherit'] });
+    tar.on('error', reject);
     tar.on('close', (code) => {
       if (code === 0) resolve();
-      else reject(new Error(`tar extraction failed with code ${code}`));
-    });
-  });
-}
-
-// Extract zip archive using system command
-function extractZip(archivePath, destDir) {
-  return new Promise((resolve, reject) => {
-    // Use PowerShell on Windows
-    const unzip = spawn('powershell', ['-Command', `Expand-Archive -Path "${archivePath}" -DestinationPath "${destDir}" -Force`]);
-    unzip.on('close', (code) => {
-      if (code === 0) resolve();
-      else reject(new Error(`zip extraction failed with code ${code}`));
+      else reject(new Error(`archive extraction failed with code ${code}`));
     });
   });
 }
@@ -177,11 +174,7 @@ async function main() {
 
       // Extract archive
       console.error('Extracting archive...');
-      if (EXT === 'tar.gz') {
-        await extractTarGz(ARCHIVE_PATH, TEMP_DIR);
-      } else {
-        await extractZip(ARCHIVE_PATH, TEMP_DIR);
-      }
+      await extractArchive(TEMP_DIR, ARCHIVE_NAME);
 
       // Move binary to plugin root
       const extractedBinary = join(TEMP_DIR, BINARY_NAME);

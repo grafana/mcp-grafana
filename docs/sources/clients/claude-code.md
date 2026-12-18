@@ -16,16 +16,18 @@ aliases:
 
 This guide helps you set up the `mcp-grafana` server for the Claude Code CLI.
 
-## Prerequisites
+## Before you begin
 
 - Claude Code CLI installed (`npm install -g @anthropic-ai/claude-code`)
-- Grafana 9.0+ with a service account token
+- Grafana 9.0 or later with a service account token
 - `mcp-grafana` binary in your PATH
 
 ## One-command setup
 
+Add the server with a single `claude mcp add-json` command:
+
 ```bash
-claude mcp add-json "grafana" '{"command":"mcp-grafana","args":[],"env":{"GRAFANA_URL":"http://localhost:3000","GRAFANA_SERVICE_ACCOUNT_TOKEN":"<your-token>"}}'
+claude mcp add-json "grafana" '{"command":"mcp-grafana","args":[],"env":{"GRAFANA_URL":"http://localhost:3000","GRAFANA_SERVICE_ACCOUNT_TOKEN":"<SERVICE_ACCOUNT_TOKEN>"}}'
 ```
 
 ## Manual configuration
@@ -63,42 +65,39 @@ claude mcp add grafana --scope local -- mcp-grafana
 
 ## Full configuration with environment variables
 
+You can also split the JSON across lines, which makes it easier to edit:
+
 ```bash
 claude mcp add-json "grafana" '{
   "command": "mcp-grafana",
   "args": [],
   "env": {
     "GRAFANA_URL": "http://localhost:3000",
-    "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+    "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
   }
 }'
 ```
 
 ## Docker setup
 
+To run the server in Docker, use this configuration. The `-t stdio` argument overrides the image's default SSE transport:
+
 ```bash
 claude mcp add-json "grafana" '{
   "command": "docker",
-  "args": ["run", "--rm", "-i", "-e", "GRAFANA_URL", "-e", "GRAFANA_SERVICE_ACCOUNT_TOKEN", "grafana/mcp-grafana", "-t", "stdio"],
+  "args": ["run", "--rm", "-i", "--add-host", "host.docker.internal:host-gateway", "-e", "GRAFANA_URL", "-e", "GRAFANA_SERVICE_ACCOUNT_TOKEN", "grafana/mcp-grafana", "-t", "stdio"],
   "env": {
     "GRAFANA_URL": "http://host.docker.internal:3000",
-    "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+    "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
   }
 }'
 ```
+
+The `--add-host` arguments map `host.docker.internal` to your machine on Linux with Docker Engine. Drop them if you use Docker Desktop or connect to a remote Grafana instance.
 
 ## Debug mode
 
-```bash
-claude mcp add-json "grafana" '{
-  "command": "mcp-grafana",
-  "args": ["-debug"],
-  "env": {
-    "GRAFANA_URL": "http://localhost:3000",
-    "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
-  }
-}'
-```
+To log HTTP requests and responses between the server and Grafana, add `--debug` to `args`. For an example, refer to [Client configuration examples](../../set-up/client-configuration-examples/#enable-debug-mode).
 
 Then run Claude Code with debug output:
 
@@ -107,6 +106,8 @@ claude --debug
 ```
 
 ## Verify configuration
+
+To check that Claude Code can use the server:
 
 1. Start a new Claude Code session:
 
@@ -119,11 +120,19 @@ claude --debug
 
 ## View current configuration
 
+To list the MCP servers Claude Code has configured:
+
 ```bash
 claude mcp list --json
 ```
 
+## Read-only mode
+
+To block every write operation, so the assistant can read from Grafana but not change it, add `--disable-write` to `args`. For details, refer to [Enable and disable tools](../../configure/enable-and-disable-tools/#run-in-read-only-mode).
+
 ## Troubleshooting
+
+Try these fixes for common problems:
 
 **Server not found:**
 
@@ -137,21 +146,8 @@ claude mcp list --json
 
 **No Refresh or time picker on a chart in the Claude Desktop Code tab:**
 
-- The Code tab does not report the `serverTools` host capability for servers in Claude Code's MCP config, so the chart hides both controls ([anthropics/claude-code#106708](https://github.com/anthropics/claude-code/issues/106708))
+- The Code tab doesn't report the `serverTools` host capability for servers in Claude Code's MCP config, so the chart hides both controls ([anthropics/claude-code#106708](https://github.com/anthropics/claude-code/issues/106708))
 - Set up the server in `claude_desktop_config.json` instead, as in [Claude Desktop](../claude-desktop/)
-
-## Read-only mode
-
-```bash
-claude mcp add-json "grafana" '{
-  "command": "mcp-grafana",
-  "args": ["--disable-write"],
-  "env": {
-    "GRAFANA_URL": "http://localhost:3000",
-    "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
-  }
-}'
-```
 
 ## Next steps
 

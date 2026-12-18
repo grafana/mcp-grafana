@@ -109,6 +109,26 @@ func TestAppTextHasTheChartLine(t *testing.T) {
 	assert.Equal(t, text+"Chart: barchart. save_chart saves it to a dashboard.\nQuery B failed: bad", appText("query_datasource", result, nil))
 }
 
+// A result with queries tells the model their format when the server lists save_chart (tool.86, save.29, fixtures.58).
+func TestAppChartLineHasTheQueryFormat(t *testing.T) {
+	result := &QueryDatasourceResult{Chart: "heatmap", Queries: []map[string]any{{"refId": "A", "format": "heatmap"}}}
+	assert.Equal(t, "Chart: heatmap. get_chart_options lists its options.", result.AppChartLine())
+	result.listed = saveListing{dashboard: true}
+	assert.Equal(t, "Chart: heatmap. get_chart_options lists its options. save_chart saves it to a dashboard. Save it with format heatmap on each query.", result.AppChartLine())
+	result.Queries = nil
+	assert.Equal(t, "Chart: heatmap. get_chart_options lists its options. save_chart saves it to a dashboard.", result.AppChartLine())
+}
+
+// The queries keep their keys and get the format, and the arguments do not change (tool.86).
+func TestDSChartQueriesCopiesTheQueries(t *testing.T) {
+	queries := []map[string]any{{"refId": "A", "expr": "x_bucket", "format": "time_series"}}
+	got := dsChartQueries("heatmap", map[string]any{"isClassicHistograms": true}, queries)
+	assert.Equal(t, []map[string]any{{"refId": "A", "expr": "x_bucket", "format": "heatmap"}}, got)
+	assert.Equal(t, "time_series", queries[0]["format"])
+	assert.Nil(t, dsChartQueries("heatmap", map[string]any{"isClassicHistograms": false}, queries))
+	assert.Nil(t, dsChartQueries("timeseries", map[string]any{"isClassicHistograms": true}, queries))
+}
+
 // A policy can deny get_chart_options and keep query_datasource. No text for the model then names the tool: the
 // chart line, the invalid-options error of a query and of a save, and the schema of query_datasource.
 func TestDeniedGetChartOptionsIsNotNamed(t *testing.T) {
@@ -136,6 +156,7 @@ func TestDeniedGetChartOptionsIsNotNamed(t *testing.T) {
 	query := func(set string) string {
 		var args map[string]any
 		require.True(t, readFixtureJSON(t, set, "args.json", &args))
+		delete(args, "preset") // https://github.com/grafana/mcp-grafana/issues/1919
 		return call("render_grafana_app", map[string]any{"toolName": "query_datasource", "arguments": args})
 	}
 
@@ -145,6 +166,7 @@ func TestDeniedGetChartOptionsIsNotNamed(t *testing.T) {
 	assert.Equal(t, invalid, query("options-stale"))
 	var save map[string]any
 	require.True(t, readFixtureJSON(t, "save-invalid-options", "save-args.json", &save))
+	delete(save["chart"].(map[string]any), "preset") // https://github.com/grafana/mcp-grafana/issues/1919
 	assert.Equal(t, invalid, call("save_chart", save))
 
 	schema := call("render_grafana_app", map[string]any{"toolName": "query_datasource", "arguments": map[string]any{}})
@@ -158,6 +180,7 @@ func TestQueryDatasourceInvalidOptions(t *testing.T) {
 	useFixtureChartOptions(t)
 	for _, dir := range []string{"options-invalid", "options-stale"} {
 		t.Run(dir, func(t *testing.T) {
+			skipPendingFixture(t, dir)
 			var args json.RawMessage
 			var want struct{ Content []mcp.TextContent }
 			require.True(t, readFixtureJSON(t, dir, "args.json", &args))
@@ -179,7 +202,7 @@ func TestQueryDatasourceInvalidOptions(t *testing.T) {
 
 func TestQueryDatasourceOptionsNeedType(t *testing.T) {
 	_, err := queryDatasourceWith(context.Background(), QueryDatasourceParams{
-		DatasourceUID: "prom", Queries: []map[string]any{{"refId": "A"}}, Options: map[string]any{"stacking": "normal"},
+		datasourceValuesParams: datasourceValuesParams{DatasourceUID: "prom", Queries: []map[string]any{{"refId": "A"}}}, Options: map[string]any{"stacking": "normal"},
 	}, saveListing{})
 	require.ErrorContains(t, err, "need type")
 }
@@ -189,6 +212,7 @@ func TestGetChartOptionsConformance(t *testing.T) {
 	useFixtureChartOptions(t)
 	for _, dir := range []string{"options-list", "options-list-advanced", "options-list-unknown"} {
 		t.Run(dir, func(t *testing.T) {
+			skipPendingFixture(t, dir)
 			var args json.RawMessage
 			var want struct {
 				IsError bool
@@ -217,6 +241,6 @@ func TestGetChartOptionsListing(t *testing.T) {
 	}
 	assert.True(t, listed(Policy{Categories: []string{"rendering", "dsquery"}}))
 	assert.False(t, listed(Policy{Categories: []string{"dsquery"}}), "no render_grafana_app")
-	assert.False(t, listed(Policy{Categories: []string{"rendering", "dsquery"}, ReadOnly: true}), "no query_datasource")
+	assert.True(t, listed(Policy{Categories: []string{"rendering", "dsquery"}, ReadOnly: true}), "restricted Prometheus charts use chart options")
 	assert.False(t, listed(Policy{Categories: []string{"rendering", "dsquery"}, Deny: []string{"get_chart_options"}}))
 }

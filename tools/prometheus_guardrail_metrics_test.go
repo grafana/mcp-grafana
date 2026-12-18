@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 	"sync"
@@ -89,7 +90,7 @@ func TestPrometheusGuardrailMetricsVerdicts(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			reader := sdkmetric.NewManualReader()
 			ctx := newPromGuardMetricsContext(t, reader, tc.mode, 192*time.Hour, 11000)
-			_ = guardPrometheusQuery(ctx, tc.expr, "range", tc.start, promGuardEnd, tc.step)
+			_ = guardPrometheusQuery(ctx, tc.expr, "range", tc.start, promGuardEnd, promStepDuration(tc.step))
 
 			// Exactly one counter moves, by one: the verdicts partition the
 			// guarded queries.
@@ -106,22 +107,22 @@ func TestPrometheusGuardrailMetricsRecordNothingWhenNotGuarded(t *testing.T) {
 	t.Run("mode off", func(t *testing.T) {
 		reader := sdkmetric.NewManualReader()
 		ctx := newPromGuardMetricsContext(t, reader, mcpgrafana.PrometheusGuardrailOff, 192*time.Hour, 11000)
-		require.NoError(t, guardPrometheusQuery(ctx, `up`, "range", start, promGuardEnd, 1))
-		require.NoError(t, guardPrometheusQuery(ctx, `rate(x[$window])`, "range", start, promGuardEnd, 1))
+		require.NoError(t, guardPrometheusQuery(ctx, `up`, "range", start, promGuardEnd, time.Second))
+		require.NoError(t, guardPrometheusQuery(ctx, `rate(x[$window])`, "range", start, promGuardEnd, time.Second))
 		assert.Empty(t, promGuardCounts(t, reader))
 	})
 
 	t.Run("mode unset", func(t *testing.T) {
 		reader := sdkmetric.NewManualReader()
 		ctx := newPromGuardMetricsContext(t, reader, "", 192*time.Hour, 11000)
-		require.NoError(t, guardPrometheusQuery(ctx, `up`, "range", start, promGuardEnd, 1))
+		require.NoError(t, guardPrometheusQuery(ctx, `up`, "range", start, promGuardEnd, time.Second))
 		assert.Empty(t, promGuardCounts(t, reader))
 	})
 
 	t.Run("unknown query type", func(t *testing.T) {
 		reader := sdkmetric.NewManualReader()
 		ctx := newPromGuardMetricsContext(t, reader, mcpgrafana.PrometheusGuardrailEnforce, 192*time.Hour, 11000)
-		require.NoError(t, guardPrometheusQuery(ctx, `up`, "rnage", start, promGuardEnd, 1))
+		require.NoError(t, guardPrometheusQuery(ctx, `up`, "rnage", start, promGuardEnd, time.Second))
 		assert.Empty(t, promGuardCounts(t, reader))
 	})
 }
@@ -131,7 +132,7 @@ func TestPrometheusGuardrailMetricsRecordNothingWhenNotGuarded(t *testing.T) {
 func TestPrometheusGuardrailMetricsUseInjectedMeterProvider(t *testing.T) {
 	reader := sdkmetric.NewManualReader()
 	ctx := newPromGuardMetricsContext(t, reader, mcpgrafana.PrometheusGuardrailEnforce, 192*time.Hour, 11000)
-	require.Error(t, guardPrometheusQuery(ctx, `up`, "range", promGuardEnd.Add(-30*24*time.Hour), promGuardEnd, 3600))
+	require.Error(t, guardPrometheusQuery(ctx, `up`, "range", promGuardEnd.Add(-30*24*time.Hour), promGuardEnd, 3600*time.Second))
 
 	var data metricdata.ResourceMetrics
 	require.NoError(t, reader.Collect(context.Background(), &data))
@@ -149,7 +150,7 @@ func TestPrometheusGuardrailMetricsExportedName(t *testing.T) {
 	exporter, err := otelprom.New(otelprom.WithRegisterer(registry))
 	require.NoError(t, err)
 	ctx := newPromGuardMetricsContext(t, exporter, mcpgrafana.PrometheusGuardrailEnforce, 192*time.Hour, 11000)
-	require.Error(t, guardPrometheusQuery(ctx, `up`, "range", promGuardEnd.Add(-30*24*time.Hour), promGuardEnd, 3600))
+	require.Error(t, guardPrometheusQuery(ctx, `up`, "range", promGuardEnd.Add(-30*24*time.Hour), promGuardEnd, 3600*time.Second))
 
 	families, err := registry.Gather()
 	require.NoError(t, err)
@@ -180,13 +181,22 @@ func TestPrometheusCardinalityMetricsExportedName(t *testing.T) {
 	cfg.PrometheusGuardrailMaxMetricCardinality = 100000
 	ctx = mcpgrafana.WithGrafanaConfig(ctx, cfg)
 	require.NoError(t, guardPrometheusQuery(ctx, "missing", "instant", time.Time{}, promGuardEnd, 0, func() promGuardDecision {
-		return cardinalityUnknown(promCardinalityNotInTopN)
+		return assessPromCardinality(ctx, "missing", "instant", time.Time{}, promGuardEnd, 0, func() (*prometheusBackend, error) {
+			return nil, errors.New("backend unavailable")
+		})
 	}))
 
 	families, err := registry.Gather()
 	require.NoError(t, err)
-	var found bool
+	var found, foundRequired bool
 	for _, f := range families {
+		if f.GetName() == "mcp_prometheus_guardrail_cardinality_metadata_required_total" {
+			foundRequired = true
+			require.Len(t, f.GetMetric(), 1)
+			m := f.GetMetric()[0]
+			assert.Equal(t, 1.0, m.GetCounter().GetValue())
+			assert.Empty(t, m.GetLabel())
+		}
 		if f.GetName() == "mcp_prometheus_guardrail_cardinality_fail_open_total" {
 			found = true
 			require.Len(t, f.GetMetric(), 1)
@@ -194,8 +204,9 @@ func TestPrometheusCardinalityMetricsExportedName(t *testing.T) {
 			assert.Equal(t, 1.0, m.GetCounter().GetValue())
 			require.Len(t, m.GetLabel(), 1)
 			assert.Equal(t, "cause", m.GetLabel()[0].GetName())
-			assert.Equal(t, "not_in_top_n", m.GetLabel()[0].GetValue())
+			assert.Equal(t, "metadata_unavailable", m.GetLabel()[0].GetValue())
 		}
 	}
 	assert.True(t, found, "cardinality diagnostic counter not exported")
+	assert.True(t, foundRequired, "metadata requirement counter not exported")
 }

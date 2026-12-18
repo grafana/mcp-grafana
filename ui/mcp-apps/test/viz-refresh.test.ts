@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { chartChanged, forChart, optionsDropped, runVizRefresh, toolError, withType } from '../app/vizRefresh';
 import { saveChartArgs } from '../app/vizSave';
-import type { VizArgs } from '../app/vizSpec';
+import type { VizArgs, VizResult } from '../app/vizSpec';
 import { readVizFixture } from './vizFixtures';
 
 const args: VizArgs = { ...readVizFixture('prometheus-line', 'args.json'), type: 'timeseries' };
@@ -87,10 +87,25 @@ describe('runVizRefresh', () => {
     const withOptions = { ...args, options: { lineWidth: 2 }, fieldConfig: {} };
     expect(forChart(withOptions, 'timeseries')).toEqual(withOptions);
     expect(forChart(withOptions, 'barchart')).toEqual({ ...args, type: 'barchart' });
-    expect(saveChartArgs(withOptions, 'timeseries', { title: 'T' })).toEqual({ title: 'T', chart: withOptions });
-    expect(saveChartArgs(withOptions, 'barchart', { title: 'T' })).toEqual({
+    expect(saveChartArgs(withOptions, result, 'timeseries', { title: 'T' })).toEqual({ title: 'T', chart: withOptions });
+    expect(saveChartArgs(withOptions, result, 'barchart', { title: 'T' })).toEqual({
       title: 'T',
       chart: { ...args, type: 'barchart' },
+    });
+  });
+
+  // fixtures.56: the heatmap saves the queries of the result, and an alternative the queries of the arguments.
+  it('saves the queries of the chart on screen (save.48, tool.86)', () => {
+    const set = 'pick-histogram-buckets-time-series';
+    const histArgs: VizArgs = readVizFixture(set, 'args.json');
+    const histResult: VizResult = readVizFixture(set, 'result.json');
+    expect(saveChartArgs(histArgs, histResult, 'heatmap', { title: 'T' })).toEqual({
+      title: 'T',
+      chart: { ...histArgs, type: 'heatmap', queries: histResult.queries },
+    });
+    expect(saveChartArgs(histArgs, histResult, 'timeseries', { title: 'T' })).toEqual({
+      title: 'T',
+      chart: { ...histArgs, type: 'timeseries' },
     });
   });
 

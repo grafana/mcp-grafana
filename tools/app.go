@@ -36,12 +36,22 @@ type appChartLiner interface {
 	AppChartLine() string
 }
 
-// appText is the text line of the tool result, then the chart line, the debug lines and the notes of the source
-// (tool.28, tool.30, tool.46, tool.60). The view draws after the result, so the line does not say that it drew (#1655).
+// appDataLiner is a result with data lines (tool.53).
+type appDataLiner interface {
+	AppDataLines() []string
+}
+
+// appText is the text line of the tool result, then the chart line, the data lines, the debug lines and the notes of
+// the source (tool.28, tool.30, tool.46, tool.53, tool.60). The view draws after the result, so the line does not say that it drew (#1655).
 func appText(toolName string, content any, debug []string) string {
 	text := fmt.Sprintf("Sent the %s result to the Grafana App. The view draws after this result.", toolName)
 	if liner, ok := content.(appChartLiner); ok {
 		text += "\n" + liner.AppChartLine()
+	}
+	if liner, ok := content.(appDataLiner); ok {
+		for _, line := range liner.AppDataLines() {
+			text += "\n" + line
+		}
 	}
 	for _, line := range debug {
 		text += "\n" + line
@@ -91,14 +101,12 @@ func readsVizRenderer(sources []mcpgrafana.Tool) bool {
 
 const appToolName = "render_grafana_app"
 
-// grafanaBeyondHint stands in the tool list for the schema of query_datasource, so a user who does not ask for
-// Grafana Beyond does not pay for that schema in each conversation.
+// The tool list advertises the datasource chart schema on demand.
 // It is in the description of toolName: some hosts drop the anyOf of arguments from the schema that the model gets.
-const grafanaBeyondHint = ". Grafana Beyond is query_datasource: it charts a query of any data source. Call it once with empty arguments to get its schema."
+const datasourceChartHint = ". For the datasource chart schema, use toolName query_datasource with empty arguments."
 
-// grafanaBeyondLead starts the description of the tool, so a model that does not read the parameters still learns
-// the name that users ask for (#1853).
-const grafanaBeyondLead = "Grafana Beyond is this tool with toolName query_datasource. "
+// Advertise interactive datasource charts only when query_datasource is available.
+const datasourceChartDescription = "Use toolName query_datasource for interactive Grafana datasource charts in Grafana Beyond."
 
 // schemaAnswerMarker is in the text of the schema answer. The App reads it to tell that answer from a failed query
 // (SCHEMA_ANSWER in ui/mcp-apps/app/appHostState.ts), so the two must stay the same.
@@ -196,8 +204,8 @@ func newAppTool(sources ...mcpgrafana.Tool) mcpgrafana.Tool {
 			toolName, _ := schema.Properties.Get("toolName")
 			toolName.Enum = names
 			if slices.ContainsFunc(sources, schemaOnRequest) {
-				toolName.Description += grafanaBeyondHint
-				tool.Description = grafanaBeyondLead + tool.Description
+				toolName.Description += datasourceChartHint
+				tool.Description += " " + datasourceChartDescription
 			}
 			arguments, _ := schema.Properties.Get("arguments")
 			arguments.AnyOf = schemas

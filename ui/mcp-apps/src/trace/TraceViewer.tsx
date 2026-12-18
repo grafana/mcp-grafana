@@ -324,12 +324,12 @@ export function TraceViewer({ result }: TraceViewerProps) {
   );
   const selectedException = selected ? findExceptionEvent(selected) : undefined;
   const filtered = useMemo(() => {
-    const base =
-      filterMode === 'path'
-        ? selectedPath
-        : filterMode === 'errors'
-          ? prepared.orderedSpans.filter(isErrorSpan)
-          : prepared.orderedSpans;
+    let base = prepared.orderedSpans;
+    if (filterMode === 'path') {
+      base = selectedPath;
+    } else if (filterMode === 'errors') {
+      base = prepared.orderedSpans.filter(isErrorSpan);
+    }
     if (!deferredQuery) {
       return base;
     }
@@ -422,7 +422,12 @@ export function TraceViewer({ result }: TraceViewerProps) {
       : `${filtered.length.toLocaleString()} of ${prepared.orderedSpans.length.toLocaleString()} spans${
           filterMode === 'errors' ? ' · error filter' : ''
         }`;
-  const selectedStatus = selected?.status === 'ok' ? 'OK' : selected?.status === 'error' ? 'Error' : 'Unset';
+  let selectedStatus = 'Unset';
+  if (selected?.status === 'ok') {
+    selectedStatus = 'OK';
+  } else if (selected?.status === 'error') {
+    selectedStatus = 'Error';
+  }
 
   return (
     <>

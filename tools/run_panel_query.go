@@ -251,6 +251,7 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 	}
 
 	var datasourceJSONData interface{}
+	var nativePrometheus bool
 	// Resolve the datasource type authoritatively from its UID whenever the
 	// caller overrode the datasource, when we don't yet have a type, or when
 	// Prometheus enforcement requires verifying the panel's declared type. The
@@ -274,6 +275,7 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 			// The datasource's real type wins over any caller-supplied type.
 			datasourceType = ds.Type
 			datasourceJSONData = ds.JSONData
+			nativePrometheus = ds.Type == "prometheus"
 		case datasourceType == "":
 			// Cannot resolve the type and the caller gave nothing to fall back
 			// on.
@@ -301,12 +303,15 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 	if err != nil {
 		return nil, fmt.Errorf("parsing end time: %w", err)
 	}
-	if datasourceJSONData == nil && datasourceUID != "" && strings.EqualFold(datasourceType, "prometheus") {
+	if datasourceJSONData == nil && datasourceUID != "" && hasDatasourceMinInterval(datasourceType) &&
+		(panelData.Interval.minInterval == "" || strings.EqualFold(datasourceType, "prometheus")) &&
+		mcpgrafana.GrafanaClientFromContext(ctx) != nil {
 		// The panel declared its datasource type, so the lookup above was skipped, but
-		// the datasource's timeInterval is the scrape interval, and the interval's lower
-		// limit when the panel sets none.
-		if ds, err := datasource.ByUID(ctx, datasourceUID); err == nil && strings.EqualFold(ds.Type, datasourceType) {
+		// the datasource's timeInterval is the interval's lower limit when the panel
+		// sets none, and for Prometheus also the scrape interval.
+		if ds, err := datasource.ByUID(ctx, datasourceUID); err == nil && samePlugin(ds.Type, datasourceType) {
 			datasourceJSONData = ds.JSONData
+			nativePrometheus = ds.Type == "prometheus"
 		}
 	}
 	panelData.Interval = panelData.Interval.withLowerLimit(interp, datasourceType, datasourceJSONData)
@@ -314,7 +319,18 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 		return nil, err
 	}
 	// Executors receive the expression with frontend macros and variables substituted.
-	query := preparePanelExpression(interp, panelData.Query, datasourceType, startTime, endTime, panelData.Interval)
+	options := panelData.Interval
+	options.delegatePrometheusInterval = nativePrometheus &&
+		delegatePrometheusPanelInterval(ctx, interp, startTime, endTime, panelData.Interval)
+	if normalizeDatasourceType(datasourceType) == "prometheus" && !options.delegatePrometheusInterval {
+		// The Prometheus executor runs at panelPrometheusStep, so $__interval
+		// is substituted with that step rather than the calculateInterval
+		// value the panel options produce. Delegated panels are the
+		// exception: Grafana expands their interval macros itself, so they
+		// get no local substitution.
+		options = options.withExecutionStep(ctx, startTime, endTime)
+	}
+	query := preparePanelExpression(interp, panelData.Query, datasourceType, startTime, endTime, options)
 
 	// Route to appropriate datasource and execute query
 	var results interface{}
@@ -345,6 +361,11 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 		if err == nil {
 			// Report the Lucene query that ran, with macros substituted as well as variables.
 			query = safeString(target, "query")
+		}
+	case ZabbixDatasourceType:
+		results, target, err = executeZabbixPanelQuery(ctx, datasourceUID, datasourceType, panelData, params.Start, params.End, interp)
+		if err == nil {
+			query = zabbixQuerySummary(target)
 		}
 	case "influxdb":
 		results, err = executeInfluxDBQuery(ctx, datasourceUID, panelData, query, params.Start, params.End)
@@ -463,9 +484,10 @@ func extractPanelInfo(panel map[string]interface{}, queryIndex int) (*panelInfo,
 
 // resolveAutoIntervalVariables gives interval variables set to "auto" the value
 // Grafana computes for the query's time range. Grafana stores the selection as
-// "$__auto_interval_<name>" and fills it in from the range, the variable's step
-// count and its minimum interval; left as is, the placeholder reaches the
-// datasource as an invalid duration. The legacy $__auto_interval_<name> and
+// "$__auto_interval_<name>", or "$__auto" when saved from the scenes UI, and
+// fills it in from the range, the variable's step count and its minimum
+// interval; left as is, the placeholder reaches the datasource as an invalid
+// duration. The legacy $__auto_interval_<name> and
 // $__auto_interval references resolve to the same value.
 func resolveAutoIntervalVariables(db map[string]interface{}, values templateVariableValues, start, end string) {
 	from, err := parseTime(start)
@@ -494,8 +516,7 @@ func resolveAutoIntervalVariables(db map[string]interface{}, values templateVari
 			minimum = m
 		}
 		interval := grafanaCalculateInterval(to.Sub(from), steps, minimum)
-		placeholder := "$__auto_interval_" + name
-		if current := values[name]; len(current) == 1 && current[0] == placeholder {
+		if current := values[name]; len(current) == 1 && (current[0] == "$__auto_interval_"+name || current[0] == "$__auto") {
 			values[name] = []string{interval}
 		}
 		values["__auto_interval_"+name] = []string{interval}
@@ -582,6 +603,8 @@ func executePrometheusQuery(ctx context.Context, datasourceUID, query, start, en
 	})
 }
 
+const defaultPanelPrometheusStepSeconds = 60
+
 // panelPrometheusStep is a 1-minute step, widened for long ranges to stay
 // within Prometheus' per-series limit, as Grafana would, or within a lower
 // enforced guardrail points cap. The tool has no step parameter, so a points
@@ -593,7 +616,22 @@ func panelPrometheusStep(ctx context.Context, window time.Duration) int {
 	if mode := config.PrometheusGuardrailMode; mode != "" && mode != mcpgrafana.PrometheusGuardrailOff && mode != mcpgrafana.PrometheusGuardrailShadow && config.PrometheusGuardrailMaxPoints > 0 {
 		limit = min(limit, config.PrometheusGuardrailMaxPoints)
 	}
-	return int(max(60, promMinStepSeconds(max(window, 0), limit)))
+	return int(max(defaultPanelPrometheusStepSeconds, promMinStepSeconds(max(window, 0), limit)))
+}
+
+// Grafana rounds the safe interval again when it widens long-range queries.
+// Keep local interpolation for policy checks and for panels whose own interval
+// is larger than the requested execution step.
+func delegatePrometheusPanelInterval(ctx context.Context, interp *variableInterpolator, start, end time.Time, options intervalOptions) bool {
+	mode := mcpgrafana.GrafanaConfigFromContext(ctx).PrometheusGuardrailMode
+	if len(prometheusEnforcedMatchers(ctx)) > 0 || (mode != "" && mode != mcpgrafana.PrometheusGuardrailOff) {
+		return false
+	}
+	_, intervalVariable := interp.values["__interval"]
+	_, intervalMsVariable := interp.values["__interval_ms"]
+	step := panelPrometheusStep(ctx, end.Sub(start))
+	return !intervalVariable && !intervalMsVariable && step > defaultPanelPrometheusStepSeconds &&
+		macroInterval(start, end, options) <= time.Duration(step)*time.Second
 }
 
 // executeLokiQuery runs a Loki query using the existing queryLokiLogs function
@@ -727,7 +765,7 @@ func panelQueryExpression(target map[string]interface{}, datasourceType string) 
 func usesStructuredTarget(datasourceType string) bool {
 	switch normalizeDatasourceType(datasourceType) {
 	// An Elasticsearch target with an empty Lucene query matches all documents.
-	case "cloudwatch", "infinity", elasticsearchDatasourceType:
+	case "cloudwatch", "infinity", elasticsearchDatasourceType, ZabbixDatasourceType:
 		return true
 	default:
 		return false
@@ -1010,6 +1048,12 @@ type intervalOptions struct {
 	// The panel's min interval never sets it. Other data sources leave it zero
 	// and keep a fixed 1m.
 	scrapeInterval time.Duration
+	// executionStep, when positive, is the step the executor will run the
+	// query at; substituteGrafanaMacros then uses it for $__interval instead
+	// of the calculateInterval value.
+	executionStep time.Duration
+	// The native Prometheus backend can expand $__interval and $__interval_ms.
+	delegatePrometheusInterval bool
 }
 
 // defaultMaxDataPoints stands in for the panel width in pixels, which Grafana
@@ -1059,17 +1103,49 @@ func prometheusScrapeInterval(minStep string, jsonData interface{}) time.Duratio
 	return 0
 }
 
+// withExecutionStep records the step the Prometheus executor will run a query
+// over [start, end] at. The executor's step is panelPrometheusStep, not
+// Grafana's calculateInterval value, so $__interval must be substituted with
+// the step, as Grafana's own backend substitutes the step it runs: the
+// calculateInterval value is smaller than the step on short ranges, and a
+// rate() window at the scrape interval silently returns no data.
+func (o intervalOptions) withExecutionStep(ctx context.Context, start, end time.Time) intervalOptions {
+	o.executionStep = time.Duration(panelPrometheusStep(ctx, end.Sub(start))) * time.Second
+	return o
+}
+
+// samePlugin reports whether two datasource types name the same plugin. The
+// datasource API reports the canonical plugin ID, while older panels may still
+// declare the "postgres" alias.
+func samePlugin(a, b string) bool {
+	isPostgres := func(t string) bool {
+		return strings.EqualFold(t, "postgres") || strings.EqualFold(t, "grafana-postgresql-datasource")
+	}
+	return strings.EqualFold(a, b) || (isPostgres(a) && isPostgres(b))
+}
+
+// hasDatasourceMinInterval reports whether the plugin takes a min interval from its settings.
+func hasDatasourceMinInterval(datasourceType string) bool {
+	switch strings.ToLower(datasourceType) {
+	case "prometheus", "postgres", "grafana-postgresql-datasource", "mysql", "mssql", elasticsearchDatasourceType:
+		return true
+	}
+	return false
+}
+
 // datasourceMinInterval is the plugin's DataSourceApi.interval: jsonData.timeInterval,
-// else 15s for Prometheus and 1m for the SQL datasources. Other plugins set none.
+// else 15s for Prometheus and 1m for the SQL datasources. Elasticsearch has no
+// default; other plugins set none.
 func datasourceMinInterval(datasourceType string, jsonData interface{}) string {
+	if !hasDatasourceMinInterval(datasourceType) {
+		return ""
+	}
 	var fallback string
 	switch strings.ToLower(datasourceType) {
 	case "prometheus":
 		fallback = "15s"
 	case "postgres", "grafana-postgresql-datasource", "mysql", "mssql":
 		fallback = "1m"
-	default:
-		return ""
 	}
 	settings, _ := jsonData.(map[string]interface{})
 	if interval := safeString(settings, "timeInterval"); interval != "" {
@@ -1094,15 +1170,47 @@ var grafanaTemporalMacroRE = regexp.MustCompile(`\$(?:\{__\w+\}|__\w+\b)`)
 func substituteGrafanaMacros(query string, start, end time.Time, options intervalOptions) string {
 	duration := end.Sub(start)
 	interval := macroInterval(start, end, options)
+	// $__rate_interval is derived from the calculateInterval value, not from
+	// the execution step substituted for $__interval below: changing it is
+	// #1523's decision, so this substitution leaves it exactly as it was.
+	rateBase := interval
 	intervalStr := grafanaSecondsToHms(interval.Seconds())
+	if options.executionStep > 0 {
+		interval = options.executionStep
+		// Grafana's backend also computes a rounded "safe" interval for
+		// the range (roundInterval over the same points limit the step
+		// comes from) and runs the query at the larger value, so the
+		// substitution must not sit below it either. grafanaIntervalMs
+		// folds in the panel/datasource min interval as its floor, which
+		// the substituted window must likewise never drop below: a rate()
+		// window under the scrape interval is the same silent no-data
+		// failure this substitution exists to fix.
+		if safe := time.Duration(grafanaIntervalMs(duration, prometheusMaxPointsPerSeries, options.minInterval)) * time.Millisecond; safe > interval {
+			interval = safe
+		}
+		// The query's Min step is a lower limit for $__interval too, and it
+		// is the scrape cadence $__rate_interval derives from: a Min step
+		// above the step would leave the substituted window below that
+		// cadence, holding at most one sample. A Min step of $__interval
+		// does not parse here; it is the interval itself, not a floor.
+		if minStep, err := gtime.ParseIntervalStringToTimeDuration(options.minStep); err == nil && minStep > interval {
+			interval = minStep
+		}
+		// The step is a raw range/max-points division, not a roundInterval
+		// value, so grafanaSecondsToHms would truncate it to its largest
+		// whole unit (236s -> "3m") while $__interval_ms carries the exact
+		// step. Format it exactly, the way $__range is formatted, so the
+		// string and millisecond forms of the interval agree.
+		intervalStr = formatPrometheusDuration(interval)
+	}
 	rateInterval := time.Minute
 	if scrape := options.scrapeInterval; scrape > 0 {
 		if options.minStep == "$__interval" || options.minStep == "${__interval}" {
-			scrape = interval
+			scrape = rateBase
 		}
 		// The Prometheus data source's calculateRateInterval: at least four scrapes, and
 		// one scrape more than the interval.
-		rateInterval = max(interval+scrape, 4*scrape)
+		rateInterval = max(rateBase+scrape, 4*scrape)
 	}
 	values := map[string]string{
 		"__range_ms":         fmt.Sprintf("%d", duration.Milliseconds()),
@@ -1115,8 +1223,12 @@ func substituteGrafanaMacros(query string, start, end time.Time, options interva
 		"__auto":             intervalStr,
 	}
 	return grafanaTemporalMacroRE.ReplaceAllStringFunc(query, func(match string) string {
+		name := strings.Trim(match, "${}")
+		if options.delegatePrometheusInterval && (name == "__interval" || name == "__interval_ms") {
+			return match
+		}
 		// Match whole names so a variable such as $__interval_env survives.
-		if value, ok := values[strings.Trim(match, "${}")]; ok {
+		if value, ok := values[name]; ok {
 			return value
 		}
 		return match
@@ -1358,6 +1470,11 @@ func generatePanelQueryHints(datasourceType, query string) []string {
 		hints = append(hints,
 			"- The Lucene query or filters may not match any documents for these variables - the query field shows the substituted Lucene query",
 			"- The index pattern or time field in the datasource settings may not cover these documents - query_elasticsearch with the same index shows what is there",
+		)
+	case ZabbixDatasourceType:
+		hints = append(hints,
+			"- The group, host or item filters may not match any items for these variables - the query field shows the substituted filters",
+			"- Items may have no history in this range - check the item's history and trends retention in Zabbix",
 		)
 	case Neo4jDatasourceType:
 		hints = append(hints,

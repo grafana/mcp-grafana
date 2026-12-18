@@ -4,6 +4,8 @@ import args from '@grafana/viz-contract/fixtures/prometheus-line/args.json' with
 import result from '@grafana/viz-contract/fixtures/prometheus-line/result.json' with { type: 'json' };
 import staleArgs from '@grafana/viz-contract/fixtures/options-stale/args.json' with { type: 'json' };
 import retryArgs from '@grafana/viz-contract/fixtures/options-stale/retry-args.json' with { type: 'json' };
+import bucketArgs from '@grafana/viz-contract/fixtures/pick-histogram-buckets-time-series/args.json' with { type: 'json' };
+import bucketResult from '@grafana/viz-contract/fixtures/pick-histogram-buckets-time-series/result.json' with { type: 'json' };
 
 const browserErrors = new WeakMap<Page, string[]>();
 
@@ -331,6 +333,32 @@ test('a save sends the options only with the chart of the model on screen (tool.
   await expect.poll(saved).toEqual([{ ...retryArgs, type: 'barchart' }, staleArgs]);
 });
 
+test('a heatmap of buckets saves the heatmap queries, and an alternative the queries of the arguments (save.48)', async ({ page }, info) => {
+  await page.goto('/?set=pick-histogram-buckets-time-series&save=available');
+  const app = appFrame(page);
+  await rendered(app);
+  await info.attach('histogram-heatmap', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+  const save = async (title: string) => {
+    await app.getByRole('button', { name: 'Save', exact: true }).click();
+    const form = app.getByRole('dialog', { name: 'Save to a dashboard' });
+    await form.getByRole('textbox', { name: 'Title' }).fill(title);
+    await form.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(form).toHaveCount(0);
+  };
+  const saved = async () => (await events(page, 'tool-call'))
+    .filter((call) => call.name === 'save_chart').map(({ arguments: a }) => a.chart);
+
+  await save('Heatmap');
+  await app.getByRole('button', { name: 'Chart: Heatmap' }).click();
+  await app.getByRole('option', { name: 'Time series', exact: true }).click();
+  await rendered(app);
+  await save('Lines');
+  await expect.poll(saved).toEqual([
+    { ...bucketArgs, type: 'heatmap', queries: bucketResult.queries },
+    { ...bucketArgs, type: 'timeseries' },
+  ]);
+});
+
 test('real Go tool result renders and refreshes through MCP', async ({ page }) => {
   const datasourceUid = `e2e-${randomUUID()}`;
   await page.goto(`/?scenario=go&datasource=${datasourceUid}`);
@@ -378,6 +406,7 @@ test('interactive chart controls render icons without network requests (delivery
   await app.getByTestId('data-testid TimePicker Open Button').click();
   await expect(app.locator('#TimeRangeSelector')).toBeVisible();
   await app.getByRole('tab', { name: 'Absolute' }).click();
+  expect(await app.locator('body').evaluate(body => body.style.minHeight)).toBe('');
   await expect(app.getByRole('button', { name: 'Open calendar' }).first().locator('svg path')).not.toHaveCount(0);
   await page.keyboard.press('Escape');
   const canvas = app.locator('canvas').first();
@@ -651,6 +680,11 @@ test('toolbar popovers dismiss outside and switch with one click', async ({ page
   await save.click();
   await expect(form).toBeVisible();
   await expect(app.getByPlaceholder('Type quick ranges e.g. 3h')).toHaveCount(0);
+  await time.click();
+  await expect(app.getByPlaceholder('Type quick ranges e.g. 3h')).toBeVisible();
+  await app.getByRole('button', { name: 'Download debug report' }).click();
+  await expect(app.getByRole('dialog', { name: 'Debug report' })).toBeVisible();
+  await expect(app.getByPlaceholder('Type quick ranges e.g. 3h')).toHaveCount(0);
 });
 
 test('Download debug report tells the user what the file has, and downloads it with no data values (state.46 to state.51)', async ({ page }, info) => {
@@ -664,7 +698,7 @@ test('Download debug report tells the user what the file has, and downloads it w
   await page.getByRole('button', { name: 'Resize', exact: true }).click();
   await trigger.click();
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText(/The file has the query, and names and labels of the data source/)).toBeVisible();
+  await expect(dialog.getByText(/The file has the Grafana address, the query and label values/)).toBeVisible();
   const values = dialog.getByRole('checkbox', { name: 'Include data values' });
   await expect(values).not.toBeChecked();
   const [d, frame] = [(await dialog.boundingBox())!, (await page.locator('#app').boundingBox())!];
@@ -700,6 +734,38 @@ test('Download debug report tells the user what the file has, and downloads it w
   for (const name of ['message', 'model-context']) {
     for (const event of await events(page, name)) expect(JSON.stringify(event)).not.toContain('"dataValues"');
   }
+});
+
+test('Save > Download as PNG saves the image of the Renderer, and tells the model nothing', async ({ page }, info) => {
+  await page.goto('/?download=available&save=available');
+  const app = appFrame(page);
+  await rendered(app);
+  await app.getByRole('button', { name: 'Save', exact: true }).click();
+  const menu = app.getByRole('menu', { name: 'Save to' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['To dashboard', 'Download as PNG']);
+  await info.attach('save-menu', { body: await page.locator('#app').screenshot(), contentType: 'image/png' });
+  await menu.getByRole('menuitem', { name: 'Download as PNG' }).click();
+  await expect(menu).toHaveCount(0);
+  await expect.poll(async () => (await events(page, 'download-file')).length).toBe(1);
+  const [{ contents }] = await events(page, 'download-file');
+  expect(contents).toHaveLength(1);
+  expect(contents[0].resource).toMatchObject({ uri: 'file:///grafana-echartscartesian-panel.png', mimeType: 'image/png' });
+  const png = Buffer.from(contents[0].resource.blob, 'base64');
+  expect(png.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  expect(png.readUInt32BE(16)).toBeGreaterThan(0);
+  expect(png.readUInt32BE(20)).toBeGreaterThan(0);
+  await expect(app.getByRole('alert')).toHaveCount(0);
+  for (const event of await events(page, 'model-context')) expect(JSON.stringify(event)).not.toContain('image/png');
+});
+
+test('Save has no Download as PNG when the host cannot save files', async ({ page }) => {
+  await page.goto('/?save=available');
+  const app = appFrame(page);
+  await rendered(app);
+  // With the dashboard as the only target, Save opens its form, as before.
+  await app.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(app.getByRole('dialog', { name: 'Save to a dashboard' })).toBeVisible();
+  await expect(app.getByRole('menuitem', { name: 'Download as PNG' })).toHaveCount(0);
 });
 
 for (const download of ['none', 'refused']) {

@@ -90,10 +90,9 @@ type Selection struct {
 
 type resolvedCategory struct {
 	*category
-	reduced       bool
-	listed        bool
-	hostsViewer   bool
-	appSourceOnly bool
+	reduced     bool
+	listed      bool
+	hostsViewer bool
 }
 
 // Resolve picks, for every tool in an enabled category, the most capable
@@ -102,6 +101,7 @@ func Resolve(p Policy) Selection {
 	var sel Selection
 	var sources []mcpgrafana.Tool
 	saveListed := false
+	restrictedQueries := false
 	var companions []mcpgrafana.Tool
 	var resolved []resolvedCategory
 	for i := range catalog {
@@ -133,12 +133,11 @@ func Resolve(p Policy) Selection {
 				continue
 			}
 			tool := spec.variants[picked].tool
-			if spec.kind == appSource || spec.kind == appSourceOnly {
+			if spec.kind == appSource {
 				sources = append(sources, tool)
-			}
-			if spec.kind == appSourceOnly {
-				r.appSourceOnly = true
-				continue
+				if tool.Tool.Name == QueryDatasource.Tool.Name {
+					restrictedQueries = picked > 0
+				}
 			}
 			if spec.kind == appCompanion {
 				if tool.Tool.Name == SaveChart.Tool.Name {
@@ -158,7 +157,10 @@ func Resolve(p Policy) Selection {
 	viewerBuilt := !slices.Contains(p.Deny, appToolName) && len(sources) > 0 && slices.ContainsFunc(resolved, func(r resolvedCategory) bool { return r.hostsViewer })
 	save := saveListed && viewerBuilt
 	sel.Tools, sources = withListing(sel.Tools, sources, saveListing{
-		dashboard: save, notebook: save && notebookSaveListed(sel.Tools), noChartOptions: len(companions) == 0,
+		restricted: restrictedQueries, dashboard: save, notebook: save && notebookSaveListed(sel.Tools), noChartOptions: len(companions) == 0,
+		metricNames: slices.ContainsFunc(sel.Tools, func(t mcpgrafana.Tool) bool { return t.Tool.Name == ListPrometheusMetricNames.Tool.Name }),
+		labelValues: slices.ContainsFunc(sel.Tools, func(t mcpgrafana.Tool) bool { return t.Tool.Name == ListPrometheusLabelValues.Tool.Name }),
+		querySchema: slices.ContainsFunc(sel.Tools, func(t mcpgrafana.Tool) bool { return t.Tool.Name == GetQuerySchema.Tool.Name }),
 	})
 	if viewerBuilt {
 		sel.Tools = append(sel.Tools, newAppTool(sources...))
@@ -168,11 +170,20 @@ func Resolve(p Policy) Selection {
 		}
 	}
 	for _, r := range resolved {
-		exposed := r.listed || viewerBuilt && (r.hostsViewer || r.appSourceOnly)
+		exposed := r.listed || viewerBuilt && r.hostsViewer
 		if !exposed {
 			continue
 		}
 		description := r.description
+		if r.name == "dsquery" && restrictedQueries {
+			description = "Interactive charts: Use Grafana Beyond to chart Prometheus instant and range queries with render_grafana_app (toolName query_datasource). When the user names Grafana Beyond, use it, not another chart tool. Get values directly with query_datasource."
+		}
+		if r.name == "dsquery" && !viewerBuilt {
+			description = "Data source queries: Get values directly with query_datasource."
+			if restrictedQueries {
+				description = "Data source queries: Run Prometheus instant and range queries directly with query_datasource."
+			}
+		}
 		if r.reduced && r.reducedDescription != "" {
 			description = r.reducedDescription
 		}
@@ -205,6 +216,10 @@ func (s Selection) Register(srv *mcp.Server) {
 // the model can call. It lists save_chart only next to a render_grafana_app that draws query_datasource (save.26).
 // Then query_datasource tells the App that the user can save (tool.51).
 func withListing(tools, sources []mcpgrafana.Tool, listed saveListing) ([]mcpgrafana.Tool, []mcpgrafana.Tool) {
+	if direct := slices.IndexFunc(tools, func(t mcpgrafana.Tool) bool { return t.Tool.Name == queryDatasourceValues.Tool.Name }); direct >= 0 {
+		tools = slices.Clone(tools)
+		tools[direct] = newDatasourceValues(listed)
+	}
 	i := slices.IndexFunc(sources, func(t mcpgrafana.Tool) bool { return t.Tool.Name == QueryDatasource.Tool.Name })
 	if i < 0 {
 		return tools, sources

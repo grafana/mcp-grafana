@@ -1,17 +1,9 @@
 import constants from '@grafana/viz-contract/registry/constants.json';
 
+import type { LogEntry, LogLevel } from '../renderer/renderer.js';
 import { clean, dropJoiners, HIDDEN } from './vizMessage';
 
-/** The level of a log entry, from the lowest to the highest (tool.61). */
-export type LogLevel = 'debug' | 'info' | 'warn' | 'error';
-
-/** An entry of onLog of the Renderer (renderer-api.d.ts of the contract; the pinned Renderer has no onLog yet). */
-export type LogEntry = {
-  time: number;
-  level: LogLevel;
-  message: string;
-  fields?: Record<string, string | number | boolean>;
-};
+export type { LogEntry, LogLevel } from '../renderer/renderer.js';
 
 const LEVELS: LogLevel[] = ['debug', 'info', 'warn', 'error'];
 const MAX_ENTRIES = constants.maxLogEntries.value;
@@ -19,7 +11,7 @@ const MAX_ENTRY_CHARS = constants.maxLogEntryChars.value;
 const MAX_CONTEXT_CHARS = constants.maxDebugContextChars.value;
 
 /** state.23 steps 1 and 2: a text with no hidden characters, not cut. */
-const visible = (text: string) => dropJoiners([...text.replace(HIDDEN, '')]).join('');
+export const visible = (text: string) => dropJoiners([...text.replace(HIDDEN, '')]).join('');
 
 /** A quoted value of logfmt (tool.61). */
 const quoted = (text: string) => `"${text.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;

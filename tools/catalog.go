@@ -22,7 +22,6 @@ type kind uint8
 const (
 	listed kind = iota
 	appSource
-	appSourceOnly
 	appViewer
 	// appCompanion is listed only next to a render_grafana_app that draws query_datasource (save.26, tool.43).
 	appCompanion
@@ -69,11 +68,6 @@ func asAppSource(s toolSpec) toolSpec {
 
 func asAppCompanion(s toolSpec) toolSpec {
 	s.kind = appCompanion
-	return s
-}
-
-func asAppSourceOnly(s toolSpec) toolSpec {
-	s.kind = appSourceOnly
 	return s
 }
 
@@ -148,10 +142,11 @@ var catalog = []category{
 	},
 	{
 		name:               "oncall",
-		description:        "OnCall: View and manage on-call schedules, shifts, teams, and users.",
-		reducedDescription: "OnCall: View on-call schedules, shifts, teams, users, and alert groups.",
+		description:        "OnCall: View and manage on-call schedules, shifts, teams, and users. View escalation chains, integrations with routes, and outgoing webhooks.",
+		reducedDescription: "OnCall: View on-call schedules, shifts, teams, users, alert groups, escalation chains, integrations with routes, and outgoing webhooks.",
 		tools: []toolSpec{
 			read(ListOnCallSchedules), read(GetOnCallShift), read(GetCurrentOnCallUsers), read(ListOnCallTeams), read(ListOnCallUsers), read(ListAlertGroups), read(GetAlertGroup),
+			read(ListOnCallEscalationChains), read(ListOnCallIntegrations), read(ListOnCallOutgoingWebhooks),
 			write(UpdateAlertGroup),
 		},
 	},
@@ -179,10 +174,15 @@ var catalog = []category{
 			withFallbacks(write(GenerateDeeplink), read(GenerateDeeplinkReadOnly)),
 		},
 	},
-	{name: "tempo", description: "Tempo: Search traces with TraceQL, compute trace-derived metrics, group exceptions from error spans, fetch and diff traces, and explore trace attributes.", tools: []toolSpec{
-		query(SearchTempoTracesTool), query(QueryTempoMetricsTool), asAppSource(query(GetTempoTraceTool)), query(DiffTempoTracesTool),
-		query(QueryTempoExceptionsTool), query(ListTempoAttributeNamesTool), query(ListTempoAttributeValuesTool), query(GetTempoTraceQLDocsTool),
-	}},
+	{
+		name:               "tempo",
+		description:        "Tempo: Search traces with TraceQL, compute trace-derived metrics, group exceptions from error spans, fetch and diff traces, and explore trace attributes.",
+		reducedDescription: "Tempo: Explore trace attribute names/values and read the TraceQL reference. Trace search and query execution are disabled.",
+		tools: []toolSpec{
+			query(SearchTempoTracesTool), query(QueryTempoMetricsTool), asAppSource(query(GetTempoTraceTool)), query(DiffTempoTracesTool),
+			query(QueryTempoExceptionsTool), read(ListTempoAttributeNamesTool), read(ListTempoAttributeValuesTool), read(GetTempoTraceQLDocsTool),
+		},
+	},
 	{
 		name:               "annotations",
 		description:        "Annotations: Create and manage dashboard annotations.",
@@ -192,7 +192,7 @@ var catalog = []category{
 			write(CreateAnnotationTool), write(UpdateAnnotationTool), write(DeleteAnnotationTool),
 		},
 	},
-	{name: "rendering", description: "Rendering: Export dashboard panels or full dashboards as PNG images (requires Grafana Image Renderer plugin).", tools: []toolSpec{
+	{name: "rendering", description: "Image export: Export a panel as a PNG on request or as a static fallback when the client cannot display an interactive chart. Requires the Grafana Image Renderer service.", tools: []toolSpec{
 		read(GetPanelImage), {kind: appViewer},
 	}},
 	{
@@ -229,13 +229,13 @@ var catalog = []category{
 	{name: "azuremonitor", description: "Azure Monitor: Query resource metrics and run KQL against Log Analytics and Resource Graph.", tools: []toolSpec{
 		query(QueryAzureLogAnalytics), query(QueryAzureResourceGraph), query(QueryAzureMonitorMetrics),
 	}},
-	{name: "examples", description: "Examples: Query example tools.", tools: []toolSpec{
-		read(GetQueryExamples),
+	{name: "examples", description: "Query schema: Describe the query object of any data source, with queries from dashboards.", tools: []toolSpec{
+		read(GetQuerySchema),
 	}},
 	{
 		name:               "sql",
-		description:        "SQL: Query supported SQL datasources (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery) via Grafana with macro substitution, schema discovery, and variable support.",
-		reducedDescription: "SQL: List tables and describe table schemas in SQL datasources (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery). Query execution is disabled.",
+		description:        "SQL: Query supported SQL datasources (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery, Trino) via Grafana with macro substitution, schema discovery, and variable support.",
+		reducedDescription: "SQL: List tables and describe table schemas in SQL datasources (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery, Trino). Query execution is disabled.",
 		tools: []toolSpec{
 			read(ListSQLDatabases), read(ListSQLTables), read(DescribeSQLTable),
 			writeQuery(QuerySQL),
@@ -253,8 +253,8 @@ var catalog = []category{
 			query(QueryGraphite), query(QueryGraphiteDensity),
 		},
 	},
-	{name: "dsquery", description: "Grafana Beyond: Chart the queries of any data source with render_grafana_app (toolName query_datasource). When the user names Grafana Beyond, use it, not another chart tool.", tools: []toolSpec{
-		asAppSourceOnly(writeQuery(QueryDatasource)), asAppCompanion(write(SaveChart)), asAppCompanion(read(GetChartOptions)),
+	{name: "dsquery", description: "Interactive charts: For chart requests, use Grafana Beyond via render_grafana_app. Select the dedicated app source for Prometheus metrics or Tempo traces when available. For charts from query_datasource, select toolName query_datasource. For values or analysis alone, call the selected query tool directly.", tools: []toolSpec{
+		asAppSource(withFallbacks(writeQuery(queryDatasourceValues), query(newDatasourceValues(saveListing{restricted: true})))), asAppCompanion(write(SaveChart)), asAppCompanion(read(GetChartOptions)),
 	}},
 	{name: "plugin", description: "Plugins: Check whether Grafana plugins are installed and fetch plugin details.", tools: []toolSpec{
 		read(SearchPlugins), read(GetPlugin),

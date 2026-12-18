@@ -1,5 +1,5 @@
 import { css } from '@emotion/css';
-import { ChevronLeft, LayoutGrid, NotebookPen, Save } from 'lucide-react';
+import { ChevronLeft, ImageDown, LayoutGrid, NotebookPen, Save } from 'lucide-react';
 import {
   type CSSProperties,
   type FormEvent,
@@ -66,6 +66,7 @@ const buildStyles = () => {
     form: css({ ...popover, gap: spacing[2], width: 280, overflowY: 'auto', padding: spacing[3] }),
     menu: css({ ...popover, minWidth: 160, padding: spacing[1] }),
     menuItem: css({ width: '100%', justifyContent: 'flex-start', gap: spacing[2] }),
+    divider: css({ height: 1, margin: `${spacing[1]} 0`, background: colors.line.border, border: 0 }),
     heading: css({
       display: 'flex',
       alignItems: 'center',
@@ -225,13 +226,9 @@ function SearchList({
           </li>
         ))}
       </ul>
-      {failure ? (
-        <p className={styles.error}>{failure}</p>
-      ) : !hits ? (
-        <p className={styles.status}>Searching…</p>
-      ) : hits.length === 0 ? (
-        <p className={styles.status}>No {label.toLowerCase()} found.</p>
-      ) : null}
+      {failure && <p className={styles.error}>{failure}</p>}
+      {!failure && !hits && <p className={styles.status}>Searching…</p>}
+      {!failure && hits?.length === 0 && <p className={styles.status}>No {label.toLowerCase()} found.</p>}
     </div>
   );
 }
@@ -251,6 +248,7 @@ export function SaveChart({
   onSave,
   onSendToChat,
   search,
+  onDownloadImage,
 }: {
   /** The targets the user can save to (save.58). */
   kinds: SaveKind[];
@@ -263,6 +261,8 @@ export function SaveChart({
   /** Sends a refused save to the chat (save.53). With none, the form shows no control for it. */
   onSendToChat?: () => void;
   search: Search;
+  /** Downloads the chart as a PNG. With it, Save always opens the menu, which ends with this entry. */
+  onDownloadImage?: () => void;
 }) {
   const styles = getStyles();
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -278,7 +278,8 @@ export function SaveChart({
   const saving = !!save?.saving;
   // The target of the last submit. The chat text of a refused save holds it, so Send to chat shows only for it.
   const [submitted, setSubmitted] = useState<string>();
-  const firstStep: Step = kinds.length > 1 ? 'menu' : (kinds[0] ?? 'dashboard');
+  const hasMenu = kinds.length > 1 || !!onDownloadImage;
+  const firstStep: Step = hasMenu ? 'menu' : (kinds[0] ?? 'dashboard');
   const [step, setStep] = useState<Step>(firstStep);
   // Each open starts at the first step.
   const [wasOpen, setWasOpen] = useState(open);
@@ -320,7 +321,13 @@ export function SaveChart({
     return () => document.removeEventListener('pointerdown', onPointerDown, true);
   }, [open, step, onOpenChange]);
 
-  if (kinds.length === 0 && !open) return null;
+  // A menu that lost its last entry, as Download as PNG when the chart leaves the ready state, closes.
+  const emptyMenu = open && step === 'menu' && kinds.length === 0 && !onDownloadImage;
+  useEffect(() => {
+    if (emptyMenu) onOpenChange(false);
+  }, [emptyMenu, onOpenChange]);
+
+  if (kinds.length === 0 && !onDownloadImage && (!open || emptyMenu)) return null;
 
   const close = () => {
     onOpenChange(false);
@@ -328,20 +335,19 @@ export function SaveChart({
   };
   const notebook = step === 'notebook';
   const noun = notebook ? 'notebook' : 'dashboard';
-  const target: SaveTarget | undefined =
-    kind === 'existing'
-      ? notebook
-        ? notebookUid
-          ? { notebookUid }
-          : undefined
-        : dashboardUid
-          ? { dashboardUid }
-          : undefined
-      : !title.trim()
-        ? undefined
-        : notebook
-          ? { notebookTitle: title.trim() }
-          : { title: title.trim(), ...(folderUid ? { folderUid } : {}) };
+  let target: SaveTarget | undefined;
+  if (kind === 'existing') {
+    if (notebook) {
+      target = notebookUid ? { notebookUid } : undefined;
+    } else {
+      target = dashboardUid ? { dashboardUid } : undefined;
+    }
+  } else {
+    const trimmed = title.trim();
+    if (trimmed) {
+      target = notebook ? { notebookTitle: trimmed } : { title: trimmed, ...(folderUid ? { folderUid } : {}) };
+    }
+  }
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!target || saving) return;
@@ -395,6 +401,23 @@ export function SaveChart({
           </Button>
         );
       })}
+      {onDownloadImage && kinds.length > 0 && <hr className={styles.divider} />}
+      {onDownloadImage && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          className={styles.menuItem}
+          role="menuitem"
+          onClick={() => {
+            close();
+            onDownloadImage();
+          }}
+        >
+          <ImageDown size={14} aria-hidden="true" />
+          Download as PNG
+        </Button>
+      )}
     </div>
   );
 
@@ -412,7 +435,7 @@ export function SaveChart({
       onKeyDown={onKeyDown}
     >
       <h2 id={headingId} className={styles.heading}>
-        {kinds.length > 1 && (
+        {hasMenu && (
           <Button
             type="button"
             variant="ghost"
@@ -449,7 +472,7 @@ export function SaveChart({
           Existing {noun}
         </label>
       </fieldset>
-      {kind === 'new' ? (
+      {kind === 'new' && (
         <>
           <label className={styles.field}>
             Title
@@ -466,11 +489,13 @@ export function SaveChart({
             />
           )}
         </>
-      ) : notebook ? (
-        <SearchList kind="notebook" label="Notebooks" value={notebookUid} onChange={setNotebookUid} search={search} />
-      ) : (
-        <SearchList kind="dashboard" label="Dashboards" value={dashboardUid} onChange={setDashboardUid} search={search} />
       )}
+      {kind === 'existing' &&
+        (notebook ? (
+          <SearchList kind="notebook" label="Notebooks" value={notebookUid} onChange={setNotebookUid} search={search} />
+        ) : (
+          <SearchList kind="dashboard" label="Dashboards" value={dashboardUid} onChange={setDashboardUid} search={search} />
+        ))}
       {save?.error && (
         <p className={styles.error} role="alert">
           {save.error}
@@ -514,7 +539,7 @@ export function SaveChart({
         size="xs"
         // The look of the picker trigger, which the Renderer toolbar would reset.
         className={getPickerStyles().trigger}
-        aria-haspopup={kinds.length > 1 ? 'menu' : 'dialog'}
+        aria-haspopup={hasMenu ? 'menu' : 'dialog'}
         aria-expanded={open}
         onClick={() => (open ? close() : onOpenChange(true))}
       >

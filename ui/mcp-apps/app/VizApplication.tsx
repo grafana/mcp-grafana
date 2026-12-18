@@ -1,5 +1,5 @@
 import { css } from '@emotion/css';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { type MutableRefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 
 import type { MessageRequest, RefreshRequest, RenderHandle, RenderState } from '../renderer/renderer.js';
@@ -9,7 +9,7 @@ import { QueryBlock, type QueryBlockQuery } from '../src/QueryBlock';
 import '../styles.css';
 import type { AppHostState } from './appHostState';
 import { ChartPicker } from './ChartPicker';
-import { DebugReport } from './DebugReport';
+import { DebugReport, DebugReportPlaceholder } from './DebugReport';
 import { SaveChart } from './SaveChart';
 import { VizMessageError } from './VizMessageError';
 import { vizQueryMessageText } from './vizMessage';
@@ -20,7 +20,7 @@ import { buildVizSpec, shownChart, type VizArgs, type VizSpec, vizCharts, vizDat
 import type { LogEntry, LogLevel } from './vizLog';
 
 /** The controls of the App in the Renderer toolbar: one row that gives up width first (renderer.81, renderer.89). */
-const toolbarStartClass = css({ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 });
+const toolbarClass = css({ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 });
 // The Renderer root has the panel background of its theme, which the visual refresh theme makes darker than the card.
 // The card shows through, so the toolbar sits on the card above the chart, as it does in Grafana.
 const rendererClass = css({ '& > div': { background: 'transparent' } });
@@ -81,6 +81,15 @@ export function VizApplication({ host }: { host: AppHostState }) {
   );
   // The last state of the Renderer. GrafanaApplication remounts this view for each call, which clears it.
   const [renderState, setRenderState] = useState<RenderState['state']>();
+  // The handle of the Renderer, for the image of the chart. RendererView sets it.
+  const renderHandle = useRef<RenderHandle | null>(null);
+  let imageFeedback: McpAppFeedback | undefined;
+  if (state.vizImage) {
+    imageFeedback =
+      'saving' in state.vizImage
+        ? { tone: 'info', message: 'Making the image of the chart…' }
+        : { tone: 'error', message: state.vizImage.error, onDismiss: { onClick: host.closeVizImage } };
+  }
   // state.38 to state.40: Ask in chat for the queries, while the chart is ready or has no data, when the Host takes
   // text and the text fits.
   const askQuery = useMemo(
@@ -93,25 +102,29 @@ export function VizApplication({ host }: { host: AppHostState }) {
         : undefined,
     [host, spec, state.messages, renderState],
   );
-  const messageFeedback: McpAppFeedback | undefined = !vizMessage
-    ? undefined
-    : 'sending' in vizMessage
-      ? { tone: 'info', message: 'Sending to the chat…' }
-      : {
-          tone: 'error',
-          message: <VizMessageError {...vizMessage} />,
-          onDismiss: { onClick: host.closeVizMessage },
-        };
+  let messageFeedback: McpAppFeedback | undefined;
+  if (vizMessage) {
+    messageFeedback =
+      'sending' in vizMessage
+        ? { tone: 'info', message: 'Sending to the chat…' }
+        : {
+            tone: 'error',
+            message: <VizMessageError {...vizMessage} />,
+            onDismiss: { onClick: host.closeVizMessage },
+          };
+  }
   // A failed load of the Renderer. GrafanaApplication remounts this view for each new result, which clears it.
   const [loadFailure, setLoadFailure] = useState<string>();
-  // The start of the Renderer toolbar (renderer.81): the picker and Save share the row of the time controls. It goes
-  // with each render, also with no control: a refresh can bring one, and an empty slot takes no height (renderer.82).
-  const [toolbarStart] = useState(() => Object.assign(document.createElement('div'), { className: toolbarStartClass }));
+  // The ends of the Renderer toolbar (renderer.81, renderer.113): the picker at the start; Save, then debug at the very
+  // end, after the time controls. They go with each render, also with no control: a refresh can bring one, and an
+  // empty slot takes no height (renderer.82).
+  const [toolbarStart] = useState(() => Object.assign(document.createElement('div'), { className: toolbarClass }));
+  const [toolbarEnd] = useState(() => Object.assign(document.createElement('div'), { className: toolbarClass }));
   // Grafana's time picker consumes outside interactions. Close it before a pointer
   // interaction with our toolbar controls, allowing the original click to continue.
   useEffect(() => {
     const handoff = (event: PointerEvent) => {
-      if (!(event.target instanceof Node) || !toolbarStart.contains(event.target)) return;
+      if (!(event.target instanceof Node) || (!toolbarStart.contains(event.target) && !toolbarEnd.contains(event.target))) return;
       const root = toolbarStart.closest('[data-testid="viz-renderer"]');
       const time = root?.querySelector<HTMLButtonElement>(
         'button[data-testid="data-testid TimePicker Open Button"][aria-expanded="true"]'
@@ -122,7 +135,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
     };
     window.addEventListener('pointerdown', handoff, true);
     return () => window.removeEventListener('pointerdown', handoff, true);
-  }, [toolbarStart]);
+  }, [toolbarStart, toolbarEnd]);
   // The form of a save. A new call remounts this view, which closes it.
   const [saveOpen, setSaveOpen] = useState(false);
   // save.53: only a Host that takes text messages gets the control that sends a refused save to the chat (state.20).
@@ -133,31 +146,38 @@ export function VizApplication({ host }: { host: AppHostState }) {
   // while a newer save waits (save.56); Close then waits too. With the form closed, a failed save shows over it.
   const saved = vizSave?.saved && savedTarget(vizSave.saved);
   const savedUrl = saved?.target.url;
-  const saveFeedback: McpAppFeedback | undefined = !vizSave
-    ? undefined
-    : !saveOpen && !vizSave.saving && vizSave.error
-      ? {
-          tone: 'error',
-          message: vizSave.error,
-          // Close, also for a refused save: Send to chat is in the form (save.53).
-          onDismiss: { onClick: host.closeVizSave },
-        }
-      : vizSave.saved
-        ? {
-            tone: 'success',
-            message: <SavedMessage saved={vizSave.saved} defaults={vizSave.defaults} />,
-            ...(isSafeGrafanaUrl(savedUrl) && {
-              // The iframe cannot navigate itself; the Host opens the link (spec.7).
-              action: { label: `Open ${saved!.kind}`, onClick: () => host.openInGrafana({ url: savedUrl }) },
-            }),
-            onDismiss: { onClick: host.closeVizSave, disabled: vizSave.saving },
-          }
-        : saveOpen
-          ? undefined
-          : vizSave.saving
-            ? { tone: 'info', message: 'Saving the chart…' }
-            : undefined;
+  let saveFeedback: McpAppFeedback | undefined;
+  if (vizSave) {
+    if (!saveOpen && !vizSave.saving && vizSave.error) {
+      saveFeedback = {
+        tone: 'error',
+        message: vizSave.error,
+        // Close, also for a refused save: Send to chat is in the form (save.53).
+        onDismiss: { onClick: host.closeVizSave },
+      };
+    } else if (vizSave.saved) {
+      saveFeedback = {
+        tone: 'success',
+        message: <SavedMessage saved={vizSave.saved} defaults={vizSave.defaults} />,
+        ...(isSafeGrafanaUrl(savedUrl) && {
+          // The iframe cannot navigate itself; the Host opens the link (spec.7).
+          action: { label: `Open ${saved!.kind}`, onClick: () => host.openInGrafana({ url: savedUrl }) },
+        }),
+        onDismiss: { onClick: host.closeVizSave, disabled: vizSave.saving },
+      };
+    } else if (!saveOpen && vizSave.saving) {
+      saveFeedback = { tone: 'info', message: 'Saving the chart…' };
+    }
+  }
   const controls = !!viz && !state.isError && !loadFailure;
+  let feedback: McpAppFeedback | undefined = imageFeedback ?? messageFeedback ?? saveFeedback;
+  if (state.isError) {
+    feedback = { tone: 'error', message: state.status };
+  } else if (loadFailure) {
+    feedback = { tone: 'error', message: loadFailure };
+  } else if (vizArgs && !viz) {
+    feedback = { tone: 'info', message: state.status };
+  }
 
   return (
     <McpAppShell
@@ -171,15 +191,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
           ? undefined
           : { label: 'Data source query', title: 'Query result', description: state.isError ? undefined : state.status }
       }
-      feedback={
-        state.isError
-          ? { tone: 'error', message: state.status }
-          : loadFailure
-            ? { tone: 'error', message: loadFailure }
-            : vizArgs && !viz
-              ? { tone: 'info', message: state.status }
-              : (messageFeedback ?? saveFeedback)
-      }
+      feedback={feedback}
     >
       {vizArgs && (
         <QueryBlock
@@ -201,6 +213,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
           refresh={() => (host.getSnapshot().serverTools ? host.refreshViz : undefined)}
           message={() => (host.getSnapshot().messages ? host.askVizPoint : undefined)}
           toolbarStart={toolbarStart}
+          toolbarEnd={toolbarEnd}
           // GrafanaApplication remounts this view for each call, so the generation is the one of this spec.
           onState={(next) => {
             setRenderState(next.state);
@@ -209,12 +222,16 @@ export function VizApplication({ host }: { host: AppHostState }) {
           onLog={host.logViz}
           logLevel={host.vizLogLevel()}
           onFailure={(message) => host.reportVizFailure(message, state.generation)}
+          handle={renderHandle}
         />
       ) : null}
       {controls &&
+        chart &&
+        charts.length > 1 &&
+        createPortal(<ChartPicker options={charts} value={chart} onChange={host.pickVizChart} />, toolbarStart)}
+      {controls &&
         createPortal(
           <>
-            {chart && charts.length > 1 && <ChartPicker options={charts} value={chart} onChange={host.pickVizChart} />}
             <SaveChart
               kinds={saveKinds(viz)}
               open={saveOpen}
@@ -228,11 +245,23 @@ export function VizApplication({ host }: { host: AppHostState }) {
               onSave={host.saveViz}
               onSendToChat={sendSaveToChat}
               search={host.searchVizSave}
+              onDownloadImage={
+                renderState === 'ready' && state.downloads
+                  ? () => {
+                      const handle = renderHandle.current;
+                      if (handle && spec) void host.downloadVizImage(spec, () => handle.toImage());
+                    }
+                  : undefined
+              }
             />
-            {/* In each final state, also with no debug (state.46). */}
-            {renderState && <DebugReport onDownload={(dataValues) => host.downloadVizReport(spec, dataValues)} />}
+            {/* In each final state, also with no debug (state.46). Before it, its space, so Save does not move. */}
+            {renderState ? (
+              <DebugReport onDownload={(dataValues) => host.downloadVizReport(spec, dataValues)} />
+            ) : (
+              <DebugReportPlaceholder />
+            )}
           </>,
-          toolbarStart,
+          toolbarEnd,
         )}
     </McpAppShell>
   );
@@ -251,10 +280,12 @@ function RendererView({
   refresh,
   message,
   toolbarStart,
+  toolbarEnd,
   onState,
   onLog,
   logLevel,
   onFailure,
+  handle,
 }: {
   spec: VizSpec;
   load: () => Promise<Renderer>;
@@ -264,15 +295,17 @@ function RendererView({
   message: () => ((spec: VizSpec, request: MessageRequest) => void) | undefined;
   /** The element that the Renderer shows at the start of its toolbar (renderer.81). */
   toolbarStart: HTMLElement;
+  toolbarEnd: HTMLElement;
   onState: (state: RenderState) => void;
   /** The log of the Renderer, and its lowest level (state.42). */
   onLog: (entry: LogEntry) => void;
   logLevel: LogLevel;
   /** A failed load, render or update, for the model; the banner and AppErrorBoundary show it to the user. */
   onFailure: (message: string) => void;
+  /** Holds the handle from render to destroy. */
+  handle: MutableRefObject<RenderHandle | null>;
 }) {
   const el = useRef<HTMLDivElement>(null);
-  const handle = useRef<RenderHandle | null>(null);
   // The spec to draw when the module loads, if it changed while the module was loading.
   const latest = useRef(spec);
   const [failure, setFailure] = useState<Error>();
@@ -292,10 +325,9 @@ function RendererView({
           const onRefresh = refresh();
           const onMessage = message();
           try {
-            // The pinned Renderer has no onLog yet; a Renderer of contract 1.31 or later reads it (state.42).
-            const log = { onLog, logLevel } as Record<string, unknown>;
             handle.current = render(el.current, latest.current, {
-              ...log,
+              onLog,
+              logLevel,
               onState,
               ...(onRefresh && {
                 onRefresh: (request: RefreshRequest) => {
@@ -307,6 +339,7 @@ function RendererView({
               // The text names the chart on screen, so it reads the last spec.
               ...(onMessage && { onMessage: (request: MessageRequest) => onMessage(latest.current, request) }),
               toolbarStart,
+              toolbarEnd,
             });
           } catch (cause) {
             fail(cause);

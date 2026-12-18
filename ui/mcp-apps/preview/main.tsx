@@ -70,26 +70,28 @@ function Example({ mode, longContent }: { mode: 'light' | 'dark'; longContent: b
           onClick: () => setState(state === 'success' ? 'ready' : 'error'),
           disabled: state === 'pending',
         }}
-        feedback={
-          state === 'success'
-            ? {
-                tone: 'success',
-                message: 'Preview applied. No Grafana configuration was changed.',
-                action: { label: 'Reset', onClick: () => setState('ready') },
-              }
-            : state === 'error'
-              ? {
-                  tone: 'error',
-                  message: 'Could not complete the preview action. Your selection is preserved.',
-                  action: {
-                    label: 'Try again',
-                    onClick: () => {
-                      void apply();
-                    },
-                  },
-                }
-              : undefined
-        }
+        feedback={(() => {
+          if (state === 'success') {
+            return {
+              tone: 'success' as const,
+              message: 'Preview applied. No Grafana configuration was changed.',
+              action: { label: 'Reset', onClick: () => setState('ready') },
+            };
+          }
+          if (state === 'error') {
+            return {
+              tone: 'error' as const,
+              message: 'Could not complete the preview action. Your selection is preserved.',
+              action: {
+                label: 'Try again',
+                onClick: () => {
+                  void apply();
+                },
+              },
+            };
+          }
+          return undefined;
+        })()}
         tip={{
           message: 'Related app suggestions are optional.',
           action: { label: 'Show success state', onClick: () => setState('success') },
@@ -121,11 +123,14 @@ function Preview() {
       <h1 className={styles.heading}>Grafana MCP Apps shell</h1>
       <p className={styles.description}>Shared chrome, independent app content. Interactive component preview.</p>
       <div className={styles.toolbar} role="group" aria-label="Preview options">
-        {(['both', 'light', 'dark'] as const).map((value) => (
-          <Button key={value} size="sm" aria-pressed={mode === value} onClick={() => setMode(value)}>
-            {value === 'both' ? 'Both themes' : value === 'light' ? 'Light theme' : 'Dark theme'}
-          </Button>
-        ))}
+        {(['both', 'light', 'dark'] as const).map((value) => {
+          const labels = { both: 'Both themes', light: 'Light theme', dark: 'Dark theme' } as const;
+          return (
+            <Button key={value} size="sm" aria-pressed={mode === value} onClick={() => setMode(value)}>
+              {labels[value]}
+            </Button>
+          );
+        })}
         <Button size="sm" aria-pressed={longContent} onClick={() => setLongContent(!longContent)}>
           Long content
         </Button>

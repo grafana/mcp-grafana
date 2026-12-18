@@ -163,6 +163,8 @@ func forwardHeaderNamesFromEnv() []string {
 
 // forwardedHeadersFromRequest reads GRAFANA_FORWARD_HEADERS and copies matching
 // headers from the incoming HTTP request. Returns nil when no headers match.
+// Host is never forwarded: it can only be set from the static
+// GRAFANA_EXTRA_HEADERS, not from an incoming request.
 func forwardedHeadersFromRequest(req *http.Request) map[string]string {
 	names := forwardHeaderNamesFromEnv()
 	if len(names) == 0 {
@@ -170,6 +172,9 @@ func forwardedHeadersFromRequest(req *http.Request) map[string]string {
 	}
 	var forwarded map[string]string
 	for _, name := range names {
+		if strings.EqualFold(name, "Host") {
+			continue
+		}
 		if v := req.Header.Get(name); v != "" {
 			if forwarded == nil {
 				forwarded = make(map[string]string, len(names))
@@ -283,6 +288,8 @@ const DashboardSchemaV2 = "v2"
 // GrafanaConfig represents the full configuration for Grafana clients.
 // It includes connection details, authentication credentials, debug settings, and TLS options used throughout the MCP server's lifecycle.
 type GrafanaConfig struct {
+	// DatasourceLimiter bounds in-flight query entries across callers. Nil disables it.
+	DatasourceLimiter *DatasourceLimiter
 	// Debug enables debug mode for the Grafana client.
 	Debug bool
 
@@ -356,6 +363,9 @@ type GrafanaConfig struct {
 	// MaxLokiLogLimit is the maximum number of log lines that can be returned
 	// from Loki queries.
 	MaxLokiLogLimit int
+
+	// MaxLokiResponseBytes caps the size of the log entries in one query_loki_logs result.
+	MaxLokiResponseBytes int
 
 	// LokiGuardrailMode controls the query cost guardrail for query_loki_logs
 	// and query_loki_patterns.
@@ -774,6 +784,14 @@ func (t *ExtraHeadersRoundTripper) RoundTrip(req *http.Request) (*http.Response,
 	if len(headers) > 0 {
 		propagated := propagatedHeaderFields()
 		for k, v := range headers {
+			// net/http ignores a "Host" entry in Request.Header and sends
+			// Request.Host instead, so set the field. This lets a deployment
+			// that reaches Grafana through an internal address present the
+			// public host name Grafana's enforce_domain check expects.
+			if textproto.CanonicalMIMEHeaderKey(k) == "Host" {
+				clonedReq.Host = v
+				continue
+			}
 			// Never overwrite a trace-context header the OTel propagator has
 			// already injected for this request. A traceparent forwarded from
 			// the incoming request (GRAFANA_FORWARD_HEADERS) names the caller's

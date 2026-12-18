@@ -32,6 +32,7 @@ func preparePanelQueries(db map[string]interface{}, args DashboardPanelQueriesPa
 		return nil, fmt.Errorf("parsing end time: %w", err)
 	}
 	interp := newDashboardInterpolator(db, args.Variables)
+	interp.resolveAutoIntervals(db, start, end)
 	for i := range queries {
 		query := &queries[i]
 		// Frontend macros are not dashboard variables, even when the executor

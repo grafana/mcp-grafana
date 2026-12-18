@@ -102,16 +102,40 @@ func adjustExpectedAlternatives(t *testing.T, args json.RawMessage, want map[str
 	want["alternatives"] = alternatives
 }
 
-// hasDataLines reports a set that asks for dataLines, an argument the Source does not have yet.
-func hasDataLines(t *testing.T, args json.RawMessage) bool {
+// checkDataLines checks the data lines of a set against data-lines.json. A set with no file gets none (fixtures.42).
+func checkDataLines(t *testing.T, dir string, got *mcp.CallToolResult) {
 	t.Helper()
-	var a struct{ DataLines json.RawMessage }
-	require.NoError(t, json.Unmarshal(args, &a))
-	return a.DataLines != nil
+	var want []string
+	readFixtureJSON(t, dir, "data-lines.json", &want)
+	var lines []string
+	if result, ok := got.StructuredContent.(*QueryDatasourceResult); ok {
+		lines = result.AppDataLines()
+	}
+	if len(want) == 0 {
+		assert.Empty(t, lines, "a set with no data lines gets none")
+		return
+	}
+	assert.Equal(t, want, lines)
 }
 
 // Fixture sets of contract rules that query_datasource does not follow yet, with the issue that adds them.
-var vizPendingFixtures = map[string]string{}
+var vizPendingFixtures = map[string]string{
+	// tool.81 to tool.84, save.83: the preset argument.
+	"options":               "https://github.com/grafana/mcp-grafana/issues/1919",
+	"options-invalid":       "https://github.com/grafana/mcp-grafana/issues/1919",
+	"options-list":          "https://github.com/grafana/mcp-grafana/issues/1919",
+	"options-list-advanced": "https://github.com/grafana/mcp-grafana/issues/1919",
+	"options-stale":         "https://github.com/grafana/mcp-grafana/issues/1919",
+	"save-invalid-options":  "https://github.com/grafana/mcp-grafana/issues/1919",
+}
+
+// skipPendingFixture skips a test of a set of vizPendingFixtures.
+func skipPendingFixture(t *testing.T, set string) {
+	t.Helper()
+	if issue, ok := vizPendingFixtures[set]; ok {
+		t.Skip(issue)
+	}
+}
 
 // debugLinePrefix is the start of a debug line of the Source: the four keys of tool.61, in order.
 var debugLinePrefix = regexp.MustCompile(`^ts=\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z level=(debug|info|warn|error) part=source msg=`)
@@ -181,9 +205,7 @@ func TestQueryDatasourceConformance(t *testing.T) {
 	useFixtureChartOptions(t)
 	for _, dir := range vizSourceFixtures(t) {
 		t.Run(dir, func(t *testing.T) {
-			if issue, ok := vizPendingFixtures[dir]; ok {
-				t.Skip(issue)
-			}
+			skipPendingFixture(t, dir)
 			var args json.RawMessage
 			var meta struct{ Now, CapturedAt int64 }
 			var response struct {
@@ -202,9 +224,6 @@ func TestQueryDatasourceConformance(t *testing.T) {
 			require.True(t, readFixtureJSON(t, dir, "result.json", &want))
 			if chart, _ := wantResult["chart"].(string); vizHeldCharts[chart] {
 				t.Skipf("the pinned Renderer does not draw %s", chart)
-			}
-			if hasDataLines(t, args) {
-				t.Skip("query_datasource has no dataLines argument yet")
 			}
 			var wantRequest map[string]any
 			hasRequest := readFixtureJSON(t, dir, "request.json", &wantRequest)
@@ -240,6 +259,7 @@ func TestQueryDatasourceConformance(t *testing.T) {
 				assert.Equal(t, wantRequest, posted, "the request body")
 			}
 			checkDebugLines(t, dir, args, response.Body, log.lines())
+			checkDataLines(t, dir, got)
 			if want.IsError {
 				require.True(t, got.IsError)
 				require.Len(t, got.Content, 1)

@@ -29,8 +29,7 @@ You enable only the tool categories you need, or disable write operations global
 Some tool categories are disabled by default:
 
 - **runpanelquery** – Run dashboard panel queries.
-- **examples** – Query examples for datasource types.
-- **sql** – SQL datasource tools (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery). Back-compat aliases `clickhouse`, `snowflake`, `athena` also work.
+- **sql** – SQL data source tools (ClickHouse, Snowflake, Athena, MySQL, PostgreSQL, MSSQL, BigQuery, Trino). Back-compat aliases `clickhouse`, `snowflake`, `athena` also work.
 - **cloudwatch** – CloudWatch tools.
 - **xray** – AWS X-Ray trace search and trace tools (requires the `grafana-x-ray-datasource` plugin).
 - **cloudlogging** – Google Cloud Logging tools (requires the `googlecloud-logging-datasource` plugin, version 1.8.0 or later).
@@ -44,10 +43,10 @@ Some tool categories are disabled by default:
 - **errortracking** – Error Tracking tools for projects, errors, releases, events, assignees, comments, source maps, and heatmaps (requires a stack with Grafana Error Tracking).
 - **admin** – Admin tools (teams, users, roles, permissions).
 
-`--enabled-tools` **replaces** the default list, so to add an optional category you must pass the full set. For example, to keep the defaults and also enable `runpanelquery` and `examples`:
+`--enabled-tools` **replaces** the default list, so to add an optional category you must pass the full set. For example, to keep the defaults and also enable `runpanelquery` and `sql`:
 
 ```bash
-mcp-grafana --enabled-tools search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,snapshot,runpanelquery,examples
+mcp-grafana --enabled-tools search,datasource,incident,prometheus,loki,alerting,dashboard,folder,oncall,asserts,pyroscope,navigation,tempo,annotations,rendering,dsquery,examples,snapshot,plugin,api,config,provisioning,docs,user,runpanelquery,sql
 ```
 
 Refer to [Command-line flags](../command-line-flags/) for the default list.
@@ -56,13 +55,13 @@ Refer to [Command-line flags](../command-line-flags/) for the default list.
 
 Use `--disable-<category>` to turn off a whole category (for example, `--disable-oncall`, `--disable-alerting`, `--disable-dashboard`). For every flag, read-only behavior, and TLS-related flags, refer to [Command-line flags](../command-line-flags/).
 
-Tempo tools can be disabled with `--disable-tempo` or removed from `--enabled-tools`. They also respect `--disable-query`.
+Tempo tools can be disabled with `--disable-tempo` or removed from `--enabled-tools`. With `--disable-query`, only the attribute name and value tools and the TraceQL reference stay registered.
 
 ## Run in read-only mode
 
-Use `--disable-write` to disable all write operations. The server can still read dashboards, run queries, and list resources, but it cannot create or update dashboards, incidents, alert groups, alert rules, annotations, snapshots, or Agent Observability evaluators, eval rules, guards, saved conversations, and collections.
+Use `--disable-write` to disable all write operations. The server can still read dashboards, run queries, and list resources, but it can't create or update dashboards, incidents, alert groups, alert rules, annotations, snapshots, or Agent Observability evaluators, eval rules, guards, saved conversations, and collections.
 
-Read-only mode also removes `query_sql` and `query_influxdb`: they pass the query to the datasource unfiltered, so they can write whenever the datasource credentials permit it. Add `--enable-query` to keep them when those credentials are known to be read-only.
+Read-only mode also removes `query_sql` and `query_influxdb`: they pass the query to the data source unfiltered, so they can write whenever the data source credentials permit it. Add `--enable-query` to keep them when those credentials are known to be read-only.
 
 In read-only mode, `generate_deeplink` ignores `shorten=true` and returns the full URL, because Grafana creates short URLs through a `POST` request. Add `--enable-write-tools=generate_deeplink` to keep URL shortening without re-enabling any other write tool.
 
@@ -70,7 +69,7 @@ Every other write tool can be opted back in individually the same way. For examp
 
 ## Run without query execution
 
-Use `--disable-query` to remove every tool that executes a query against a datasource, such as `query_prometheus`, `query_loki_logs`, `query_sql`, and `run_panel_query`. The server can still list datasources and dashboards, explore metric names, labels, and table schemas, and generate deeplinks, but it can't run the queries themselves.
+Use `--disable-query` to remove every tool that executes a query against a data source, such as `query_prometheus`, `query_loki_logs`, `query_sql`, and `run_panel_query`. The server can still list data sources and dashboards, explore metric names, labels, and table schemas, and generate deeplinks, but it can't run the queries themselves.
 
 `--disable-query` is the strongest of the three query settings: it wins over `--enable-query`, and it removes the query tools that `--disable-write` leaves in place. Refer to [Command-line flags](../command-line-flags/) for the full list of affected tools.
 
@@ -109,4 +108,4 @@ Tool flags that you set explicitly override the file for the setting they map to
 ## Next steps
 
 - [Introduction](../../introduction/) for an overview of tools and RBAC.
-- [Configure authentication](../authentication/) if you have not set credentials yet.
+- [Configure authentication](../authentication/) if you haven't set credentials yet.

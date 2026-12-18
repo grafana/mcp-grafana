@@ -146,9 +146,8 @@ export function DebugReport({ onDownload }: { onDownload: (dataValues: boolean) 
         Debug report
       </h2>
       <p className={styles.text}>
-        The file has the address of Grafana, the query, and names and labels of the data source with their values.
-        The address can name your Grafana Cloud stack. A label value can name a host, a namespace or a customer. Check
-        the file before you attach it to a public issue.
+        The file has the Grafana address, the query and label values, which can name a host or a customer. Check it
+        before you share it publicly.
       </p>
       <label className={styles.check}>
         <input
@@ -194,6 +193,22 @@ export function DebugReport({ onDownload }: { onDownload: (dataValues: boolean) 
         <Bug size={12} aria-hidden="true" />
       </Button>
       {open && createPortal(dialog, document.body)}
+    </div>
+  );
+}
+
+const placeholderClass = css({ visibility: 'hidden' });
+
+/**
+ * The space of the Download debug report button before the first final state (state.46), so Save does not move when
+ * the button comes. It has the markup of the button, but no one sees, reads, focuses or clicks it.
+ */
+export function DebugReportPlaceholder() {
+  return (
+    <div aria-hidden="true" inert className={placeholderClass} data-testid="debug-report-placeholder">
+      <Button type="button" variant="secondary" size="xs" className={getPickerStyles().trigger} tabIndex={-1}>
+        <Bug size={12} aria-hidden="true" />
+      </Button>
     </div>
   );
 }

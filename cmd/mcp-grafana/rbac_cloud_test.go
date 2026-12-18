@@ -239,6 +239,11 @@ func (a *rbacAdmin) serviceAccountToken(t *testing.T, perms []string) (string, e
 	var permissions []map[string]string
 	for _, p := range perms {
 		scopes, ok := a.held[p]
+		if !ok && strings.HasPrefix(p, "grafana-oncall-app.") {
+			// OnCall tools also declare the legacy plugin's actions, which only
+			// self-hosted Grafana has. Cloud runs IRM, whose action is declared beside it.
+			continue
+		}
 		if !ok {
 			return "", fmt.Errorf("the admin token lacks the declared permission %s, so it can't grant it", p)
 		}

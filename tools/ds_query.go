@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/grafana/grafana-plugin-sdk-go/backend"
@@ -234,6 +236,24 @@ func defaultTargetIsLogDatasource(ctx context.Context, uid string) (isLog bool, 
 	return false, resolvable, nil
 }
 
+// datasourceBatchResponse holds the HTTP status and raw body from /api/ds/query.
+// sdkResponse rejects any non-200 status. queryGrafanaBatch decodes the body
+// directly to preserve partial results.
+type datasourceBatchResponse struct {
+	status int
+	body   []byte
+}
+
+// executeDatasourceBatch posts the batch through doDSQueryRaw, which applies the Loki matcher guard.
+func executeDatasourceBatch(ctx context.Context, client *http.Client, baseURL, from, to string, queries []map[string]any, limit int64) (datasourceBatchResponse, error) {
+	status, body, err := doDSQueryRaw(ctx, client, baseURL, map[string]any{
+		"queries": queries,
+		"from":    from,
+		"to":      to,
+	}, limit)
+	return datasourceBatchResponse{status: status, body: body}, err
+}
+
 // doDSQuery posts a payload to Grafana's /api/ds/query endpoint and decodes
 // the response into the SDK's QueryDataResponse type.
 func doDSQuery(ctx context.Context, client *http.Client, baseURL string, payload map[string]interface{}) (*backend.QueryDataResponse, error) {
@@ -246,12 +266,16 @@ func doDSQueryWithLimit(ctx context.Context, client *http.Client, baseURL string
 	if err != nil {
 		return nil, err
 	}
-	if status != http.StatusOK {
-		return nil, dsQueryStatusError(status, body)
+	return (datasourceBatchResponse{status: status, body: body}).sdkResponse()
+}
+
+func (r datasourceBatchResponse) sdkResponse() (*backend.QueryDataResponse, error) {
+	if r.status != http.StatusOK {
+		return nil, dsQueryFailure(r.status, r.body)
 	}
 
 	var queryResp backend.QueryDataResponse
-	if err := json.Unmarshal(body, &queryResp); err != nil {
+	if err := json.Unmarshal(r.body, &queryResp); err != nil {
 		return nil, fmt.Errorf("unmarshaling response: %w", err)
 	}
 
@@ -278,6 +302,18 @@ func doDSQueryRaw(ctx context.Context, client *http.Client, baseURL string, payl
 	}
 	req.Header.Set("Content-Type", "application/json")
 
+	cfg := mcpgrafana.GrafanaConfigFromContext(ctx)
+	if cfg.DatasourceLimiter != nil {
+		weights, err := datasourceWeights(ctx, payload)
+		if err != nil {
+			return 0, nil, err
+		}
+		release, err := cfg.DatasourceLimiter.Acquire(ctx, baseURL, cfg.OrgID, weights)
+		if err != nil {
+			return 0, nil, err
+		}
+		defer release()
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return 0, nil, fmt.Errorf("executing request: %w", err)
@@ -291,9 +327,44 @@ func doDSQueryRaw(ctx context.Context, client *http.Client, baseURL string, payl
 	return resp.StatusCode, body, nil
 }
 
+// dsQueryFailure is the error of a failed /api/ds/query call. Grafana answers with a status other than 200 and a body of
+// {"results":{"<refId>":{"error":"...","status":N}}}; when the body has that shape the error is the message of each
+// failed query, without the envelope and its per-query status, which can differ from the HTTP status. Any other body
+// is passed on as dsQueryStatusError does.
+func dsQueryFailure(status int, body []byte) error {
+	var env struct {
+		Results map[string]struct {
+			Error string `json:"error"`
+		} `json:"results"`
+	}
+	if json.Unmarshal(body, &env) == nil {
+		var msgs []string
+		for _, refID := range slices.Sorted(maps.Keys(env.Results)) {
+			if msg := strings.TrimSpace(env.Results[refID].Error); msg != "" {
+				msgs = append(msgs, msg)
+			}
+		}
+		if len(msgs) > 0 {
+			return fmt.Errorf("query returned status %d: %s", status, truncateDSQueryError(strings.Join(msgs, "; ")))
+		}
+	}
+	return dsQueryStatusError(status, body)
+}
+
 // dsQueryStatusError is the error of a response with a status other than 200, with the start of its body.
 func dsQueryStatusError(status int, body []byte) error {
-	return fmt.Errorf("query returned status %d: %s", status, body[:min(len(body), 1024)])
+	return fmt.Errorf("query returned status %d: %s", status, body[:min(len(body), dsQueryErrorMaxBytes)])
+}
+
+// dsQueryErrorMaxBytes is how much of a failed call's body or message an error carries.
+const dsQueryErrorMaxBytes = 1024
+
+// truncateDSQueryError cuts a message to dsQueryErrorMaxBytes, as dsQueryStatusError cuts a body.
+func truncateDSQueryError(msg string) string {
+	if len(msg) <= dsQueryErrorMaxBytes {
+		return msg
+	}
+	return strings.ToValidUTF8(msg[:dsQueryErrorMaxBytes], "")
 }
 
 func trimTrailingSlash(s string) string {
@@ -320,6 +391,10 @@ func newDSQueryHTTPClient(ctx context.Context) (*http.Client, string, error) {
 // framesToTabularRows converts SDK data frames into row-oriented maps — the
 // common format returned by ClickHouse, Snowflake, and Athena tools.
 func framesToTabularRows(resp *backend.QueryDataResponse) ([]string, []map[string]interface{}, error) {
+	return framesToTabularRowsWithLimit(resp, 0)
+}
+
+func framesToTabularRowsWithLimit(resp *backend.QueryDataResponse, maxRows int) ([]string, []map[string]interface{}, error) {
 	columns := []string{}
 	rows := []map[string]interface{}{}
 
@@ -329,6 +404,9 @@ func framesToTabularRows(resp *backend.QueryDataResponse) ([]string, []map[strin
 		}
 
 		for _, frame := range r.Frames {
+			if maxRows > 0 && len(rows) >= maxRows {
+				break
+			}
 			cols := make([]string, len(frame.Fields))
 			for i, field := range frame.Fields {
 				cols[i] = field.Name
@@ -336,6 +414,9 @@ func framesToTabularRows(resp *backend.QueryDataResponse) ([]string, []map[strin
 			columns = cols
 
 			rowCount := frame.Rows()
+			if maxRows > 0 {
+				rowCount = min(rowCount, maxRows-len(rows))
+			}
 			for i := 0; i < rowCount; i++ {
 				row := make(map[string]interface{})
 				for colIdx, colName := range cols {

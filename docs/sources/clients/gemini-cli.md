@@ -16,10 +16,10 @@ aliases:
 
 This guide helps you set up the `mcp-grafana` server for the Google Gemini CLI.
 
-## Prerequisites
+## Before you begin
 
 - Gemini CLI installed (`npm install -g @google/gemini-cli`)
-- Grafana 9.0+ with a service account token
+- Grafana 9.0 or later with a service account token
 - `mcp-grafana` binary in your PATH
 
 ## Configuration
@@ -38,7 +38,7 @@ Create or edit `~/.gemini/settings.json`:
       "args": [],
       "env": {
         "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
@@ -46,6 +46,8 @@ Create or edit `~/.gemini/settings.json`:
 ```
 
 ### CLI commands
+
+Manage configured servers with the `gemini mcp` commands:
 
 ```bash
 # List configured servers
@@ -57,6 +59,8 @@ gemini mcp remove grafana
 
 ## Docker configuration
 
+To run the server in Docker, use this configuration. The `-t stdio` argument overrides the image's default SSE transport:
+
 ```json
 {
   "mcpServers": {
@@ -66,6 +70,8 @@ gemini mcp remove grafana
         "run",
         "--rm",
         "-i",
+        "--add-host",
+        "host.docker.internal:host-gateway",
         "-e",
         "GRAFANA_URL",
         "-e",
@@ -76,31 +82,22 @@ gemini mcp remove grafana
       ],
       "env": {
         "GRAFANA_URL": "http://host.docker.internal:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
+        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<SERVICE_ACCOUNT_TOKEN>"
       }
     }
   }
 }
 ```
+
+The `--add-host` arguments map `host.docker.internal` to your machine on Linux with Docker Engine. Drop them if you use Docker Desktop or connect to a remote Grafana instance.
 
 ## Debug mode
 
-```json
-{
-  "mcpServers": {
-    "grafana": {
-      "command": "mcp-grafana",
-      "args": ["-debug"],
-      "env": {
-        "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
-      }
-    }
-  }
-}
-```
+To log HTTP requests and responses between the server and Grafana, add `--debug` to `args`. For an example, refer to [Client configuration examples](../../set-up/client-configuration-examples/#enable-debug-mode).
 
 ## Verify configuration
+
+To check that Gemini CLI can use the server:
 
 1. Start Gemini CLI:
    ```bash
@@ -117,7 +114,7 @@ For HTTP-based connection:
 
    ```bash
    export GRAFANA_URL="http://localhost:3000"
-   export GRAFANA_SERVICE_ACCOUNT_TOKEN="<your-token>"
+   export GRAFANA_SERVICE_ACCOUNT_TOKEN="<SERVICE_ACCOUNT_TOKEN>"
    mcp-grafana --transport sse --address localhost:8000
    ```
 
@@ -132,7 +129,13 @@ For HTTP-based connection:
    }
    ```
 
+## Read-only mode
+
+To block every write operation, so the assistant can read from Grafana but not change it, add `--disable-write` to `args`. For details, refer to [Enable and disable tools](../../configure/enable-and-disable-tools/#run-in-read-only-mode).
+
 ## Troubleshooting
+
+Try these fixes for common problems:
 
 **Tools not appearing:**
 
@@ -144,23 +147,6 @@ For HTTP-based connection:
 
 - Verify `GRAFANA_URL` is reachable
 - Check token permissions in Grafana
-
-## Read-only mode
-
-```json
-{
-  "mcpServers": {
-    "grafana": {
-      "command": "mcp-grafana",
-      "args": ["--disable-write"],
-      "env": {
-        "GRAFANA_URL": "http://localhost:3000",
-        "GRAFANA_SERVICE_ACCOUNT_TOKEN": "<your-token>"
-      }
-    }
-  }
-}
-```
 
 ## Next steps
 

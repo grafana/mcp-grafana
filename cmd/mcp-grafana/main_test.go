@@ -387,6 +387,12 @@ func TestBuildInstructions_TimestampNote(t *testing.T) {
 	assert.Contains(t, instructions, "Timestamp parameters without a timezone offset are interpreted as UTC")
 }
 
+func TestBuildInstructions_DatasourceDefaultNote(t *testing.T) {
+	const note = "When datasourceUid is omitted, the Prometheus, Loki and Tempo tools use the only datasource of their type"
+	assert.Contains(t, (&disabledTools{enabledTools: "tempo"}).buildInstructions(), note)
+	assert.NotContains(t, (&disabledTools{enabledTools: "search"}).buildInstructions(), note)
+}
+
 func TestAppendInstructions(t *testing.T) {
 	base := "This server provides access to your Grafana instance."
 
@@ -974,7 +980,7 @@ func TestWarnPrometheusEnforcementDatasourceApp(t *testing.T) {
 	}{
 		{name: "source enabled", dt: disabledTools{enabledTools: "rendering,dsquery"}, want: true},
 		{name: "datasource source disabled", dt: disabledTools{enabledTools: "rendering,dsquery", dsquery: true}},
-		{name: "rendering disabled", dt: disabledTools{enabledTools: "rendering,dsquery", rendering: true}},
+		{name: "rendering disabled", dt: disabledTools{enabledTools: "rendering,dsquery", rendering: true}, want: true},
 		{name: "write disabled", dt: disabledTools{enabledTools: "rendering,dsquery", write: true}},
 		{name: "write disabled with query override", dt: disabledTools{enabledTools: "rendering,dsquery", write: true, enableQuery: true}, want: true},
 		{name: "query disabled", dt: disabledTools{enabledTools: "rendering,dsquery", query: true}},
@@ -2218,8 +2224,8 @@ func TestCategoryReportHonoursWriteAndQueryGates(t *testing.T) {
 	})
 
 	t.Run("query-only categories are empty without query tools", func(t *testing.T) {
-		queryOnlyCategories := []string{"elasticsearch", "quickwit", "influxdb", "runpanelquery", "tempo", "azuremonitor", "xray", "dbo11y"}
-		dt := disabledTools{enabledTools: strings.Join(queryOnlyCategories, ",") + ",search", query: true}
+		queryOnlyCategories := []string{"elasticsearch", "quickwit", "influxdb", "runpanelquery", "azuremonitor", "xray", "dbo11y"}
+		dt := disabledTools{enabledTools: strings.Join(queryOnlyCategories, ",") + ",search,tempo", query: true}
 		enabled, _ := dt.categoryReport()
 
 		for _, category := range queryOnlyCategories {
@@ -2227,6 +2233,7 @@ func TestCategoryReportHonoursWriteAndQueryGates(t *testing.T) {
 		}
 		// A category that is not query-only still registers its other tools.
 		assert.Contains(t, enabled, "search")
+		assert.Contains(t, enabled, "tempo")
 	})
 
 	t.Run("agrees with the capabilities advertised to the agent", func(t *testing.T) {
@@ -2824,4 +2831,54 @@ func TestPrometheusCardinalityFlagsAndEnv(t *testing.T) {
 			assert.Equal(t, tc.wantLabels, gc.cardinalityScopeLabels())
 		})
 	}
+}
+
+func TestRestrictedDatasourceWithEnforcedMatchers(t *testing.T) {
+	flags := disabledTools{write: true}
+	flags.keepPrometheusEnforcement(`tenant="example"`, false)
+	require.False(t, flags.dsquery)
+	require.NotNil(t, listAllCategoryTools(t, flags)["query_datasource"])
+}
+
+func TestRestrictedDatasourceRegistration(t *testing.T) {
+	for _, tc := range []struct {
+		flags               disabledTools
+		available, readOnly bool
+	}{
+		{disabledTools{write: true}, true, true},
+		{disabledTools{write: true, enableQuery: true}, true, false},
+		{disabledTools{write: true, writeToolOverrides: "query_datasource"}, true, false},
+		{disabledTools{write: true, enableQuery: true, query: true}, false, true},
+	} {
+		listed := listAllCategoryTools(t, tc.flags)
+		direct := listed["query_datasource"]
+		require.Equal(t, tc.available, direct != nil)
+		if direct != nil {
+			assert.Equal(t, tc.readOnly, direct.Annotations.ReadOnlyHint)
+		}
+		if tc.available {
+			require.NotNil(t, listed["render_grafana_app"])
+			assert.Equal(t, tc.readOnly, listed["render_grafana_app"].Annotations.ReadOnlyHint)
+		}
+		assert.Nil(t, listed["save_chart"])
+	}
+}
+
+func TestApplyDatasourceLimit(t *testing.T) {
+	const env = "GRAFANA_DATASOURCE_MAX_CONCURRENT_QUERIES"
+	cfg := grafanaConfig{datasourceQueueTimeout: 30 * time.Second}
+	t.Setenv(env, "4")
+	require.NoError(t, cfg.applyDatasourceLimit(nil))
+	require.Equal(t, 4, cfg.datasourceLimit)
+	cfg.datasourceQueueTimeout = -time.Second
+	require.ErrorContains(t, cfg.applyDatasourceLimit(nil), "--datasource-queue-timeout")
+	cfg.datasourceQueueTimeout = 0
+	require.NoError(t, cfg.applyDatasourceLimit(nil))
+	cfg.datasourceLimit = 0
+	t.Setenv(env, "bad")
+	require.NoError(t, cfg.applyDatasourceLimit(map[string]bool{"datasource-max-concurrent-queries": true}))
+	require.Zero(t, cfg.datasourceLimit)
+	require.Error(t, cfg.applyDatasourceLimit(nil))
+	t.Setenv(env, "-1")
+	require.Error(t, cfg.applyDatasourceLimit(nil))
 }

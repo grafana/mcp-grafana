@@ -56,8 +56,8 @@ type QuerySQLParams struct {
 type ListSQLTablesParams struct {
 	DatasourceUID string `json:"datasourceUid" jsonschema:"required,description=The UID of the SQL datasource."`
 	Database      string `json:"database,omitempty" jsonschema:"description=Database name to filter tables; BigQuery project (defaults to datasource defaultProject)."`
-	Schema        string `json:"schema,omitempty" jsonschema:"description=Schema name to filter tables (Snowflake\\, PostgreSQL\\, MSSQL); required dataset for BigQuery."`
-	Catalog       string `json:"catalog,omitempty" jsonschema:"description=Data catalog name (Athena only)."`
+	Schema        string `json:"schema,omitempty" jsonschema:"description=Schema name to filter tables (Snowflake\\, PostgreSQL\\, MSSQL); required dataset for BigQuery and optional schema for Trino."`
+	Catalog       string `json:"catalog,omitempty" jsonschema:"description=Data catalog name (Athena and Trino); required for Trino."`
 	Region        string `json:"region,omitempty" jsonschema:"description=AWS region override (Athena only)."`
 }
 
@@ -66,15 +66,15 @@ type DescribeSQLTableParams struct {
 	DatasourceUID string `json:"datasourceUid" jsonschema:"required,description=The UID of the SQL datasource."`
 	Table         string `json:"table" jsonschema:"required,description=Table name to describe."`
 	Database      string `json:"database,omitempty" jsonschema:"description=Database name; BigQuery project (defaults to datasource defaultProject)."`
-	Schema        string `json:"schema,omitempty" jsonschema:"description=Schema name (Snowflake\\, PostgreSQL\\, MSSQL); required dataset for BigQuery."`
-	Catalog       string `json:"catalog,omitempty" jsonschema:"description=Data catalog name (Athena only)."`
+	Schema        string `json:"schema,omitempty" jsonschema:"description=Schema name (Snowflake\\, PostgreSQL\\, MSSQL); required for BigQuery (dataset) and Trino (schema)."`
+	Catalog       string `json:"catalog,omitempty" jsonschema:"description=Data catalog name (Athena and Trino); required for Trino."`
 	Region        string `json:"region,omitempty" jsonschema:"description=AWS region override (Athena only)."`
 }
 
 // ListSQLDatabasesParams are the parameters for the list_sql_databases tool.
 type ListSQLDatabasesParams struct {
 	DatasourceUID string `json:"datasourceUid" jsonschema:"required,description=UID of the SQL datasource."`
-	Catalog       string `json:"catalog,omitempty" jsonschema:"description=Catalog name. For Athena: when empty returns catalogs; when set returns databases in that catalog."`
+	Catalog       string `json:"catalog,omitempty" jsonschema:"description=Catalog name. For Athena and Trino: omit to list catalogs; set to list databases or schemas."`
 	Database      string `json:"database,omitempty" jsonschema:"description=Database name. For Snowflake: when set returns schemas in that database. For BigQuery: project to list datasets from; defaults to datasource config."`
 	Region        string `json:"region,omitempty" jsonschema:"description=AWS region override (Athena)."`
 }
@@ -212,7 +212,7 @@ func EnforceSQLLimit(query string, requestedLimit, defaultLimit, maxLimit int) s
 	// rewritten, since that would change what the subquery computes. Every
 	// top-level LIMIT is capped, because ClickHouse applies the LIMIT of each
 	// unparenthesized UNION ALL arm on its own.
-	if limits := topLevelLimits(query); len(limits) > 0 {
+	if limits := topLevelLimits(query, limitCountRe, false); len(limits) > 0 {
 		for i := len(limits) - 1; i >= 0; i-- {
 			l := limits[i]
 			if existingLimit, _ := strconv.Atoi(query[l.start:l.end]); existingLimit > maxLimit {
@@ -222,6 +222,10 @@ func EnforceSQLLimit(query string, requestedLimit, defaultLimit, maxLimit int) s
 		return query
 	}
 
+	return appendSQLLimit(query, limit)
+}
+
+func appendSQLLimit(query string, limit int) string {
 	query = strings.TrimSpace(query)
 	query = strings.TrimSuffix(query, ";")
 	if trailingLineCommentRe.MatchString(query) {
@@ -238,9 +242,10 @@ type sqlLimit struct{ clause, start, end int }
 
 // topLevelLimits finds the LIMIT clauses outside comments, quoted text and
 // parentheses, in order.
-func topLevelLimits(query string) []sqlLimit {
+func topLevelLimits(query string, clausePattern *regexp.Regexp, trinoSyntax bool) []sqlLimit {
 	var limits []sqlLimit
 	depth := 0
+	var previousToken string
 	for i := 0; i < len(query); {
 		switch c := query[i]; {
 		case c == '\'' || c == '"' || c == '`':
@@ -253,7 +258,7 @@ func topLevelLimits(query string) []sqlLimit {
 					}
 					break
 				}
-				if query[j] == '\\' && c == '\'' {
+				if !trinoSyntax && query[j] == '\\' && c == '\'' {
 					j++
 				}
 				j++
@@ -263,10 +268,19 @@ func topLevelLimits(query string) []sqlLimit {
 				i++
 				continue
 			}
+			previousToken = query[i : j+1]
 			i = j + 1
-		case c == '-' && strings.HasPrefix(query[i:], "--"), c == '/' && strings.HasPrefix(query[i:], "//"), c == '#':
-			for i < len(query) && query[i] != '\n' {
+		case c == '-' && strings.HasPrefix(query[i:], "--"),
+			!trinoSyntax && (c == '/' && strings.HasPrefix(query[i:], "//") || c == '#'):
+			for i < len(query) && query[i] != '\n' && (!trinoSyntax || query[i] != '\r') {
 				i++
+			}
+		case trinoSyntax && c == '$' && strings.HasPrefix(query[i:], "$$"):
+			if end := strings.Index(query[i+2:], "$$"); end >= 0 {
+				previousToken = "$$"
+				i += end + 4
+			} else {
+				i = len(query)
 			}
 		case c == '/' && strings.HasPrefix(query[i:], "/*"):
 			if j := strings.Index(query[i+2:], "*/"); j >= 0 {
@@ -276,19 +290,44 @@ func topLevelLimits(query string) []sqlLimit {
 			}
 		case c == '(':
 			depth++
+			previousToken = "("
 			i++
 		case c == ')':
 			depth--
+			previousToken = ")"
+			i++
+		case trinoSyntax && c == '.' && strings.HasSuffix(query[:i], previousToken) && trinoDecimalInteger.MatchString(previousToken):
+			// Keep a trailing decimal point with its literal, as in SELECT 1.
+			previousToken = query[i-len(previousToken) : i+1]
+			i++
+		case c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f':
 			i++
 		default:
 			if depth == 0 && (i == 0 || !isSQLWordByte(query[i-1])) {
-				if m := limitCountRe.FindStringSubmatchIndex(query[i:]); m != nil {
-					limits = append(limits, sqlLimit{clause: i, start: i + m[2], end: i + m[3]})
+				if m := clausePattern.FindStringSubmatchIndex(query[i:]); m != nil &&
+					(!trinoSyntax || trinoLimitMayFollow(previousToken)) {
+					limit := sqlLimit{clause: i, start: i, end: i}
+					for group := 2; group < len(m); group += 2 {
+						if m[group] >= 0 {
+							limit.start, limit.end = i+m[group], i+m[group+1]
+							break
+						}
+					}
+					limits = append(limits, limit)
 					i += m[1]
 					continue
 				}
 			}
-			i++
+			end := i + 1
+			if trinoSyntax {
+				if isSQLWordByte(c) {
+					for end < len(query) && query[end] != '$' && isSQLWordByte(query[end]) {
+						end++
+					}
+				}
+				previousToken = query[i:end]
+			}
+			i = end
 		}
 	}
 	return limits
@@ -393,4 +432,5 @@ const (
 	PostgresLegacyDatasourceType = "postgres"
 	MSSQLDatasourceType          = "mssql"
 	BigQueryDatasourceType       = "grafana-bigquery-datasource"
+	TrinoDatasourceType          = "trino-datasource"
 )

@@ -30,7 +30,7 @@ var (
 )
 
 type ListPrometheusMetricMetadataParams struct {
-	DatasourceUID  string `json:"datasourceUid" jsonschema:"required,description=The UID of the datasource to query"`
+	DatasourceUID  string `json:"datasourceUid,omitempty" jsonschema:"description=The UID of the datasource to query. Omit to use the only or default Prometheus datasource"`
 	Limit          int    `json:"limit" jsonschema:"default=10,description=The maximum number of metrics to return"`
 	LimitPerMetric int    `json:"limitPerMetric" jsonschema:"description=The maximum number of metrics to return per metric"`
 	Metric         string `json:"metric" jsonschema:"description=The metric to query"`
@@ -78,7 +78,7 @@ var ListPrometheusMetricMetadata = mcpgrafana.MustTool(
 )
 
 type QueryPrometheusParams struct {
-	DatasourceUID string `json:"datasourceUid" jsonschema:"required,description=The UID of the datasource to query"`
+	DatasourceUID string `json:"datasourceUid,omitempty" jsonschema:"description=The UID of the datasource to query. Omit to use the only or default Prometheus datasource"`
 	Expr          string `json:"expr" jsonschema:"required,description=The PromQL expression to query"`
 	StartTime     string `json:"startTime,omitempty" jsonschema:"description=The start time. Required if queryType is 'range'\\, ignored if queryType is 'instant' Supported formats are RFC3339 or relative to now (e.g. 'now'\\, 'now-1.5h'\\, 'now-2h45m'). Valid time units are 'ns'\\, 'us' (or 'µs')\\, 'ms'\\, 's'\\, 'm'\\, 'h'\\, 'd'."`
 	EndTime       string `json:"endTime,omitempty" jsonschema:"description=The end time (default: now). Supported formats are RFC3339 or relative to now (e.g. 'now'\\, 'now-1.5h'\\, 'now-2h45m'). Valid time units are 'ns'\\, 'us' (or 'µs')\\, 'ms'\\, 's'\\, 'm'\\, 'h'\\, 'd'."`
@@ -98,6 +98,9 @@ type QueryPrometheusResult struct {
 }
 
 func parseTime(timeStr string) (time.Time, error) {
+	if t, ok := parseUnixNanoBound(timeStr); ok {
+		return t, nil
+	}
 	tr := gtime.TimeRange{
 		From: timeStr,
 		Now:  time.Now(),
@@ -186,26 +189,16 @@ func queryPrometheusBackend(ctx context.Context, args QueryPrometheusParams) (mo
 		}
 		return backendErr
 	}
-	if err := guardPrometheusQuery(ctx, args.Expr, queryType, startTime, endTime, args.StepSeconds, func() promGuardDecision {
-		return assessPromCardinality(ctx, args.Expr, queryType, startTime, endTime, args.StepSeconds, func() (*prometheusBackend, error) {
-			if err := loadBackend(); err != nil {
-				return nil, err
-			}
-			b, ok := backend.(*prometheusBackend)
-			if !ok {
-				return nil, fmt.Errorf("backend does not support TSDB metadata")
-			}
-			return b, nil
-		})
-	}); err != nil {
-		return nil, nil, nil, err
-	}
-
-	window := time.Duration(0)
-	if !startTime.IsZero() && !endTime.IsZero() && endTime.After(startTime) {
-		window = endTime.Sub(startTime)
-	}
-	expr, err := enforcePromQL(ctx, args.Expr, window, args.StepSeconds)
+	expr, err := preparePrometheusExpression(ctx, args.Expr, queryType, startTime, endTime, promStepDuration(args.StepSeconds), func() (*prometheusBackend, error) {
+		if err := loadBackend(); err != nil {
+			return nil, err
+		}
+		b, ok := backend.(*prometheusBackend)
+		if !ok {
+			return nil, fmt.Errorf("backend does not support TSDB metadata")
+		}
+		return b, nil
+	})
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -216,6 +209,19 @@ func queryPrometheusBackend(ctx context.Context, args QueryPrometheusParams) (mo
 
 	result, warnings, err := backend.Query(ctx, expr, queryType, startTime, endTime, args.StepSeconds)
 	return result, warnings, backend, err
+}
+
+func preparePrometheusExpression(ctx context.Context, expr, queryType string, start, end time.Time, step time.Duration, backend func() (*prometheusBackend, error)) (string, error) {
+	if err := guardPrometheusQuery(ctx, expr, queryType, start, end, step, func() promGuardDecision {
+		return assessPromCardinality(ctx, expr, queryType, start, end, int(step/time.Second), backend)
+	}); err != nil {
+		return "", err
+	}
+	var window time.Duration
+	if !start.IsZero() && end.After(start) {
+		window = end.Sub(start)
+	}
+	return enforcePromQL(ctx, expr, window, int(step/time.Second))
 }
 
 // queryPrometheusWithHints wraps queryPrometheus and adds hints for empty results.
@@ -239,13 +245,7 @@ func queryPrometheusWithHints(ctx context.Context, args QueryPrometheusParams) (
 		if args.QueryType == "instant" {
 			probeStart = time.Time{}
 		}
-		response.Hints = GenerateEmptyResultHints(HintContext{
-			DatasourceType: "prometheus",
-			Query:          args.Expr,
-			StartTime:      startTime,
-			EndTime:        endTime,
-			Cause:          promEmptyCause(ctx, backend, args.Expr, probeStart, endTime, args.StepSeconds),
-		})
+		response.Hints = GenerateEmptyResultHints(HintContext{DatasourceType: "prometheus", Query: args.Expr, StartTime: startTime, EndTime: endTime, Cause: promEmptyCause(ctx, backend, args.Expr, probeStart, endTime, args.StepSeconds)})
 	}
 
 	return response, nil
@@ -322,6 +322,14 @@ const maxMetricsViewBytes = 1 << 20
 // queryPrometheusTool returns text and structured data shared by query and chart calls.
 func queryPrometheusTool(ctx context.Context, args QueryPrometheusParams) (*mcp.CallToolResult, error) {
 	args = withDefaultEndTime(args)
+	if args.DatasourceUID == "" {
+		// Resolve the datasource up front so the Explore link names it.
+		ds, err := resolvePromDatasource(ctx, "")
+		if err != nil {
+			return nil, fmt.Errorf("getting backend: %w", err)
+		}
+		args.DatasourceUID = ds.UID
+	}
 	if args.QueryType == "instant" {
 		// Pin the evaluation time before querying. Resolving "now" again when
 		// building the Explore link would include time spent in the datasource.
@@ -373,7 +381,7 @@ var QueryPrometheus = mcpgrafana.MustTool(
 const maxPrometheusMetricNames = 10_000
 
 type ListPrometheusMetricNamesParams struct {
-	DatasourceUID string `json:"datasourceUid" jsonschema:"required,description=The UID of the datasource to query"`
+	DatasourceUID string `json:"datasourceUid,omitempty" jsonschema:"description=The UID of the datasource to query. Omit to use the only or default Prometheus datasource"`
 	Regex         string `json:"regex" jsonschema:"description=The regex to match against the metric names"`
 	Limit         int    `json:"limit,omitempty" jsonschema:"default=10,description=The maximum number of results to return"`
 	Page          int    `json:"page,omitempty" jsonschema:"default=1,description=The page number to return"`
@@ -541,7 +549,7 @@ func (s Selector) Matches(lbls labels.Labels) (bool, error) {
 }
 
 type ListPrometheusLabelNamesParams struct {
-	DatasourceUID string     `json:"datasourceUid" jsonschema:"required,description=The UID of the datasource to query"`
+	DatasourceUID string     `json:"datasourceUid,omitempty" jsonschema:"description=The UID of the datasource to query. Omit to use the only or default Prometheus datasource"`
 	Matches       []Selector `json:"matches,omitempty" jsonschema:"description=Optionally\\, a list of label matchers to filter the results by"`
 	StartRFC3339  string     `json:"startRfc3339,omitempty" jsonschema:"description=Optionally\\, the start time of the time range to filter the results by. Supports RFC3339 or relative time (e.g. 'now-1h')"`
 	EndRFC3339    string     `json:"endRfc3339,omitempty" jsonschema:"description=Optionally\\, the end time of the time range to filter the results by. Supports RFC3339 or relative time (e.g. 'now')"`
@@ -600,7 +608,7 @@ var ListPrometheusLabelNames = mcpgrafana.MustTool(
 )
 
 type ListPrometheusLabelValuesParams struct {
-	DatasourceUID string     `json:"datasourceUid" jsonschema:"required,description=The UID of the datasource to query"`
+	DatasourceUID string     `json:"datasourceUid,omitempty" jsonschema:"description=The UID of the datasource to query. Omit to use the only or default Prometheus datasource"`
 	LabelName     string     `json:"labelName" jsonschema:"required,description=The name of the label to query"`
 	Matches       []Selector `json:"matches,omitempty" jsonschema:"description=Optionally\\, a list of selectors to filter the results by"`
 	StartRFC3339  string     `json:"startRfc3339,omitempty" jsonschema:"description=Optionally\\, the start time of the query. Supports RFC3339 or relative time (e.g. 'now-1h')"`
@@ -668,7 +676,7 @@ type PrometheusHistogramResult struct {
 
 // QueryPrometheusHistogramParams defines the parameters for querying histogram percentiles
 type QueryPrometheusHistogramParams struct {
-	DatasourceUID string  `json:"datasourceUid" jsonschema:"required,description=The UID of the Prometheus datasource"`
+	DatasourceUID string  `json:"datasourceUid,omitempty" jsonschema:"description=The UID of the Prometheus datasource. Omit to use the only or default Prometheus datasource"`
 	Metric        string  `json:"metric" jsonschema:"required,description=Base histogram metric name (without _bucket suffix)"`
 	Percentile    float64 `json:"percentile" jsonschema:"required,description=Percentile to calculate (e.g. 50\\, 90\\, 95\\, 99)"`
 	Labels        string  `json:"labels,omitempty" jsonschema:"description=Label selector (e.g. job=\"api\"\\, service=\"gateway\")"`

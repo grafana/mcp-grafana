@@ -187,7 +187,7 @@ describe('TraceViewer', () => {
     const user = userEvent.setup();
     const manySpans: TraceSpan[] = Array.from({ length: 12_000 }, (_, index) => ({
       id: `span-${index}`,
-      parentId: index === 0 ? 'span-1' : index === 1 ? 'span-0' : 'span-0',
+      parentId: index === 0 ? 'span-1' : 'span-0',
       name: `operation ${index}`,
       serviceName: `service-${index % 8}`,
       startTimeMs: index,
