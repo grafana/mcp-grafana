@@ -356,6 +356,7 @@ The following tools aren't registered when the flag is set:
 
 - Prometheus: `query_prometheus`, `query_prometheus_histogram`
 - Rendering: `render_grafana_app`
+- Data source queries: `query_datasource`, `save_chart`, `get_chart_options`
 - Loki: `query_loki_logs`, `query_loki_patterns` (`query_loki_stats` and `analyze_loki_labels` read the index rather than returning log content, so they stay registered)
 - Elasticsearch and OpenSearch, Quickwit: `query_elasticsearch`, `query_quickwit`
 - SQL data sources: `query_sql`, `query_influxdb`
@@ -369,9 +370,9 @@ The following tools aren't registered when the flag is set:
 - Database Observability: `list_dbo11y_instances`, `get_dbo11y_instance`, `get_dbo11y_instance_detail`, `list_dbo11y_top_queries`, `get_dbo11y_query_detail`, `list_dbo11y_recommendations`
 - Panels: `run_panel_query`
 
-The `elasticsearch`, `quickwit`, `influxdb`, `runpanelquery`, `azuremonitor`, `xray`, and `dbo11y` categories contain nothing else, so they expose no tools at all when queries are disabled. Sibling tools such as `list_prometheus_metric_names`, `list_loki_label_values`, `describe_sql_table`, `list_cloudwatch_metrics`, and `list_cloud_logging_projects` remain available.
+The `dsquery`, `elasticsearch`, `quickwit`, `influxdb`, `runpanelquery`, `azuremonitor`, `xray`, and `dbo11y` categories contain nothing else, so they expose no tools at all when queries are disabled. Sibling tools such as `list_prometheus_metric_names`, `list_loki_label_values`, `describe_sql_table`, `list_cloudwatch_metrics`, and `list_cloud_logging_projects` remain available.
 
-The flag gates the query tools and the `grafana_api_request` POST-to-`/api/ds/query` path, but doesn't police every route to a data source. In read-only mode, `grafana_api_request` allows POST to `/api/ds/query` only when query tools are enabled (same gate as the raw-SQL tools — blocked by `--disable-write` unless `--enable-query` overrides). `get_panel_image`, which renders a panel server-side, is unaffected.
+The flag doesn't police every route to a data source. `grafana_api_request` blocks POST to `/api/ds/query` only in read-only mode: with `--disable-write` it allows that path only when query tools are enabled (same gate as the raw-SQL tools: `--enable-query` lifts it, `--disable-query` keeps it closed). Without `--disable-write`, or with `--enable-write-tools=grafana_api_request`, it can still POST to `/api/ds/query`; use `--disable-api` to remove it. `get_panel_image`, which renders a panel server-side, is unaffected.
 
 ### Query execution and read-only mode
 

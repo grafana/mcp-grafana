@@ -797,6 +797,11 @@ When `--disable-query` is enabled, the following tools are not registered:
 **Rendering Tools:**
 - `render_grafana_app`
 
+**Data Source Query Tools:**
+- `query_datasource`
+- `save_chart`
+- `get_chart_options`
+
 **Loki Tools:**
 - `query_loki_logs`
 - `query_loki_patterns`
@@ -856,9 +861,9 @@ When `--disable-query` is enabled, the following tools are not registered:
 **Run Panel Query Tools:**
 - `run_panel_query`
 
-The `elasticsearch`, `quickwit`, `influxdb`, `runpanelquery`, `azuremonitor`, `xray`, and `dbo11y` categories contain nothing else, so they register no tools at all when queries are disabled. The sibling tools in every other category — `list_prometheus_metric_names`, `list_loki_label_values`, `describe_sql_table`, `list_cloudwatch_metrics`, `list_cloud_logging_projects`, and so on — remain available.
+The `dsquery`, `elasticsearch`, `quickwit`, `influxdb`, `runpanelquery`, `azuremonitor`, `xray`, and `dbo11y` categories contain nothing else, so they register no tools at all when queries are disabled. The sibling tools in every other category — `list_prometheus_metric_names`, `list_loki_label_values`, `describe_sql_table`, `list_cloudwatch_metrics`, `list_cloud_logging_projects`, and so on — remain available.
 
-Note that `--disable-query` gates the query tools and the `grafana_api_request` POST-to-`/api/ds/query` path, but does not police every route to a datasource. In read-only mode, `grafana_api_request` allows POST to `/api/ds/query` only when query tools are enabled (same gate as the raw-SQL tools — blocked by `--disable-write` unless `--enable-query` overrides). `get_panel_image`, which renders a panel server-side, is unaffected.
+Note that `--disable-query` does not police every route to a datasource. `grafana_api_request` blocks POST to `/api/ds/query` only in read-only mode: with `--disable-write` it allows that path only when query tools are enabled (same gate as the raw-SQL tools: `--enable-query` lifts it, `--disable-query` keeps it closed). Without `--disable-write`, or with `--enable-write-tools=grafana_api_request`, it can still POST to `/api/ds/query`; use `--disable-api` to remove it. `get_panel_image`, which renders a panel server-side, is unaffected.
 
 **Client TLS Configuration (for Grafana connections):**
 - `--tls-cert-file`: Path to TLS certificate file for client authentication

@@ -108,6 +108,46 @@ func TestDocsToolTableListsRegisteredTools(t *testing.T) {
 	assert.ElementsMatch(t, registered, documented, "docs/sources/reference/mcp-tools-table.md is out of sync with the registered tools")
 }
 
+// TestDisableQueryDocsListRemovedTools keeps both --disable-query tool lists
+// in step with the tools the flag removes.
+func TestDisableQueryDocsListRemovedTools(t *testing.T) {
+	kept := listAllCategoryTools(t, disabledTools{query: true})
+	var removed []string
+	for name := range listAllCategoryTools(t, disabledTools{}) {
+		if kept[name] == nil {
+			removed = append(removed, name)
+		}
+	}
+
+	docs := []struct{ path, start, end string }{
+		{readmePath, "When `--disable-query` is enabled, the following tools", "The `dsquery`"},
+		{"../../docs/sources/configure/command-line-flags.md", "The following tools aren't registered when the flag is set", "The `dsquery`"},
+	}
+	for _, doc := range docs {
+		raw, err := os.ReadFile(doc.path)
+		require.NoError(t, err)
+		_, section, ok := strings.Cut(string(raw), doc.start)
+		require.True(t, ok, "%s: list not found", doc.path)
+		section, _, ok = strings.Cut(section, doc.end)
+		require.True(t, ok, "%s: end of list not found", doc.path)
+
+		var listed []string
+		for _, line := range strings.Split(section, "\n") {
+			if !strings.HasPrefix(line, "- ") {
+				continue
+			}
+			// A trailing "(...)" names tools that stay registered.
+			line, _, _ = strings.Cut(line, " (")
+			for i, part := range strings.Split(line, "`") {
+				if i%2 == 1 {
+					listed = append(listed, part)
+				}
+			}
+		}
+		assert.ElementsMatch(t, removed, listed, "%s: --disable-query tool list is out of date", doc.path)
+	}
+}
+
 // splitTableRow splits a markdown table row into trimmed cells, leaving
 // escaped pipes (\|) inside their cell.
 func splitTableRow(line string) []string {
