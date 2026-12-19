@@ -193,7 +193,6 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 	// and the interval variables set to "auto" for the query's time range.
 	interp := newDashboardInterpolator(db, params.Variables)
 	interp.resolveAutoIntervals(db, params.Start, params.End)
-	templateVariables := interp.values
 	referenceDatasource := panelData.DatasourceUID
 	if params.DsUID != "" {
 		referenceDatasource = params.DsUID
@@ -346,12 +345,12 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 	case "clickhouse":
 		results, err = executeClickHouseQuery(ctx, datasourceUID, query, params.Start, params.End)
 	case "cloudwatch":
-		results, target, err = executeCloudWatchPanelQuery(ctx, datasourceUID, panelData, params.Start, params.End, templateVariables)
+		results, target, err = executeCloudWatchPanelQuery(ctx, datasourceUID, panelData, params.Start, params.End, interp)
 	case "infinity":
 		// Pass the resolved type through, so a renamed or forked plugin ID reaches Grafana as declared.
-		results, target, err = executeInfinityPanelQuery(ctx, datasourceUID, datasourceType, panelData, params.Start, params.End, templateVariables)
+		results, target, err = executeInfinityPanelQuery(ctx, datasourceUID, datasourceType, panelData, params.Start, params.End, interp)
 	case Neo4jDatasourceType:
-		results, target, err = executeStructuredPanelQuery(ctx, datasourceUID, Neo4jDatasourceType, panelData, params.Start, params.End, templateVariables)
+		results, target, err = executeStructuredPanelQuery(ctx, datasourceUID, Neo4jDatasourceType, panelData, params.Start, params.End, interp)
 		if err == nil {
 			// Report the Cypher that ran, with macros substituted as well as variables.
 			query = safeString(target, "cypherQuery")
@@ -370,16 +369,16 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 	case "influxdb":
 		results, err = executeInfluxDBQuery(ctx, datasourceUID, panelData, query, params.Start, params.End)
 	case "bigquery":
-		results, err = executeSQLPanelQuery(ctx, datasourceUID, panelData, query, params.Start, params.End, templateVariables, sqldialect.BigQueryDatasourceType)
+		results, err = executeSQLPanelQuery(ctx, datasourceUID, panelData, query, params.Start, params.End, interp, sqldialect.BigQueryDatasourceType)
 	case "mysql":
-		results, err = executeSQLPanelQuery(ctx, datasourceUID, panelData, query, params.Start, params.End, templateVariables, sqldialect.MySQLDatasourceType)
+		results, err = executeSQLPanelQuery(ctx, datasourceUID, panelData, query, params.Start, params.End, interp, sqldialect.MySQLDatasourceType)
 	case "mssql":
-		results, err = executeSQLPanelQuery(ctx, datasourceUID, panelData, query, params.Start, params.End, templateVariables, sqldialect.MSSQLDatasourceType)
+		results, err = executeSQLPanelQuery(ctx, datasourceUID, panelData, query, params.Start, params.End, interp, sqldialect.MSSQLDatasourceType)
 	case "postgres":
 		// PostgreSQL exposes two datasource identifiers (grafana-postgresql-datasource
 		// and the legacy postgres); pass the resolved type through so the datasource
 		// object sent to Grafana matches what the panel actually declared.
-		results, err = executeSQLPanelQuery(ctx, datasourceUID, panelData, query, params.Start, params.End, templateVariables, datasourceType)
+		results, err = executeSQLPanelQuery(ctx, datasourceUID, panelData, query, params.Start, params.End, interp, datasourceType)
 	default:
 		return nil, fmt.Errorf("datasource type '%s' is not supported by run_panel_query; use the native query tool (e.g. query_prometheus, query_loki_logs, query_sql, query_cloudwatch, query_influxdb) directly", datasourceType)
 	}
@@ -673,7 +672,7 @@ func executeClickHouseQuery(ctx context.Context, datasourceUID, query, start, en
 }
 
 // executeCloudWatchPanelQuery runs a CloudWatch query using Grafana's /api/ds/query endpoint
-func executeCloudWatchPanelQuery(ctx context.Context, datasourceUID string, panelData *panelInfo, start, end string, variables templateVariableValues) (interface{}, map[string]interface{}, error) {
+func executeCloudWatchPanelQuery(ctx context.Context, datasourceUID string, panelData *panelInfo, start, end string, interp *variableInterpolator) (interface{}, map[string]interface{}, error) {
 	if panelData == nil || panelData.RawTarget == nil {
 		return nil, nil, fmt.Errorf("cloudwatch panel target not available")
 	}
@@ -685,14 +684,14 @@ func executeCloudWatchPanelQuery(ctx context.Context, datasourceUID string, pane
 		}
 	}
 
-	return executeStructuredPanelQuery(ctx, datasourceUID, "cloudwatch", panelData, start, end, variables)
+	return executeStructuredPanelQuery(ctx, datasourceUID, "cloudwatch", panelData, start, end, interp)
 }
 
 // executeStructuredPanelQuery runs a structured panel target (CloudWatch, Infinity) through
 // Grafana's /api/ds/query endpoint. Template variables and Grafana macros are substituted in
 // every string field of a deep copy of the target, the datasource is set to the resolved UID
 // and type, and refId defaults to "A". The substituted target is returned with the responses.
-func executeStructuredPanelQuery(ctx context.Context, datasourceUID, datasourceType string, panelData *panelInfo, start, end string, variables templateVariableValues) (interface{}, map[string]interface{}, error) {
+func executeStructuredPanelQuery(ctx context.Context, datasourceUID, datasourceType string, panelData *panelInfo, start, end string, interp *variableInterpolator) (interface{}, map[string]interface{}, error) {
 	if panelData == nil || panelData.RawTarget == nil {
 		return nil, nil, fmt.Errorf("panel target not available")
 	}
@@ -707,7 +706,6 @@ func executeStructuredPanelQuery(ctx context.Context, datasourceUID, datasourceT
 	}
 
 	// Macros first, so a variable value that looks like a macro stays literal.
-	interp := newVariableInterpolator(variables, nil)
 	target := mapStrings(panelData.RawTarget, func(s string) string {
 		return interp.interpolate(substituteStructuredTargetMacros(s, startTime, endTime, panelData.Interval))
 	}).(map[string]interface{})
@@ -827,14 +825,14 @@ func infinityBackendQueryError(target map[string]interface{}) error {
 // endpoint. The target is sent as saved (URL, root_selector, parser, headers, ...) with
 // template variables and Grafana macros substituted, so the plugin backend does the fetch
 // and the parsing.
-func executeInfinityPanelQuery(ctx context.Context, datasourceUID, datasourceType string, panelData *panelInfo, start, end string, variables templateVariableValues) (interface{}, map[string]interface{}, error) {
+func executeInfinityPanelQuery(ctx context.Context, datasourceUID, datasourceType string, panelData *panelInfo, start, end string, interp *variableInterpolator) (interface{}, map[string]interface{}, error) {
 	if panelData == nil || panelData.RawTarget == nil {
 		return nil, nil, fmt.Errorf("infinity panel target not available")
 	}
 	if err := infinityBackendQueryError(panelData.RawTarget); err != nil {
 		return nil, nil, err
 	}
-	return executeStructuredPanelQuery(ctx, datasourceUID, datasourceType, panelData, start, end, variables)
+	return executeStructuredPanelQuery(ctx, datasourceUID, datasourceType, panelData, start, end, interp)
 }
 
 // Neo4jDatasourceType is the plugin ID of the Neo4j datasource (kniepdennis-neo4j-datasource),
@@ -943,7 +941,7 @@ func defaultSQLFormat(datasourceType string) interface{} {
 // panel's raw target is preserved so datasource-specific fields (BigQuery's location,
 // project and dataset, for example) reach the backend; only rawSql, datasource, refId
 // and format are overridden.
-func executeSQLPanelQuery(ctx context.Context, datasourceUID string, panelData *panelInfo, query, start, end string, variables templateVariableValues, datasourceType string) (*sqldialect.SQLQueryResult, error) {
+func executeSQLPanelQuery(ctx context.Context, datasourceUID string, panelData *panelInfo, query, start, end string, interp *variableInterpolator, datasourceType string) (*sqldialect.SQLQueryResult, error) {
 	if panelData == nil || panelData.RawTarget == nil {
 		return nil, fmt.Errorf("SQL panel target not available")
 	}
@@ -959,7 +957,7 @@ func executeSQLPanelQuery(ctx context.Context, datasourceUID string, panelData *
 	}
 
 	// Deep copy the raw target and substitute variables in its fields (e.g. location).
-	target := newVariableInterpolator(variables, nil).interpolateTarget(panelData.RawTarget)
+	target := interp.interpolateTarget(panelData.RawTarget)
 
 	// Override the SQL with the fully-processed query and ensure required fields are set.
 	target["rawSql"] = query

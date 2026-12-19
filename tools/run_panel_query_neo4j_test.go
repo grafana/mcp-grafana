@@ -126,7 +126,7 @@ func TestExecuteStructuredPanelQuery_Neo4j(t *testing.T) {
 	require.NoError(t, err)
 
 	variables := templateVariableValues{"system": {"ad"}}
-	results, target, err := executeStructuredPanelQuery(ctx, "neo4j", Neo4jDatasourceType, info, "2024-01-15T10:00:00Z", "2024-01-15T11:00:00Z", variables)
+	results, target, err := executeStructuredPanelQuery(ctx, "neo4j", Neo4jDatasourceType, info, "2024-01-15T10:00:00Z", "2024-01-15T11:00:00Z", newVariableInterpolator(variables, nil))
 	require.NoError(t, err)
 	assert.NotNil(t, results)
 	want := "MATCH (e:Event {system: 'ad'}) WHERE e.ts > 1705312800000 AND e.ts < 1705316400000 RETURN e"

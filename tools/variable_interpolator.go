@@ -65,7 +65,8 @@ func newDashboardInterpolator(db map[string]interface{}, overrides map[string]st
 	return v
 }
 
-// customAllValues returns the custom all value of each variable that has one.
+// customAllValues returns the custom all value of each variable that has one
+// and includes All: Grafana replaces an All selection without include All.
 // Datasource variables are left out: they fall back to the default datasource,
 // and an all value is not a datasource UID.
 func customAllValues(db map[string]interface{}) map[string]string {
@@ -73,6 +74,9 @@ func customAllValues(db map[string]interface{}) map[string]string {
 	for _, item := range safeArray(safeObject(db, "templating"), "list") {
 		variable, ok := item.(map[string]interface{})
 		if !ok || safeString(variable, "type") == "datasource" {
+			continue
+		}
+		if includeAll, _ := variable["includeAll"].(bool); !includeAll {
 			continue
 		}
 		if value := safeString(variable, "allValue"); value != "" {
@@ -189,7 +193,7 @@ func (v *variableInterpolator) interpolateTarget(target map[string]interface{}) 
 }
 
 func (v *variableInterpolator) substitute(s string, f datasourceFormat) string {
-	if v.pattern == nil {
+	if v == nil || v.pattern == nil {
 		return s
 	}
 	matches := v.pattern.FindAllStringSubmatchIndex(s, -1)
