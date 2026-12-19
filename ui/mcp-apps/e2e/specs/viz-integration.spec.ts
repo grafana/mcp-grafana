@@ -82,11 +82,32 @@ test('time picker sends range through bridge and updates model context (refresh.
   await rendered(app);
   await expect(app.getByRole('button', { name: 'Refresh', exact: true })).toBeEnabled();
   await expect.poll(() => events(page, 'model-context')).toContainEqual({ content: [{ type: 'text', text:
-    `The Grafana App shows a timeseries chart of data source ${args.datasourceUid}.\n` +
-    'Time range of the arguments: now-6h to now.\n' +
-    `Time range of the data: ${new Date(result.data.range.from).toISOString()} to ${new Date(result.data.range.to).toISOString()}.\n` +
-    'State: ready.',
+    expect.stringContaining(
+      `The Grafana App shows a timeseries chart of data source ${args.datasourceUid}.\n` +
+      'Time range of the arguments: now-6h to now.\n' +
+      `Time range of the data: ${new Date(result.data.range.from).toISOString()} to ${new Date(result.data.range.to).toISOString()}.\n` +
+      'State: ready.\n',
+    ),
   }] });
+  const context = (await events(page, 'model-context')).at(-1) as { content: Array<{ text: string }> };
+  // state.53: the chart report follows the text of state.15.
+  expect(context.content[0].text).toMatch(/\nOptions: \{/);
+  expect(context.content[0].text).toContain('\nLegend: ');
+  expect(context.content[0].text).toContain('\nSeries: ');
+});
+
+test('the model context of a ready chart has the chart report after a time range refresh (state.53)', async ({ page }) => {
+  await page.goto('/');
+  const app = appFrame(page);
+  await rendered(app);
+  await app.getByTestId('data-testid TimePicker Open Button').click();
+  await app.getByText('6 hours', { exact: true }).click();
+  await expect(app.getByText('Refreshed request rate')).toBeVisible();
+  await rendered(app);
+  await expect.poll(async () => {
+    const last = (await events(page, 'model-context')).at(-1) as { content?: Array<{ text: string }> } | undefined;
+    return last?.content?.[0]?.text ?? '';
+  }).toMatch(/State: ready\.\nOptions: \{/);
 });
 
 test('a saved view returns after a remount with no tool call, and the model learns its range (#1845)', async ({ page }) => {

@@ -207,6 +207,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
         <RendererView
           spec={spec}
           load={host.loadRenderer}
+          host={host}
           onLoadError={setLoadFailure}
           // Read when the Renderer draws: the load waits for the handshake, so serverTools is known by then. With no
           // server tool calls a refresh cannot run, so the Renderer shows no Refresh or time picker (refresh.1).
@@ -276,6 +277,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
 function RendererView({
   spec,
   load,
+  host,
   onLoadError,
   refresh,
   message,
@@ -289,6 +291,7 @@ function RendererView({
 }: {
   spec: VizSpec;
   load: () => Promise<Renderer>;
+  host: AppHostState;
   onLoadError: (message: string) => void;
   refresh: () => ((request: RefreshRequest) => Promise<{ error: string } | undefined>) | undefined;
   /** Read when the Renderer draws, as refresh. With none, the Renderer shows no Ask in chat (state.20). */
@@ -341,6 +344,9 @@ function RendererView({
               toolbarStart,
               toolbarEnd,
             });
+            const drawn = handle.current;
+            // A mock handle in a unit test can have no toReport; then the context has no chart report.
+            if (typeof drawn.toReport === 'function') host.setVizChartReport(() => drawn.toReport());
           } catch (cause) {
             fail(cause);
           }
@@ -354,6 +360,7 @@ function RendererView({
       );
     return () => {
       destroyed = true;
+      host.setVizChartReport(undefined);
       handle.current?.destroy();
       handle.current = null;
     };
@@ -366,8 +373,51 @@ function RendererView({
     } catch (cause) {
       fail(cause);
     }
+    // After a pick or a refresh the Renderer draws again. The chart report is of that draw (state.53).
+    void waitForVizDraw(el.current).then(() => host.noteVizDrawn());
   }, [spec]);
 
   if (failure) throw failure;
   return <div ref={el} className={rendererClass} data-testid="viz-renderer" />;
+}
+
+const FINAL_VIZ_STATES = new Set(['ready', 'no-data', 'error']);
+
+/**
+ * Resolves when the draw after update is complete. A mock Renderer in a unit test sets no data-viz-state, so this
+ * resolves at once. A real Renderer sets rendering first, then a final state (state.1).
+ */
+function waitForVizDraw(el: HTMLElement | null): Promise<void> {
+  if (!el) return Promise.resolve();
+  return Promise.resolve().then(
+    () =>
+      new Promise((resolve) => {
+        const state = () => el.getAttribute('data-viz-state');
+        if (!state()) {
+          resolve();
+          return;
+        }
+        let sawRendering = state() === 'rendering';
+        const done = () => {
+          const current = state();
+          if (current === 'rendering') sawRendering = true;
+          return sawRendering && FINAL_VIZ_STATES.has(current ?? '');
+        };
+        if (done()) {
+          resolve();
+          return;
+        }
+        const observer = new MutationObserver(() => {
+          if (done()) {
+            observer.disconnect();
+            resolve();
+          }
+        });
+        observer.observe(el, { attributes: true, attributeFilter: ['data-viz-state'] });
+        window.setTimeout(() => {
+          observer.disconnect();
+          resolve();
+        }, 2000);
+      }),
+  );
 }
