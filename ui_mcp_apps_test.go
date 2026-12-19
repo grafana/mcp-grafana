@@ -83,8 +83,9 @@ func TestMCPAppResources(t *testing.T) {
 	}
 }
 
-// maxVizRendererSize caps the Renderer resource below 4 MiB, a size limit a host may set on one resource (#1589).
-const maxVizRendererSize = 4 << 20
+// maxVizRendererSize caps the Renderer resource below 4.5 MiB (#1589, #1616). Renderer v0.27.0 plus inline
+// third-party license notices brings dist/viz-renderer.js to ~4.35 MB.
+const maxVizRendererSize = 9 << 19
 
 // maxGrafanaAppSize caps app.html at 1.5 MiB. It is about 1.3 MB without the Renderer, so a Renderer that is bundled
 // into it again (3.7 MB) fails here (#1589).
@@ -180,5 +181,30 @@ func TestVizRendererTool(t *testing.T) {
 		tools := listTools(t, &mcp.ClientCapabilities{})
 		require.Contains(t, tools, "other")
 		require.NotContains(t, tools, vizRendererToolName)
+	})
+}
+
+func TestEmbeddedBundlesCarryThirdPartyLicenseNotices(t *testing.T) {
+	t.Run("app.html", func(t *testing.T) {
+		require.Contains(t, grafanaAppHTML, "Third-party license notices")
+		require.Contains(t, grafanaAppHTML, "react@")
+		require.Contains(t, grafanaAppHTML, "@modelcontextprotocol/ext-apps@")
+		require.Contains(t, grafanaAppHTML, "MIT License")
+		require.Contains(t, grafanaAppHTML, "@fontsource/inter@")
+		require.Contains(t, grafanaAppHTML, "SIL OPEN FONT LICENSE")
+	})
+
+	t.Run("viz-renderer.js", func(t *testing.T) {
+		require.Contains(t, vizRendererJS, "Third-party license notices")
+		require.Contains(t, vizRendererJS, "echarts@")
+		require.Contains(t, vizRendererJS, "Apache ECharts")
+		require.Contains(t, vizRendererJS, "Apache License")
+		require.Contains(t, vizRendererJS, "topojson-client")
+		require.Contains(t, vizRendererJS, "@grafana/ui@")
+	})
+
+	t.Run("panel-viewer mcp-app.html", func(t *testing.T) {
+		require.Contains(t, panelViewerAppHTML, "Third-party license notices")
+		require.Contains(t, panelViewerAppHTML, "@modelcontextprotocol/ext-apps@")
 	})
 }

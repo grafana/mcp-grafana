@@ -3,6 +3,8 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
+// @ts-expect-error shared plain-ESM build helper outside package root
+import { bundleLicenseNotices } from '../licenseNotices.mjs';
 import { iconCacheGuard, sharedModulesPlugin } from './sharedModules.config';
 import { VIZ_RENDERER_HASH_FILE, vizRendererUri } from './vizRenderer.config';
 
@@ -23,7 +25,7 @@ export function appBuildConfig(entry: string) {
   return defineConfig({
     base: './',
     define: { __VIZ_RENDERER_URI__: JSON.stringify(vizRendererUriFromBuild()) },
-    plugins: [sharedModulesPlugin(), iconCacheGuard(), viteSingleFile()],
+    plugins: [sharedModulesPlugin(), iconCacheGuard(), bundleLicenseNotices({ resolveFrom: resolve(packageRoot, 'package.json'), extraPackages: ['@fontsource/inter'] }), viteSingleFile()],
     root: resolve(packageRoot, 'app'),
     build: {
       // MCP hosts read this app as one text resource. Force every font, image,
