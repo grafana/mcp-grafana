@@ -96,8 +96,8 @@ func TestAppProtocolDiscovery(t *testing.T) {
 	}
 	ui, ok := chart.Meta["ui"].(map[string]any)
 	require.True(t, ok)
-	assert.Equal(t, mcpgrafana.GrafanaAppResourceURI, ui["resourceUri"])
-	resource, err := c.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: mcpgrafana.GrafanaAppResourceURI})
+	assert.Equal(t, mcpgrafana.GrafanaAppURI, ui["resourceUri"])
+	resource, err := c.ReadResource(t.Context(), &mcp.ReadResourceParams{URI: mcpgrafana.GrafanaAppURI})
 	require.NoError(t, err)
 	require.Len(t, resource.Contents, 1)
 	assert.Equal(t, "text/html;profile=mcp-app", resource.Contents[0].MIMEType)

@@ -35,6 +35,29 @@ const policy = params.get('policy');
 const olderRendererUri = 'ui://grafana/viz-renderer-0000000000000000.js';
 const cachedAllowed = new Set(catalog.tools.map((tool: any) => tool._meta?.ui?.resourceUri)
   .map((uri: string | undefined) => uri?.replace(/^ui:\/\/grafana\/viz-renderer-[0-9a-f]+\.js$/, olderRendererUri)));
+// The App URI that render_grafana_app declares. A host opens the view at that URI, which holds a
+// hash of app.html and so changes with each build (#1705).
+const appUri: string = catalog.tools.find((tool: any) => tool.name === 'render_grafana_app')
+  ?._meta?.ui?.resourceUri ?? 'ui://grafana/app.html';
+// A host that caches App resources by URI (#1705). app-cache=stale seeds that cache with the App of
+// an older build at the fixed URI that older builds declared: the current App with another hash in
+// its Renderer URI, which the server no longer serves. Reading through the cache hits that entry
+// only if the tool still declares the fixed URI.
+const appCache = new Map<string, any>();
+if (params.get('app-cache') === 'stale') {
+  const current = await read('ui://grafana/app.html');
+  const text: string = current.contents[0].text;
+  appCache.set('ui://grafana/app.html', { ...current, contents: [{ ...current.contents[0],
+    text: text.replace(/ui:\/\/grafana\/viz-renderer-[0-9a-f]+\.js/g, olderRendererUri) }] });
+}
+const readApp = async (uri: string) => {
+  const cached = appCache.get(uri);
+  if (cached) { record('app-cache-hit', uri); return cached; }
+  record('app-cache-miss', uri);
+  const resource = await read(uri);
+  appCache.set(uri, resource);
+  return resource;
+};
 // Tools of the App alone: _meta.ui.visibility has "app" and not "model". A host of MCP Apps hides
 // them from the model (#1662).
 const appOnly = new Set(catalog.tools.filter((tool: any) => {
@@ -143,7 +166,7 @@ if (requestedTool) {
   const resource = resourceUri ? await read(resourceUri) : undefined;
   record('view-skipped', { uri: resourceUri, mimeType: resource?.contents[0]?.mimeType });
 } else {
-  const bridge = await openView(await read(scenario.startsWith('panel') ? 'ui://mcp-grafana/panel-viewer.html' : 'ui://grafana/app.html'));
+  const bridge = await openView(scenario.startsWith('panel') ? await read('ui://mcp-grafana/panel-viewer.html') : await readApp(appUri));
   await deliverScenario(bridge, params, callGo);
   record('result-delivered', scenario);
 }

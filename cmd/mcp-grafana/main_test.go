@@ -2716,6 +2716,8 @@ func TestResourceKindsFollowToolCategories(t *testing.T) {
 	const (
 		datasources = "grafana://datasources/{uid}"
 		incidents   = "grafana://irm/incidents/{id}"
+		// The App URI of other builds (#1705). RegisterAppResources adds it whatever the categories.
+		olderApps = "ui://grafana/app-{hash}.html"
 	)
 	for _, tc := range []struct {
 		name   string
@@ -2737,7 +2739,7 @@ func TestResourceKindsFollowToolCategories(t *testing.T) {
 			for _, rt := range result.ResourceTemplates {
 				got = append(got, rt.URITemplate)
 			}
-			assert.ElementsMatch(t, tc.want, got)
+			assert.ElementsMatch(t, append(tc.want, olderApps), got)
 		})
 	}
 }

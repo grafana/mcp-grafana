@@ -56,7 +56,7 @@ func TestExplicitAppRegistration(t *testing.T) {
 				return
 			}
 			require.NotNil(t, renderer)
-			require.Equal(t, mcpgrafana.GrafanaAppResourceURI, renderer.Meta["ui"].(map[string]any)["resourceUri"])
+			require.Equal(t, mcpgrafana.GrafanaAppURI, renderer.Meta["ui"].(map[string]any)["resourceUri"])
 			var schema struct {
 				Properties map[string]struct {
 					Enum []string `json:"enum"`
