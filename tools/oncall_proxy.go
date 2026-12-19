@@ -475,6 +475,7 @@ func proxyGetCurrentOnCallUsers(ctx context.Context, scheduleID string) (*Curren
 		internal, err := fetchOne[onCallUserInternal](ctx, client, proxyUsersPath, userID)
 		if err != nil {
 			mcpgrafana.LoggerFromContext(ctx).Warn("Failed to fetch on-call user", "user_id", userID, "error", err)
+			result.UnresolvedUserIDs = append(result.UnresolvedUserIDs, userID)
 			continue
 		}
 		result.Users = append(result.Users, internal.toOnCallUser())

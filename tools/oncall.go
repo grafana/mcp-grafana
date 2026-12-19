@@ -275,6 +275,8 @@ type CurrentOnCallUsers struct {
 	ScheduleID   string        `json:"scheduleId" jsonschema:"description=The ID of the schedule"`
 	ScheduleName string        `json:"scheduleName" jsonschema:"description=The name of the schedule"`
 	Users        []*OnCallUser `json:"users" jsonschema:"description=List of users currently on call"`
+	// Lookups can fail (403, 404, timeout); the user is still on call.
+	UnresolvedUserIDs []string `json:"unresolvedUserIds,omitempty" jsonschema:"description=IDs of users on call whose details could not be fetched, so they are missing from users"`
 }
 
 type GetCurrentOnCallUsersParams struct {
@@ -314,6 +316,7 @@ func amixrGetCurrentOnCallUsers(ctx context.Context, scheduleID string) (*Curren
 	for _, userID := range schedule.OnCallNow {
 		user, _, err := userService.GetUser(userID, &aapi.GetUserOptions{})
 		if err != nil {
+			result.UnresolvedUserIDs = append(result.UnresolvedUserIDs, userID)
 			continue
 		}
 		result.Users = append(result.Users, &OnCallUser{
