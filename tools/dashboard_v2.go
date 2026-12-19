@@ -455,7 +455,7 @@ func templatingV1FromV2(spec map[string]interface{}) map[string]interface{} {
 		}
 
 		variable := map[string]interface{}{}
-		for _, key := range []string{"name", "current", "query", "multi", "includeAll", "auto", "auto_min", "auto_count"} {
+		for _, key := range []string{"name", "current", "query", "multi", "includeAll", "allValue", "auto", "auto_min", "auto_count"} {
 			if val, ok := vspec[key]; ok {
 				variable[key] = val
 			}

@@ -84,7 +84,7 @@ func TestExecuteInfinityPanelQuery(t *testing.T) {
 	require.NoError(t, err)
 
 	variables := templateVariableValues{"account": {"astratech"}}
-	results, target, err := executeInfinityPanelQuery(ctx, "netbox-infinity", InfinityDatasourceType, info, "now-1h", "now", variables)
+	results, target, err := executeInfinityPanelQuery(ctx, "netbox-infinity", InfinityDatasourceType, info, "now-1h", "now", newVariableInterpolator(variables, nil))
 	require.NoError(t, err)
 	assert.NotNil(t, results)
 	assert.Equal(t, "/api/virtualization/virtual-machines/?cf_instance_name=astratech&limit=100", target["url"], "substituted target is returned")
