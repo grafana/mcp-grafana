@@ -716,17 +716,20 @@ func queryPrometheusHistogram(ctx context.Context, args QueryPrometheusHistogram
 		labelSelector = args.Labels
 	}
 
+	// Accept the series name, as list_prometheus_metric_names returns it
+	metric := strings.TrimSuffix(args.Metric, "_bucket")
+
 	// Build the PromQL expression for histogram_quantile
 	var expr string
 	if labelSelector != "" {
 		expr = fmt.Sprintf(
 			"histogram_quantile(%g, sum(rate(%s_bucket{%s}[%s])) by (le))",
-			quantile, args.Metric, labelSelector, rateInterval,
+			quantile, metric, labelSelector, rateInterval,
 		)
 	} else {
 		expr = fmt.Sprintf(
 			"histogram_quantile(%g, sum(rate(%s_bucket[%s])) by (le))",
-			quantile, args.Metric, rateInterval,
+			quantile, metric, rateInterval,
 		)
 	}
 
