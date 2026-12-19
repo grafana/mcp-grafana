@@ -2,6 +2,7 @@ package tools
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"sort"
 	"strings"
@@ -28,6 +29,7 @@ type variableInterpolator struct {
 	multi      map[string]bool   // multi-value variables
 	includeAll map[string]bool   // include-All variables
 	all        map[string]bool   // variables set to All
+	allValues  map[string]string // custom all values of the variables set to All
 	warnings   map[string]string // variables set to All or without a value, by name
 	pattern    *regexp.Regexp    // nil when there is nothing to substitute
 }
@@ -37,14 +39,47 @@ type variableInterpolator struct {
 // caller's overrides, which replace a variable's selection with one value.
 func newDashboardInterpolator(db map[string]interface{}, overrides map[string]string) *variableInterpolator {
 	values := extractTemplateVariableValues(db)
+	customAll := customAllValues(db)
+	overrides = maps.Clone(overrides)
 	for name, value := range overrides {
+		if custom, ok := customAll[name]; ok && value == custom {
+			// Grafana reads a variable's custom all value in a URL as All.
+			overrides[name] = "$__all"
+		}
 		values[name] = []string{value}
+	}
+	warnings, all := allTemplateSelectionWarnings(db, overrides, values)
+	allValues := make(map[string]string)
+	for name := range all {
+		// A custom all value replaces the options, so nothing is missing.
+		if custom, ok := customAll[name]; ok {
+			values[name] = []string{custom}
+			allValues[name] = custom
+			delete(warnings, name)
+		}
 	}
 	multi, includeAll := multiValueTemplateVariables(db)
 	v := newVariableInterpolator(values, multi)
 	v.includeAll = includeAll
-	v.warnings, v.all = allTemplateSelectionWarnings(db, overrides, values)
+	v.warnings, v.all, v.allValues = warnings, all, allValues
 	return v
+}
+
+// customAllValues returns the custom all value of each variable that has one.
+// Datasource variables are left out: they fall back to the default datasource,
+// and an all value is not a datasource UID.
+func customAllValues(db map[string]interface{}) map[string]string {
+	custom := make(map[string]string)
+	for _, item := range safeArray(safeObject(db, "templating"), "list") {
+		variable, ok := item.(map[string]interface{})
+		if !ok || safeString(variable, "type") == "datasource" {
+			continue
+		}
+		if value := safeString(variable, "allValue"); value != "" {
+			custom[safeString(variable, "name")] = value
+		}
+	}
+	return custom
 }
 
 // newVariableInterpolator substitutes the given values. multi names the
@@ -101,8 +136,8 @@ func (v *variableInterpolator) firstValue(name string) (string, bool) {
 }
 
 // allSelectionWarning explains why a query that references name can't run, or
-// is empty: Grafana expands All, or picks a missing value, from the variable's
-// options, which mcp-grafana doesn't fetch.
+// is empty: Grafana expands All without a custom all value, or picks a missing
+// value, from the variable's options, which mcp-grafana doesn't fetch.
 func (v *variableInterpolator) allSelectionWarning(name string) string {
 	return v.warnings[name]
 }
@@ -192,6 +227,13 @@ func (v *variableInterpolator) formatReference(s string, m []int, f datasourceFo
 		format, hasFormat = group(4)
 	default:
 		name, _ = group(5)
+	}
+	if custom, ok := v.allValues[name]; ok {
+		// As in Grafana's CustomAllValue, the value is never escaped or quoted.
+		if format == "text" {
+			return "All"
+		}
+		return custom
 	}
 	values := v.values[name]
 	if hasFormat {
@@ -562,7 +604,8 @@ func extractTemplateVariableValues(db map[string]interface{}) templateVariableVa
 }
 
 // allTemplateSelectionWarnings returns a warning for each variable set to All
-// or without a value, and the names of the variables set to All.
+// or without a value, and the names of the variables set to All. The caller
+// drops the warnings of variables with a custom all value.
 func allTemplateSelectionWarnings(db map[string]interface{}, overrides map[string]string, values templateVariableValues) (map[string]string, map[string]bool) {
 	warnings := make(map[string]string)
 	all := make(map[string]bool)
