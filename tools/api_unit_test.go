@@ -436,3 +436,18 @@ func TestAPIRequest_HTTPErrorStatus(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "Not found", data["message"])
 }
+
+func TestIsGETAPIRequest(t *testing.T) {
+	for args, want := range map[string]bool{
+		`{"endpoint":"/api/org"}`:                                  true,
+		`{"endpoint":"/api/org","method":"GET"}`:                   true,
+		`{"endpoint":"/api/org","method":"get"}`:                   true,
+		`{"endpoint":"/api/org","METHOD":"DELETE"}`:                false,
+		`{"endpoint":"/api/org","method":"GET","method":"DELETE"}`: false,
+		`{"endpoint":"/api/ds/query","method":"POST"}`:             false,
+		`{"endpoint":"/api/org","method":1}`:                       false,
+		`not json`:                                                 false,
+	} {
+		assert.Equal(t, want, isGETAPIRequest(json.RawMessage(args)), args)
+	}
+}

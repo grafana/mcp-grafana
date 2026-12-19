@@ -192,6 +192,9 @@ type grafanaConfig struct {
 
 	dynamicMultiOrg bool
 
+	// Ask the user, through MCP elicitation, before a destructive tool runs.
+	confirmDestructive bool
+
 	prometheusEnforcedMatchers   string
 	lokiEnforcedMatchers         string
 	lokiLabelEnumerationFallback string
@@ -290,6 +293,7 @@ func (gc *grafanaConfig) addFlags() {
 	flag.DurationVar(&gc.timeout, "grafana-timeout", 0, "Time limit for requests made by the Grafana client. Accepts Go duration strings, e.g. 10s, 500ms. Unset, it is 30s.")
 
 	flag.BoolVar(&gc.dynamicMultiOrg, "dynamic-multi-org", false, "Allow tool calls to select a Grafana organization per call via an optional orgId argument (org is otherwise fixed at connection startup). Adds an orgId argument to every tool's schema.")
+	flag.BoolVar(&gc.confirmDestructive, "confirm-destructive", false, "Ask the user for approval, through MCP elicitation, before running a tool annotated as destructive. Calls from clients that cannot ask are refused. GET calls of grafana_api_request are not asked about.")
 }
 
 // applyGrafanaURLOverrideEnv uses the same flag-over-environment precedence as
@@ -1829,6 +1833,7 @@ func main() {
 	}
 
 	mcpgrafana.DynamicMultiOrgEnabled = gc.dynamicMultiOrg
+	mcpgrafana.ConfirmDestructiveEnabled = gc.confirmDestructive
 
 	grafanaConfig := mcpgrafana.GrafanaConfig{
 		DatasourceLimiter:                         mcpgrafana.NewDatasourceLimiter(gc.datasourceLimit, gc.datasourceQueueTimeout),

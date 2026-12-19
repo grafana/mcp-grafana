@@ -38,6 +38,9 @@ type Tool struct {
 
 	// notOrgScoped suppresses the injected orgId argument (see NotOrgScoped).
 	notOrgScoped bool
+
+	// skipConfirmation exempts single calls (see SkipConfirmation).
+	skipConfirmation func(args json.RawMessage) bool
 }
 
 // NotOrgScoped marks a tool that never addresses a Grafana organization, so the
@@ -118,13 +121,14 @@ func NewToolResultError(text string) *mcp.CallToolResult {
 }
 
 // Register adds the Tool to the given Server, after resolving any
-// registration-time schema additions (see resolveTool).
+// registration-time schema additions (see resolveTool) and the approval
+// question for destructive tools (see resolveHandler).
 // It is a convenience method that calls Server.AddTool with the Tool's metadata and handler,
 // allowing fluent tool registration in a single statement:
 //
 //	mcpgrafana.MustTool(name, description, toolHandler).Register(server)
 func (t *Tool) Register(s *mcp.Server) {
-	s.AddTool(t.resolveTool(), t.Handler)
+	s.AddTool(t.resolveTool(), t.resolveHandler())
 }
 
 // resolveTool returns the *mcp.Tool to register. When dynamic multi-org is

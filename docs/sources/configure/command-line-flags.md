@@ -141,7 +141,7 @@ level=INFO msg="Tool call" tool=query_prometheus grafana_user=jane user_id=42 or
 - `grafana_uid` is added when the profile includes a `uid`. It distinguishes service accounts whose numeric `user_id` is `0`.
 - `identity_status` is the HTTP status of that lookup: `401` with an empty `grafana_user` when Grafana rejects the caller, `0` when Grafana couldn't be reached.
 - `identity_cached` is `true` when the identity came from the cache and `false` for a fresh or unsuccessful lookup. Concurrent calls that share a fresh lookup report `false`.
-- `result` is `ok` or `error` for the tool call itself.
+- `result` is `ok` or `error` for the tool call itself, or `input_required` when the server answered with an approval question instead of running the tool. Refer to [Confirm destructive tools](#confirm-destructive-tools).
 - `override=true` is added when the caller chose the target with `X-Grafana-URL`. `grafana_user` then comes from that target, so don't use it for audit.
 - `datasource_uid` is added when the tool takes a `datasourceUid` argument. No other argument is logged, and neither are credentials or error messages.
 - `session` is added when the transport has a session ID.
@@ -154,6 +154,18 @@ level=INFO msg="Tool call" tool=query_prometheus grafana_user=jane user_id=42 or
 - The caller's actions are cached for 1 minute on the cached Grafana client, which is keyed by credential and forwarded headers. Over SSE, which doesn't pass per-request credentials, they are the server's configured credentials. Failed lookups aren't cached.
 - When the lookup fails, for example, on a Grafana without the endpoint, the full list is returned. With `--dynamic-multi-org` nothing is filtered, because a call may target another org.
 - Tool calls aren't affected: Grafana still refuses what the caller may not do.
+
+## Confirm destructive tools
+
+`--confirm-destructive` makes the server ask the user, through [MCP elicitation](https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation), before it runs a tool annotated as destructive, such as `update_dashboard` or `alerting_rules_write`. The question shows the tool, the Grafana URL, the organization when one is set, and the arguments, shortened when they are long. Off by default.
+
+- The tool runs only when the user accepts. When they decline or dismiss the question, the model gets an error that says so.
+- It fails closed: when the client doesn't support form elicitation, the call is refused. Over streamable HTTP, which this server runs statelessly, the client must use MCP protocol `2026-07-28` or later, because older versions give the server no way to ask.
+- An answer is valid only for the tool and arguments it was given for.
+- The check is per tool, not per operation, so the read operations of a tool that can also delete are asked about too. The exception is `grafana_api_request`, where `GET` calls run without a question.
+- Tools that only create things, such as `create_folder`, aren't annotated as destructive and run without a question. Use `--disable-write` to remove every write tool.
+
+This protects against a model that acts without the user, not against a malicious client, which can answer its own question. Grafana permissions remain the access control.
 
 ## Select a Grafana URL per request
 
@@ -283,6 +295,7 @@ The points check budgets the requested resolution, not the number of series, sam
 
 - `--dashboard-schema`: Set to `v2` to make `update_dashboard` reject a classic v1 (`panels[]`) body that would create a new dashboard when Grafana serves dashboard schema v2. The error carries a minimal v2 body to retry with. `save_chart` creates its new dashboards as v2. Existing v1 dashboards stay editable as v1, and a Grafana that doesn't serve v2 is unaffected. Off (empty) by default. Falls back to `GRAFANA_DASHBOARD_SCHEMA`.
 - `--dynamic-multi-org`: Allow tool calls to select a Grafana organization per call via an optional `orgId` argument. Off by default. Refer to [Multi-organization support](../multi-organization-and-headers/).
+- `--confirm-destructive`: Ask the user for approval before a destructive tool runs. Off by default. Refer to [Confirm destructive tools](#confirm-destructive-tools).
 
 #### Prometheus selector policy
 
