@@ -159,13 +159,10 @@ func queryPrometheusBackend(ctx context.Context, args QueryPrometheusParams) (mo
 		queryType = "range"
 	}
 
-	endTime, err := parseEndTime(args.EndTime)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("parsing end time: %w", err)
-	}
-
 	var startTime time.Time
+	var err error
 
+	// The start is parsed first, so that a range from now to now is not reversed.
 	if queryType == "range" {
 		if args.StepSeconds == 0 {
 			return nil, nil, nil, fmt.Errorf("stepSeconds must be provided when queryType is 'range'")
@@ -177,6 +174,15 @@ func queryPrometheusBackend(ctx context.Context, args QueryPrometheusParams) (mo
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("parsing start time: %w", err)
 		}
+	}
+
+	endTime, err := parseEndTime(args.EndTime)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("parsing end time: %w", err)
+	}
+	if queryType == "range" && endTime.Before(startTime) {
+		return nil, nil, nil, fmt.Errorf("endTime must not be before startTime, got startTime %s and endTime %s",
+			startTime.UTC().Format(time.RFC3339), endTime.UTC().Format(time.RFC3339))
 	}
 
 	var backend promBackend
