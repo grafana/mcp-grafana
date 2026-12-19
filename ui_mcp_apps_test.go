@@ -125,8 +125,26 @@ func TestGrafanaAppURIs(t *testing.T) {
 	require.Equal(t, grafanaAppHTML, fixed.Contents[0].Text, "the fixed URI serves the App of this build")
 	require.Zero(t, fixed.TTLMs, "the fixed URI stays the same across builds, so it carries no TTL")
 
-	_, err = c.ReadResource(ctx, &mcp.ReadResourceParams{URI: "ui://grafana/app-0123456789abcdef.html"})
-	require.Error(t, err, "the App of another build is not served")
+	// A host that holds the tool list of an older build reads that build's App URI.
+	const older = "ui://grafana/app-0123456789abcdef.html"
+	other, err := c.ReadResource(ctx, &mcp.ReadResourceParams{URI: older})
+	require.NoError(t, err)
+	require.Len(t, other.Contents, 1)
+	require.Equal(t, older, other.Contents[0].URI)
+	require.Equal(t, grafanaAppHTML, other.Contents[0].Text, "the URI of another build serves the App of this build")
+	require.Contains(t, other.Contents[0].Meta, "ui")
+	require.Zero(t, other.TTLMs, "the content of another build's URI changes with the server, so it carries no TTL")
+
+	for _, uri := range []string{
+		"ui://grafana/app-0123456789ABCDEF.html",
+		"ui://grafana/app-0123456789abcde.html",
+		"ui://grafana/app-0123456789abcdef0.html",
+		"ui://grafana/app-.html",
+		"ui://grafana/app-zzzzzzzzzzzzzzzz.html",
+	} {
+		_, err := c.ReadResource(ctx, &mcp.ReadResourceParams{URI: uri})
+		require.Error(t, err, "%s is not the URI of an App build", uri)
+	}
 }
 
 func TestVizRendererResource(t *testing.T) {

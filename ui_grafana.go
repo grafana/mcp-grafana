@@ -69,7 +69,58 @@ func RegisterGrafanaAppResource(s *mcp.Server) {
 		mcp.Cacheable{TTLMs: vizRendererTTLMs, CacheScope: "public"})
 	registerGrafanaApp(s, GrafanaAppResourceURI,
 		"Interactive metrics charts and trace waterfall, at the URI of older builds", mcp.Cacheable{})
+	registerOlderGrafanaAppURIs(s)
 	registerVizRendererResource(s)
+}
+
+// grafanaAppURITemplate matches the App URI of any build. The URI of this build is a resource of its own, so the
+// template only answers for the URI of another build.
+const grafanaAppURITemplate = "ui://grafana/app-{hash}.html"
+
+// registerOlderGrafanaAppURIs serves the current App at the App URI of another build. A host that still holds the
+// tools/list of an older build reads that build's URI; it gets the current App, which reads the current Renderer,
+// rather than Resource not found. The content of such a URI changes with the server, so it carries no TTL.
+func registerOlderGrafanaAppURIs(s *mcp.Server) {
+	s.AddResourceTemplate(
+		&mcp.ResourceTemplate{
+			Meta:        grafanaAppMetadata(),
+			URITemplate: grafanaAppURITemplate,
+			Name:        "Grafana App",
+			Title:       "Grafana App",
+			Description: "Interactive metrics charts and trace waterfall, at the URI of another build",
+			MIMEType:    appMIMEType,
+		},
+		func(_ context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
+			uri := req.Params.URI
+			if !isGrafanaAppURI(uri) {
+				return nil, mcp.ResourceNotFoundError(uri)
+			}
+			return &mcp.ReadResourceResult{
+				Contents: []*mcp.ResourceContents{{
+					Meta: grafanaAppMetadata(), URI: uri, MIMEType: appMIMEType, Text: grafanaAppHTML,
+				}},
+			}, nil
+		},
+	)
+}
+
+// isGrafanaAppURI reports whether uri has the form of GrafanaAppURI: 16 lowercase hex digits between the prefix and
+// the suffix.
+func isGrafanaAppURI(uri string) bool {
+	hash, ok := strings.CutPrefix(uri, "ui://grafana/app-")
+	if !ok {
+		return false
+	}
+	hash, ok = strings.CutSuffix(hash, ".html")
+	if !ok || len(hash) != 16 {
+		return false
+	}
+	for _, c := range hash {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 func registerGrafanaApp(s *mcp.Server, uri, description string, cacheable mcp.Cacheable) {

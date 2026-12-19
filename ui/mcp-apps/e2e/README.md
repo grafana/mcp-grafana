@@ -45,6 +45,14 @@ Three more profiles model the host rules of [#1662](https://github.com/grafana/m
   resource URI. The read of the current Renderer is rejected, and the App shows
   "Could not read the chart script".
 
+The host opens the App at the URI that `render_grafana_app` declares, as a real
+host does. That URI holds a hash of `app.html`
+([#1705](https://github.com/grafana/mcp-grafana/issues/1705)). Add
+`app-cache=stale` to model a host that caches App resources by URI: its cache
+starts with the App of an older build at `ui://grafana/app.html`, which asks for
+a Renderer the server no longer serves. The log shows `app-cache-hit` or
+`app-cache-miss` with the URI of each App read.
+
 ## Host-policy regression coverage
 
 The `forward`, `tool-declared`, `no-app-only-call` and `ignore-visibility`
@@ -55,7 +63,9 @@ now declared by an app-only tool for clients advertising MCP Apps support.
 The harness advertises that capability and reads the actual Go tool catalog.
 This is a normal passing regression test; do not replace its chart assertion
 with an error-banner assertion. The `cached-tools` test asserts the rejected
-Renderer read and the error of the App. The `no-app-only-call` rejection test
+Renderer read and the error of the App. The `app-cache=stale` test asserts a cache miss
+on the App URI of this build and a drawn chart; if the tool declared the fixed
+URI again, the host would open the stale App and show the error. The `no-app-only-call` rejection test
 sends a `tools/call` for `grafana_app_viz_renderer` from the App frame and
 asserts that the host answers with the error and sends nothing to the server.
 The `ignore-visibility` test adds the model call of that same tool: the real

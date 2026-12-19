@@ -45,6 +45,18 @@ test('cached-tools host policy rejects the Renderer read of a newer server', asy
   await expect(page.locator('#log')).not.toContainText('resource-forwarded "ui://grafana/viz-renderer-');
 });
 
+test('a host that caches the App by URI draws the chart of a new build', async ({ page }) => {
+  // The cache holds the App of an older build at ui://grafana/app.html, which asks for a Renderer
+  // that the server no longer serves (#1705). The tool declares the App URI of this build instead.
+  await page.goto('/?policy=tool-declared&app-cache=stale');
+  await expect(page.locator('#log')).toContainText('result-delivered');
+  await expect(page.locator('#log')).toContainText('app-cache-miss "ui://grafana/app-');
+  await expect(page.locator('#log')).not.toContainText('app-cache-hit');
+  const app = page.frameLocator('#app').frameLocator('iframe');
+  await expect(app.locator('canvas').first()).toBeVisible();
+  await expect(app.getByText(/chart script/)).toHaveCount(0);
+});
+
 test('no-app-only-call host policy rejects an App call to an app-only tool', async ({ page }) => {
   await page.goto('/?policy=no-app-only-call');
   await expect(page.locator('#log')).toContainText('initialized');
