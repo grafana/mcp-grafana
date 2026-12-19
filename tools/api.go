@@ -61,6 +61,18 @@ func apiRequest(ctx context.Context, args APIRequestParams) (*APIRequestResult, 
 	return doAPIRequest(ctx, args.Endpoint, args.Method, args.Body, args.Headers, args.JQ)
 }
 
+// isGETAPIRequest reports whether a grafana_api_request call is a GET. It reads
+// the method as the handlers do: same decoding, any case, GET when empty.
+func isGETAPIRequest(args json.RawMessage) bool {
+	var p struct {
+		Method string `json:"method"`
+	}
+	if json.Unmarshal(args, &p) != nil {
+		return false
+	}
+	return p.Method == "" || strings.ToUpper(p.Method) == http.MethodGet
+}
+
 func apiRequestReadOnly(ctx context.Context, args APIRequestReadOnlyParams) (*APIRequestResult, error) {
 	method := strings.ToUpper(args.Method)
 	if method == "" {
@@ -216,7 +228,7 @@ var APIRequest = mcpgrafana.MustTool(
 	mcpgrafana.WithOpenWorldHintAnnotation(false),
 	// Runs with whatever the caller holds; it needs no fixed action of its own.
 	mcpgrafana.RequiresPermissions(),
-)
+).SkipConfirmation(isGETAPIRequest)
 
 var APIRequestReadOnly = mcpgrafana.MustTool(
 	"grafana_api_request",
@@ -231,7 +243,7 @@ var APIRequestReadOnly = mcpgrafana.MustTool(
 	mcpgrafana.WithOpenWorldHintAnnotation(false),
 	// Runs with whatever the caller holds; it needs no fixed action of its own.
 	mcpgrafana.RequiresPermissions(),
-)
+).SkipConfirmation(isGETAPIRequest)
 
 var APIRequestReadOnlyGetOnly = mcpgrafana.MustTool(
 	"grafana_api_request",

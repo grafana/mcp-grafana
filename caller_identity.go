@@ -305,6 +305,9 @@ func logToolCall(ctx context.Context, logger *slog.Logger, call *mcp.CallToolReq
 	outcome := "ok"
 	if r, isCall := result.(*mcp.CallToolResult); err != nil || (isCall && r != nil && r.IsError) {
 		outcome = "error"
+	} else if isCall && r != nil && len(r.InputRequests) > 0 {
+		// Nothing ran yet: the client has to ask the user first.
+		outcome = "input_required"
 	}
 
 	attrs := make([]slog.Attr, 0, 12)
