@@ -374,7 +374,11 @@ function RendererView({
       fail(cause);
     }
     // After a pick or a refresh the Renderer draws again. The chart report is of that draw (state.53).
-    void waitForVizDraw(el.current).then(() => host.noteVizDrawn());
+    const abort = new AbortController();
+    void waitForVizDraw(el.current, abort.signal).then(() => {
+      if (!abort.signal.aborted) host.noteVizDrawn();
+    });
+    return () => abort.abort();
   }, [spec]);
 
   if (failure) throw failure;
@@ -385,39 +389,25 @@ const FINAL_VIZ_STATES = new Set(['ready', 'no-data', 'error']);
 
 /**
  * Resolves when the draw after update is complete. A mock Renderer in a unit test sets no data-viz-state, so this
- * resolves at once. A real Renderer sets rendering first, then a final state (state.1).
+ * resolves at once. A real Renderer sets rendering first, then a final state (state.1). update sets rendering before
+ * it returns, so a final state already on el is the draw of this update. The wait stays until that final state, or
+ * until a newer spec or unmount aborts it.
  */
-function waitForVizDraw(el: HTMLElement | null): Promise<void> {
-  if (!el) return Promise.resolve();
-  return Promise.resolve().then(
-    () =>
-      new Promise((resolve) => {
-        const state = () => el.getAttribute('data-viz-state');
-        if (!state()) {
-          resolve();
-          return;
-        }
-        let sawRendering = state() === 'rendering';
-        const done = () => {
-          const current = state();
-          if (current === 'rendering') sawRendering = true;
-          return sawRendering && FINAL_VIZ_STATES.has(current ?? '');
-        };
-        if (done()) {
-          resolve();
-          return;
-        }
-        const observer = new MutationObserver(() => {
-          if (done()) {
-            observer.disconnect();
-            resolve();
-          }
-        });
-        observer.observe(el, { attributes: true, attributeFilter: ['data-viz-state'] });
-        window.setTimeout(() => {
-          observer.disconnect();
-          resolve();
-        }, 2000);
-      }),
-  );
+export function waitForVizDraw(el: HTMLElement | null, signal?: AbortSignal): Promise<void> {
+  if (!el || signal?.aborted) return Promise.resolve();
+  const state = () => el.getAttribute('data-viz-state');
+  if (!state() || FINAL_VIZ_STATES.has(state() ?? '')) return Promise.resolve();
+  return new Promise((resolve) => {
+    const finish = () => {
+      observer.disconnect();
+      signal?.removeEventListener('abort', finish);
+      resolve();
+    };
+    const observer = new MutationObserver(() => {
+      if (FINAL_VIZ_STATES.has(state() ?? '')) finish();
+    });
+    observer.observe(el, { attributes: true, attributeFilter: ['data-viz-state'] });
+    signal?.addEventListener('abort', finish);
+    if (FINAL_VIZ_STATES.has(state() ?? '')) finish();
+  });
 }

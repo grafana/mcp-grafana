@@ -349,6 +349,8 @@ export function createAppHostState(app: App): AppHostState {
     };
     // state.53: in ready, call toReport after the draw. A reject sends the context with no chart report.
     if (state.state === 'ready' && vizToReport) {
+      // A later ready state or a refresh must see that this context is already going out (state.14, state.17).
+      if (app.getHostCapabilities()?.updateModelContext) contextSent = true;
       void Promise.resolve()
         .then(() => vizToReport!())
         .then(send, () => send());
@@ -369,6 +371,8 @@ export function createAppHostState(app: App): AppHostState {
 
   /** Tell the model now, or after the next draw when the Renderer can give a chart report (state.53). */
   const tellVizContext = () => {
+    // Drop an in-flight chart report of the chart or range that this pick or refresh replaces.
+    contextSeq++;
     if (vizToReport) {
       vizContextDue = true;
       return;
@@ -433,6 +437,9 @@ export function createAppHostState(app: App): AppHostState {
     if (isStale(generation)) return;
     const { vizArgs, viz, vizChart } = snapshot;
     vizState = undefined;
+    vizContextDue = false;
+    // Drop an in-flight chart report of the ready state that this failure replaces.
+    contextSeq++;
     if (vizArgs && viz) sendModelContext(() => vizFailureContext(vizArgs, viz, message, vizChart));
   };
 

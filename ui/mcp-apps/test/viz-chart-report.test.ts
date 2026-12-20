@@ -2,8 +2,9 @@ import type { App } from '@modelcontextprotocol/ext-apps';
 import { describe, expect, it, type Mock, vi } from 'vitest';
 
 import { createAppHostState } from '../app/appHostState';
+import { waitForVizDraw } from '../app/VizApplication';
 import type { RenderState } from '../renderer/renderer.js';
-import { vizModelContext } from '../app/vizModelContext';
+import { vizFailureContext, vizModelContext } from '../app/vizModelContext';
 import { parseVizArgs, parseVizResult } from '../app/vizSpec';
 import { readVizFixture, vizReportFixtureSets } from './vizFixtures';
 
@@ -17,13 +18,13 @@ const noData = { state: 'no-data' as const, notices: [] };
 const REPORT = 'Options: {"options":{},"fieldConfig":{}}\nLegend: shown';
 
 describe('chart report in the model context (state.53)', () => {
-  function shown(debug = false) {
+  function shown(debug = false, callServerTool?: Mock) {
     const updateModelContext = vi.fn(async (_params: { content: Array<{ text: string }> }) => ({}));
     const app = {
       connect: () => Promise.resolve(),
       getHostContext: () => undefined,
       getHostCapabilities: () => ({ serverTools: {}, updateModelContext: {} }),
-      callServerTool: vi.fn(async () => ({ structuredContent: fixture('result.json'), content: [] })),
+      callServerTool: callServerTool ?? vi.fn(async () => ({ structuredContent: fixture('result.json'), content: [] })),
       updateModelContext,
     } as unknown as App & Handlers;
     const state = createAppHostState(app);
@@ -105,6 +106,135 @@ describe('chart report in the model context (state.53)', () => {
     await vi.waitFor(() => expect(sent()).toHaveLength(1));
     expect(sent()[0]).toContain('shows a barchart chart');
     expect(sent()[0].endsWith(`\n${REPORT}`)).toBe(true);
+  });
+
+  it('keeps a failure context when an earlier chart report settles later', async () => {
+    const { state, sent, report } = shown();
+    let finish: (report: string) => void = () => {};
+    const toReport = vi.fn(() => new Promise<string>((resolve) => (finish = resolve)));
+    state.setVizChartReport(toReport);
+    report(noData);
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    report(ready);
+    await vi.waitFor(() => expect(toReport).toHaveBeenCalledTimes(1));
+    state.reportVizFailure('This host cannot load the chart.', state.getSnapshot().generation);
+    expect(sent().at(-1)).toBe(vizFailureContext(args, viz, 'This host cannot load the chart.'));
+    finish(REPORT);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sent().at(-1)).toBe(vizFailureContext(args, viz, 'This host cannot load the chart.'));
+    expect(sent().some((text) => text.includes(REPORT))).toBe(false);
+  });
+
+  it('drops an in-flight chart report of the chart that a pick replaces', async () => {
+    const { state, sent, report } = shown();
+    let finish: (report: string) => void = () => {};
+    const toReport = vi.fn(() => new Promise<string>((resolve) => (finish = resolve)));
+    state.setVizChartReport(toReport);
+    report(noData);
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    report(ready);
+    await vi.waitFor(() => expect(toReport).toHaveBeenCalledTimes(1));
+    state.pickVizChart('barchart');
+    finish(REPORT);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sent()).toHaveLength(1);
+    expect(sent()[0]).toContain('State: no-data.');
+    state.noteVizDrawn();
+    await vi.waitFor(() => expect(toReport).toHaveBeenCalledTimes(2));
+    finish(REPORT);
+    await vi.waitFor(() => expect(sent()).toHaveLength(2));
+    expect(sent()[1]).toContain('shows a barchart chart');
+  });
+
+  it('sends a later ready state while the first chart report is still in flight', async () => {
+    const { state, sent, report } = shown();
+    const pending: Array<(report: string) => void> = [];
+    const toReport = vi.fn(() => new Promise<string>((resolve) => pending.push(resolve)));
+    state.setVizChartReport(toReport);
+    report({ state: 'ready', notices: [{ code: 'x', message: 'Some series are not shown.' }] });
+    await vi.waitFor(() => expect(toReport).toHaveBeenCalledTimes(1));
+    report(ready);
+    await vi.waitFor(() => expect(toReport).toHaveBeenCalledTimes(2));
+    expect(pending).toHaveLength(2);
+    pending[0](REPORT);
+    pending[1](REPORT);
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toBe(`${vizModelContext(args, viz, ready)}\n${REPORT}`);
+    expect(sent()[0]).not.toContain('Notice:');
+  });
+
+  it('schedules a new context when a refresh changes the chart while the first report is in flight', async () => {
+    const callServerTool = vi.fn(async () => ({
+      structuredContent: { ...fixture('result.json'), chart: 'barchart' },
+      content: [],
+    }));
+    const { state, sent, report } = shown(false, callServerTool);
+    let finish: (report: string) => void = () => {};
+    const toReport = vi.fn(() => new Promise<string>((resolve) => (finish = resolve)));
+    state.setVizChartReport(toReport);
+    report({ state: 'ready', notices: [{ code: 'x', message: 'Some series are not shown.' }] });
+    await vi.waitFor(() => expect(toReport).toHaveBeenCalledTimes(1));
+    await state.refreshViz({ id: 'r1', cause: 'refresh' });
+    finish(REPORT);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(sent()).toEqual([]);
+    state.noteVizDrawn();
+    await vi.waitFor(() => expect(toReport).toHaveBeenCalledTimes(2));
+    finish(REPORT);
+    await vi.waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]).toContain('shows a barchart chart');
+  });
+});
+
+describe('wait for the draw after update (state.53)', () => {
+  it('resolves at once when update has already reached a final state', async () => {
+    vi.useFakeTimers();
+    try {
+      const el = document.createElement('div');
+      el.setAttribute('data-viz-state', 'ready');
+      let done = false;
+      const pending = waitForVizDraw(el).then(() => {
+        done = true;
+      });
+      await Promise.resolve();
+      expect(done).toBe(true);
+      await pending;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('waits for a final state after rendering, including a draw slower than 2 seconds', async () => {
+    vi.useFakeTimers();
+    try {
+      const el = document.createElement('div');
+      el.setAttribute('data-viz-state', 'rendering');
+      let done = false;
+      const pending = waitForVizDraw(el).then(() => {
+        done = true;
+      });
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(done).toBe(false);
+      el.setAttribute('data-viz-state', 'ready');
+      await pending;
+      expect(done).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('resolves an aborted wait without treating a later final state as that draw', async () => {
+    const el = document.createElement('div');
+    el.setAttribute('data-viz-state', 'rendering');
+    const abort = new AbortController();
+    const pending = waitForVizDraw(el, abort.signal);
+    abort.abort();
+    await pending;
+    el.setAttribute('data-viz-state', 'ready');
+    await expect(waitForVizDraw(el)).resolves.toBeUndefined();
   });
 });
 
