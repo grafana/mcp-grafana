@@ -16,12 +16,46 @@ import (
 // ErrDatasourceBusy reports saturation before any query is dispatched.
 var ErrDatasourceBusy = errors.New("datasource_busy: concurrent query limit reached; back off before retrying")
 
+type datasourceLimitGroupKey struct{}
+
+// WithDatasourceLimitGroup attaches a server-assigned workload group name to
+// ctx for fair scheduling in DatasourceLimiter. Callers without a group share
+// the default empty group.
+func WithDatasourceLimitGroup(ctx context.Context, group string) context.Context {
+	return context.WithValue(ctx, datasourceLimitGroupKey{}, group)
+}
+
+// DatasourceLimitGroupFromContext returns the server-assigned workload group
+// attached to ctx, or "" when unset.
+func DatasourceLimitGroupFromContext(ctx context.Context) string {
+	if group, ok := ctx.Value(datasourceLimitGroupKey{}).(string); ok {
+		return group
+	}
+	return ""
+}
+
+// DatasourceLimiterOption configures optional scheduling behavior on a
+// DatasourceLimiter.
+type DatasourceLimiterOption func(*DatasourceLimiter)
+
+// WithFairScheduling enables per-UID group rotation when queued requests wait
+// for slots. After granting a single-UID request, remaining queued single-UID
+// requests from the same group on that UID move behind other waiting groups,
+// preserving FIFO within each group and treating multi-UID batches as ordering
+// barriers. Default is false (FIFO).
+func WithFairScheduling(enabled bool) DatasourceLimiterOption {
+	return func(l *DatasourceLimiter) {
+		l.fair = enabled
+	}
+}
+
 // DatasourceLimiter is shared by all callers of one server. Its zero configuration
 // is represented by a nil pointer in GrafanaConfig.
 type DatasourceLimiter struct {
 	mu       sync.Mutex
 	limit    int
 	timeout  time.Duration
+	fair     bool
 	once     sync.Once
 	inFlight metric.Int64UpDownCounter
 	waits    metric.Float64Histogram
@@ -44,16 +78,23 @@ type queryPool struct {
 
 type queryWait struct {
 	weights map[string]int
+	group   string
 	ready   chan struct{}
 	granted bool
 }
 
 // NewDatasourceLimiter creates a process-local limit, or disables it for zero.
-func NewDatasourceLimiter(limit int, timeout time.Duration) *DatasourceLimiter {
+func NewDatasourceLimiter(limit int, timeout time.Duration, opts ...DatasourceLimiterOption) *DatasourceLimiter {
 	if limit <= 0 {
 		return nil
 	}
-	return &DatasourceLimiter{limit: limit, timeout: timeout, scopes: make(map[queryScope]*queryPool)}
+	l := &DatasourceLimiter{limit: limit, timeout: timeout, scopes: make(map[queryScope]*queryPool)}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(l)
+		}
+	}
+	return l
 }
 
 // Acquire reserves all targets in one operation. The caller must release once
@@ -80,7 +121,7 @@ func (l *DatasourceLimiter) Acquire(ctx context.Context, target string, org int6
 		l.events, _ = meter.Int64Counter("mcp.datasource_query.queue_events", metric.WithDescription("Datasource query queue events by outcome"))
 	})
 	key := queryScope{target, org}
-	w := &queryWait{weights: weights, ready: make(chan struct{})}
+	w := &queryWait{weights: weights, group: DatasourceLimitGroupFromContext(ctx), ready: make(chan struct{})}
 	l.mu.Lock()
 	p := l.scopes[key]
 	if p == nil {
@@ -181,17 +222,21 @@ func (l *DatasourceLimiter) fits(p *queryPool, w *queryWait, blocked map[string]
 	return true
 }
 
-// FIFO for overlapping targets only. An unrelated UID can always make progress.
+// FIFO for overlapping targets by default. An unrelated UID can always make progress.
 // A multi-source batch never holds one slot while waiting for another.
+// When fair scheduling is enabled, granting a single-UID request moves that
+// group's remaining single-UID requests behind other waiting groups on that UID
+// up to the next multi-UID barrier.
 func (l *DatasourceLimiter) schedule(p *queryPool) {
 	blocked := make(map[string]bool)
-	keep := p.waiting[:0]
-	for _, w := range p.waiting {
+	i := 0
+	for i < len(p.waiting) {
+		w := p.waiting[i]
 		if !l.fits(p, w, blocked) {
 			for uid := range w.weights {
 				blocked[uid] = true
 			}
-			keep = append(keep, w)
+			i++
 			continue
 		}
 		for uid, n := range w.weights {
@@ -200,7 +245,43 @@ func (l *DatasourceLimiter) schedule(p *queryPool) {
 		p.dequeue(w)
 		w.granted = true
 		close(w.ready)
+		p.waiting = slices.Delete(p.waiting, i, i+1)
+		if l.fair && len(w.weights) == 1 {
+			for uid := range w.weights {
+				rotateGroupOnUID(p.waiting[i:], uid, w.group)
+			}
+		}
 	}
-	clear(p.waiting[len(keep):])
-	p.waiting = keep
+}
+
+func rotateGroupOnUID(waiting []*queryWait, uid, group string) {
+	var indices []int
+	var same, other []*queryWait
+	for i, w := range waiting {
+		if _, ok := w.weights[uid]; !ok {
+			continue
+		}
+		// Multi-UID batches act as ordering barriers for every UID they touch.
+		if len(w.weights) > 1 {
+			break
+		}
+		indices = append(indices, i)
+		if w.group == group {
+			same = append(same, w)
+		} else {
+			other = append(other, w)
+		}
+	}
+	if len(same) == 0 || len(other) == 0 {
+		return
+	}
+	pos := 0
+	for _, w := range other {
+		waiting[indices[pos]] = w
+		pos++
+	}
+	for _, w := range same {
+		waiting[indices[pos]] = w
+		pos++
+	}
 }
