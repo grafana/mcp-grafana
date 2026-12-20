@@ -18,6 +18,8 @@ import (
 
 const alertSilencesWriteDescription = `Create, update, and delete Grafana alerting silences. A silence temporarily suppresses notifications for alerts whose labels match a set of matchers, without changing the alert rules themselves.
 
+By default targets Grafana's built-in Alertmanager. Set datasource_uid to target an external Alertmanager-compatible datasource.
+
 Operations:
 - 'create': create a new silence. Requires matchers, starts_at, ends_at (RFC3339) and comment.
 - 'update': modify an existing silence by silence_id. Requires matchers, starts_at, ends_at and comment. The id is only kept when the posted matchers and starts_at match the stored ones, so pass back the stored starts_at of the silence; otherwise Alertmanager expires the old silence and returns a new id.
@@ -28,7 +30,7 @@ When to use:
 
 Does not list or inspect silences, change alert rules, or manage notification routing.`
 
-const alertSilencesReadDescription = `List and inspect Grafana alerting silences and notification groups from the built-in Alertmanager. A silence temporarily suppresses notifications for alerts whose labels match a set of matchers.
+const alertSilencesReadDescription = `List and inspect Grafana alerting silences and notification groups. A silence temporarily suppresses notifications for alerts whose labels match a set of matchers. By default targets Grafana's built-in Alertmanager; set datasource_uid to target an external Alertmanager-compatible datasource.
 
 Operations:
 - 'list_notification_groups': list notification groups (the /alerting/groups view). Supports filtering by alert state, label matchers, and receiver name; the state, filter, receiver, group_limit and limit_alerts parameters apply only to this operation.
@@ -45,11 +47,35 @@ const (
 	// alertmanagerBasePath is the Grafana-managed Alertmanager v2 base path,
 	// shared by the silence and notification group endpoints.
 	alertmanagerBasePath = "/api/alertmanager/grafana/api/v2"
+	// builtInAlertmanagerUID is the datasource UID Grafana uses for its
+	// built-in Alertmanager.
+	builtInAlertmanagerUID = "grafana"
 	// defaultSilenceCreatedBy is used when the caller does not supply created_by.
 	defaultSilenceCreatedBy = "grafana-assistant"
 	// ruleUIDLabel is the reserved label used to scope a silence to a rule.
 	ruleUIDLabel = "__alert_rule_uid__"
 )
+
+// alertmanagerBasePathForDatasource returns the Alertmanager v2 API base path
+// for the requested datasource. An omitted UID or "grafana" selects Grafana's
+// built-in Alertmanager; any other UID is proxied by Grafana to that external
+// Alertmanager datasource.
+func alertmanagerBasePathForDatasource(datasourceUID *string) string {
+	if datasourceUID == nil || *datasourceUID == "" || *datasourceUID == builtInAlertmanagerUID {
+		return alertmanagerBasePath
+	}
+	return "/api/alertmanager/" + url.PathEscape(*datasourceUID) + "/api/v2"
+}
+
+func validateSilenceDatasourceUID(datasourceUID *string) error {
+	if datasourceUID == nil || *datasourceUID == "" || *datasourceUID == builtInAlertmanagerUID {
+		return nil
+	}
+	if !contactPointUIDPattern.MatchString(*datasourceUID) {
+		return fmt.Errorf("datasource_uid must contain 1 to 40 letters, digits, underscores or hyphens")
+	}
+	return nil
+}
 
 // SilenceMatcherParam describes a single label matcher for a silence.
 type SilenceMatcherParam struct {
@@ -61,16 +87,20 @@ type SilenceMatcherParam struct {
 
 // ManageSilencesParams is the param struct for the alerting_silences_write tool.
 type ManageSilencesParams struct {
-	Operation string                `json:"operation" jsonschema:"required,enum=create,enum=update,enum=delete,description=The operation to perform: 'create' to create a new silence\\, 'update' to modify an existing silence by id\\, 'delete' to expire a silence by id"`
-	SilenceID *string               `json:"silence_id,omitempty" jsonschema:"description=The silence id (required for 'update' and 'delete')"`
-	Matchers  []SilenceMatcherParam `json:"matchers,omitempty" jsonschema:"description=Label matchers. Required (at least one) for 'create' and 'update'."`
-	StartsAt  *string               `json:"starts_at,omitempty" jsonschema:"description=Silence start time in RFC3339 format\\, e.g. '2026-07-11T10:00:00Z' (required for 'create' and 'update'). Grafana clamps a start time in the past to the moment of creation\\, so for 'update' pass back the silence's stored starts_at to keep the silence id stable."`
-	EndsAt    *string               `json:"ends_at,omitempty" jsonschema:"description=Silence end time in RFC3339 format\\, e.g. '2026-07-11T12:00:00Z' (required for 'create' and 'update')"`
-	Comment   *string               `json:"comment,omitempty" jsonschema:"description=A human-readable comment explaining the silence (required for 'create' and 'update')"`
-	CreatedBy *string               `json:"created_by,omitempty" jsonschema:"description=Author of the silence. Defaults to 'grafana-assistant'."`
+	Operation     string                `json:"operation" jsonschema:"required,enum=create,enum=update,enum=delete,description=The operation to perform: 'create' to create a new silence\\, 'update' to modify an existing silence by id\\, 'delete' to expire a silence by id"`
+	DatasourceUID *string               `json:"datasource_uid,omitempty" jsonschema:"description=Optional: UID of an external Alertmanager-compatible datasource. If omitted or 'grafana'\\, targets Grafana's built-in Alertmanager."`
+	SilenceID     *string               `json:"silence_id,omitempty" jsonschema:"description=The silence id (required for 'update' and 'delete')"`
+	Matchers      []SilenceMatcherParam `json:"matchers,omitempty" jsonschema:"description=Label matchers. Required (at least one) for 'create' and 'update'."`
+	StartsAt      *string               `json:"starts_at,omitempty" jsonschema:"description=Silence start time in RFC3339 format\\, e.g. '2026-07-11T10:00:00Z' (required for 'create' and 'update'). Grafana clamps a start time in the past to the moment of creation\\, so for 'update' pass back the silence's stored starts_at to keep the silence id stable."`
+	EndsAt        *string               `json:"ends_at,omitempty" jsonschema:"description=Silence end time in RFC3339 format\\, e.g. '2026-07-11T12:00:00Z' (required for 'create' and 'update')"`
+	Comment       *string               `json:"comment,omitempty" jsonschema:"description=A human-readable comment explaining the silence (required for 'create' and 'update')"`
+	CreatedBy     *string               `json:"created_by,omitempty" jsonschema:"description=Author of the silence. Defaults to 'grafana-assistant'."`
 }
 
 func (p ManageSilencesParams) validate() error {
+	if err := validateSilenceDatasourceUID(p.DatasourceUID); err != nil {
+		return err
+	}
 	switch p.Operation {
 	case "create":
 		// A POST that carries an id is treated as an update by the
@@ -97,6 +127,8 @@ func (p ManageSilencesParams) validate() error {
 type ManageSilencesReadParams struct {
 	Operation string `json:"operation" jsonschema:"required,enum=list_notification_groups,enum=list,enum=get,description=The operation to perform: 'list_notification_groups' to list notification groups\\, 'list' to list silences\\, 'get' to retrieve a silence by id"`
 
+	DatasourceUID *string `json:"datasource_uid,omitempty" jsonschema:"description=Optional: UID of an external Alertmanager-compatible datasource. If omitted or 'grafana'\\, targets Grafana's built-in Alertmanager."`
+
 	AlertGroupFilterParams
 
 	SilenceID *string               `json:"silence_id,omitempty" jsonschema:"description=The silence id (required for 'get')"`
@@ -105,6 +137,9 @@ type ManageSilencesReadParams struct {
 }
 
 func (p ManageSilencesReadParams) validate() error {
+	if err := validateSilenceDatasourceUID(p.DatasourceUID); err != nil {
+		return err
+	}
 	switch p.Operation {
 	case "list_notification_groups":
 		// Silently ignoring these would return an unfiltered, wider result
@@ -305,6 +340,7 @@ func manageSilencesRead(ctx context.Context, args ManageSilencesReadParams) (any
 	if err != nil {
 		return nil, fmt.Errorf("alerting_silences_read: %w", err)
 	}
+	basePath := alertmanagerBasePathForDatasource(args.DatasourceUID)
 
 	switch args.Operation {
 	case "list_notification_groups":
@@ -316,15 +352,15 @@ func manageSilencesRead(ctx context.Context, args ManageSilencesReadParams) (any
 		if err != nil {
 			return nil, fmt.Errorf("alerting_silences_read: %w", err)
 		}
-		groups, err := c.GetAlertGroups(ctx, args.toGetAlertGroupsOpts())
+		groups, err := c.getAlertGroups(ctx, basePath, args.toGetAlertGroupsOpts())
 		if err != nil {
 			return nil, err
 		}
 		return listNotificationGroups(groups, groupLimit, limitAlerts), nil
 	case "list":
-		return c.listSilences(ctx, buildSilenceFilters(args.RuleUID, args.Matchers))
+		return c.listSilences(ctx, basePath, buildSilenceFilters(args.RuleUID, args.Matchers))
 	case "get":
-		return c.getSilence(ctx, *args.SilenceID)
+		return c.getSilence(ctx, basePath, *args.SilenceID)
 	}
 	return nil, fmt.Errorf("alerting_silences_read: unknown operation %q", args.Operation)
 }
@@ -338,6 +374,7 @@ func manageSilencesWrite(ctx context.Context, args ManageSilencesParams) (any, e
 	if err != nil {
 		return nil, fmt.Errorf("alerting_silences_write: %w", err)
 	}
+	basePath := alertmanagerBasePathForDatasource(args.DatasourceUID)
 
 	switch args.Operation {
 	case "create", "update":
@@ -345,9 +382,9 @@ func manageSilencesWrite(ctx context.Context, args ManageSilencesParams) (any, e
 		if err != nil {
 			return nil, fmt.Errorf("alerting_silences_write: %w", err)
 		}
-		return c.createOrUpdateSilence(ctx, s)
+		return c.createOrUpdateSilence(ctx, basePath, s)
 	case "delete":
-		return c.deleteSilence(ctx, *args.SilenceID)
+		return c.deleteSilence(ctx, basePath, *args.SilenceID)
 	}
 	return nil, fmt.Errorf("alerting_silences_write: unknown operation %q", args.Operation)
 }
@@ -411,21 +448,21 @@ func (c *alertingClient) alertmanagerRequest(ctx context.Context, method, path s
 	return nil
 }
 
-func (c *alertingClient) listSilences(ctx context.Context, filters []string) (models.GettableSilences, error) {
+func (c *alertingClient) listSilences(ctx context.Context, basePath string, filters []string) (models.GettableSilences, error) {
 	params := url.Values{}
 	for _, f := range filters {
 		params.Add("filter", f)
 	}
 	var out models.GettableSilences
-	if err := c.alertmanagerRequest(ctx, http.MethodGet, alertmanagerBasePath+"/silences", params, nil, &out); err != nil {
+	if err := c.alertmanagerRequest(ctx, http.MethodGet, basePath+"/silences", params, nil, &out); err != nil {
 		return nil, fmt.Errorf("failed to list silences: %w", err)
 	}
 	return out, nil
 }
 
-func (c *alertingClient) getSilence(ctx context.Context, id string) (*models.GettableSilence, error) {
+func (c *alertingClient) getSilence(ctx context.Context, basePath, id string) (*models.GettableSilence, error) {
 	var out models.GettableSilence
-	path := alertmanagerBasePath + "/silence/" + url.PathEscape(id)
+	path := basePath + "/silence/" + url.PathEscape(id)
 	if err := c.alertmanagerRequest(ctx, http.MethodGet, path, nil, nil, &out); err != nil {
 		return nil, fmt.Errorf("failed to get silence %q: %w", id, err)
 	}
@@ -440,16 +477,16 @@ type createSilenceResponse struct {
 	SilenceID string `json:"silenceID"`
 }
 
-func (c *alertingClient) createOrUpdateSilence(ctx context.Context, s models.PostableSilence) (*createSilenceResponse, error) {
+func (c *alertingClient) createOrUpdateSilence(ctx context.Context, basePath string, s models.PostableSilence) (*createSilenceResponse, error) {
 	var out createSilenceResponse
-	if err := c.alertmanagerRequest(ctx, http.MethodPost, alertmanagerBasePath+"/silences", nil, s, &out); err != nil {
+	if err := c.alertmanagerRequest(ctx, http.MethodPost, basePath+"/silences", nil, s, &out); err != nil {
 		return nil, fmt.Errorf("failed to create/update silence: %w", err)
 	}
 	return &out, nil
 }
 
-func (c *alertingClient) deleteSilence(ctx context.Context, id string) (any, error) {
-	path := alertmanagerBasePath + "/silence/" + url.PathEscape(id)
+func (c *alertingClient) deleteSilence(ctx context.Context, basePath, id string) (any, error) {
+	path := basePath + "/silence/" + url.PathEscape(id)
 	if err := c.alertmanagerRequest(ctx, http.MethodDelete, path, nil, nil, nil); err != nil {
 		return nil, fmt.Errorf("failed to delete silence %q: %w", id, err)
 	}
@@ -466,6 +503,9 @@ var AlertSilencesRead = mcpgrafana.MustTool(
 	mcpgrafana.WithDestructiveHintAnnotation(false),
 	mcpgrafana.WithOpenWorldHintAnnotation(false),
 	mcpgrafana.RequiresPermissions("alert.silences:read", "alert.instances:read"),
+	// datasource_uid reads an external Alertmanager through the datasource proxy,
+	// which is authorized by alert.instances.external:read.
+	mcpgrafana.RequiresPermissions("alert.instances.external:read"),
 )
 
 var AlertSilencesWrite = mcpgrafana.MustTool(
@@ -482,4 +522,8 @@ var AlertSilencesWrite = mcpgrafana.MustTool(
 		"alert.silences:read", "alert.silences:create", "alert.silences:write",
 		"alert.instances:read", "alert.instances:create", "alert.instances:write",
 	),
+	// datasource_uid writes to an external Alertmanager through the datasource
+	// proxy, which is authorized by alert.instances.external:read and
+	// alert.instances.external:write.
+	mcpgrafana.RequiresPermissions("alert.instances.external:read", "alert.instances.external:write"),
 )
