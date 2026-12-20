@@ -588,3 +588,302 @@ func TestDatasourceLimiterFairAndReservedCombined(t *testing.T) {
 		require.Empty(t, l.scopes)
 	})
 }
+
+func TestDatasourceLimiterReservedBypassBounded(t *testing.T) {
+	// Once reserved capacity is in use, later reserved waiters must not bypass
+	// an earlier blocked multi-slot non-reserved batch into general slots.
+	synctest.Test(t, func(t *testing.T) {
+		l := NewDatasourceLimiter(4, 30*time.Second, WithReservedSlots(1, "interactive"))
+		agentCtx := WithDatasourceLimitGroup(t.Context(), "agent")
+		interactiveCtx := WithDatasourceLimitGroup(t.Context(), "interactive")
+
+		a1, err := l.Acquire(agentCtx, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+		a2, err := l.Acquire(agentCtx, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+		i1, err := l.Acquire(interactiveCtx, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+
+		gotBatch := make(chan func(), 1)
+		go func() {
+			rel, err := l.Acquire(agentCtx, "url", 1, map[string]int{"ds": 2})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			gotBatch <- rel
+		}()
+		synctest.Wait()
+		require.Empty(t, gotBatch)
+
+		// Active: 2 unreserved + 1 reserved = 3/4. One general slot is idle,
+		// but reserved capacity (1) is full, so i2 must not bypass batch.
+		gotI2 := make(chan func(), 1)
+		go func() {
+			rel, err := l.Acquire(interactiveCtx, "url", 1, map[string]int{"ds": 1})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			gotI2 <- rel
+		}()
+		synctest.Wait()
+		require.Empty(t, gotI2)
+
+		// Releasing i1 frees the reserved slot; i2 takes it without delaying batch.
+		i1()
+		synctest.Wait()
+		require.Len(t, gotI2, 1)
+		require.Empty(t, gotBatch)
+		i2 := <-gotI2
+
+		// With reserved capacity full again, i3 must also wait behind batch.
+		gotI3 := make(chan func(), 1)
+		go func() {
+			rel, err := l.Acquire(interactiveCtx, "url", 1, map[string]int{"ds": 1})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			gotI3 <- rel
+		}()
+		synctest.Wait()
+		require.Empty(t, gotI3)
+
+		// Releasing a1 gives batch its 2 general slots before i3 runs.
+		a1()
+		synctest.Wait()
+		require.Len(t, gotBatch, 1)
+		require.Empty(t, gotI3)
+		batch := <-gotBatch
+
+		// Releasing i2 frees the reserved slot for i3.
+		i2()
+		synctest.Wait()
+		require.Len(t, gotI3, 1)
+		i3 := <-gotI3
+
+		a2()
+		batch()
+		i3()
+		synctest.Wait()
+		require.Empty(t, l.scopes)
+	})
+
+	// A reserved waiter requiring more slots than free reserved capacity must not
+	// bypass an earlier blocked non-reserved batch by taking general capacity.
+	synctest.Test(t, func(t *testing.T) {
+		l := NewDatasourceLimiter(4, 30*time.Second, WithReservedSlots(1, "interactive"))
+		agentCtx := WithDatasourceLimitGroup(t.Context(), "agent")
+		interactiveCtx := WithDatasourceLimitGroup(t.Context(), "interactive")
+
+		a1, err := l.Acquire(agentCtx, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+		a2, err := l.Acquire(agentCtx, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+
+		gotBatch := make(chan func(), 1)
+		go func() {
+			rel, err := l.Acquire(agentCtx, "url", 1, map[string]int{"ds": 2})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			gotBatch <- rel
+		}()
+		synctest.Wait()
+		require.Empty(t, gotBatch)
+
+		// 2 slots are free (1 general + 1 reserved), but iBig needs 2 slots (> 1 reserved).
+		gotIBig := make(chan func(), 1)
+		go func() {
+			rel, err := l.Acquire(interactiveCtx, "url", 1, map[string]int{"ds": 2})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			gotIBig <- rel
+		}()
+		synctest.Wait()
+		require.Empty(t, gotIBig)
+
+		// Releasing a1 grants batch first; releasing a2 then grants iBig.
+		a1()
+		synctest.Wait()
+		require.Len(t, gotBatch, 1)
+		require.Empty(t, gotIBig)
+		batch := <-gotBatch
+
+		a2()
+		synctest.Wait()
+		require.Len(t, gotIBig, 1)
+		iBig := <-gotIBig
+
+		batch()
+		iBig()
+		synctest.Wait()
+		require.Empty(t, l.scopes)
+	})
+
+	// When reserved requests already hold general slots, later reserved requests
+	// cannot starve a queued multi-slot non-reserved batch.
+	synctest.Test(t, func(t *testing.T) {
+		l := NewDatasourceLimiter(4, 5*time.Second, WithReservedSlots(1, "interactive"))
+		agentCtx := WithDatasourceLimitGroup(t.Context(), "agent")
+		interactiveCtx := WithDatasourceLimitGroup(t.Context(), "interactive")
+
+		i1, err := l.Acquire(interactiveCtx, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+		i2, err := l.Acquire(interactiveCtx, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+		i3, err := l.Acquire(interactiveCtx, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+
+		gotBatch := make(chan func(), 1)
+		go func() {
+			rel, err := l.Acquire(agentCtx, "url", 1, map[string]int{"ds": 2})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			gotBatch <- rel
+		}()
+		synctest.Wait()
+		require.Empty(t, gotBatch)
+
+		gotI4 := make(chan func(), 1)
+		go func() {
+			rel, err := l.Acquire(interactiveCtx, "url", 1, map[string]int{"ds": 1})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			gotI4 <- rel
+		}()
+		synctest.Wait()
+		require.Empty(t, gotI4)
+
+		i1()
+		synctest.Wait()
+		require.Len(t, gotBatch, 1)
+		require.Empty(t, gotI4)
+		batch := <-gotBatch
+
+		i2()
+		synctest.Wait()
+		require.Len(t, gotI4, 1)
+		i4 := <-gotI4
+
+		i3()
+		batch()
+		i4()
+		synctest.Wait()
+		require.Empty(t, l.scopes)
+	})
+}
+
+func TestDatasourceLimiterReservedAdmissionOnFullQueue(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewDatasourceLimiter(4, 30*time.Second, WithReservedSlots(1, "interactive"))
+		agentCtx := WithDatasourceLimitGroup(t.Context(), "agent")
+		interactiveCtx := WithDatasourceLimitGroup(t.Context(), "interactive")
+
+		a1, err := l.Acquire(agentCtx, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+		a2, err := l.Acquire(agentCtx, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+		a3, err := l.Acquire(agentCtx, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+
+		// Fill the queue to maxQueuedPerDatasource with non-reserved waiters.
+		waitCtx, cancel := context.WithCancel(agentCtx)
+		results := make(chan error, maxQueuedPerDatasource)
+		for range maxQueuedPerDatasource {
+			go func() {
+				_, err := l.Acquire(waitCtx, "url", 1, map[string]int{"ds": 1})
+				results <- err
+			}()
+		}
+		synctest.Wait()
+
+		// Another non-reserved caller is rejected as queue full.
+		_, err = l.Acquire(agentCtx, "url", 1, map[string]int{"ds": 1})
+		require.ErrorIs(t, err, ErrDatasourceBusy)
+		require.ErrorContains(t, err, "queue full")
+
+		// A reserved caller runs immediately using the free reserved slot despite the full queue.
+		i1, err := l.Acquire(interactiveCtx, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+
+		// While the reserved slot is occupied, a second reserved caller cannot run immediately
+		// and is rejected because the queue is full.
+		_, err = l.Acquire(interactiveCtx, "url", 1, map[string]int{"ds": 1})
+		require.ErrorIs(t, err, ErrDatasourceBusy)
+		require.ErrorContains(t, err, "queue full")
+
+		// Once i1 releases, a multi-UID reserved caller also runs immediately when its
+		// other UID is free.
+		i1()
+		synctest.Wait()
+		i2, err := l.Acquire(interactiveCtx, "url", 1, map[string]int{"ds": 1, "other": 1})
+		require.NoError(t, err)
+		i2()
+
+		cancel()
+		for range maxQueuedPerDatasource {
+			require.ErrorIs(t, <-results, context.Canceled)
+		}
+		a1()
+		a2()
+		a3()
+		synctest.Wait()
+		require.Empty(t, l.scopes)
+	})
+
+	// When the queue is full behind a blocked non-reserved batch and reserved capacity
+	// is already in use, an idle general slot must not let a reserved caller slip in.
+	synctest.Test(t, func(t *testing.T) {
+		l := NewDatasourceLimiter(4, 30*time.Second, WithReservedSlots(1, "interactive"))
+		agentCtx := WithDatasourceLimitGroup(t.Context(), "agent")
+		interactiveCtx := WithDatasourceLimitGroup(t.Context(), "interactive")
+
+		a1, err := l.Acquire(agentCtx, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+		a2, err := l.Acquire(agentCtx, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+		i1, err := l.Acquire(interactiveCtx, "url", 1, map[string]int{"ds": 1})
+		require.NoError(t, err)
+
+		waitCtx, cancel := context.WithCancel(agentCtx)
+		results := make(chan error, maxQueuedPerDatasource)
+		// Head waiter is a w=2 non-reserved batch, leaving 1 general slot idle.
+		go func() {
+			_, err := l.Acquire(waitCtx, "url", 1, map[string]int{"ds": 2})
+			results <- err
+		}()
+		synctest.Wait()
+		for range maxQueuedPerDatasource - 1 {
+			go func() {
+				_, err := l.Acquire(waitCtx, "url", 1, map[string]int{"ds": 1})
+				results <- err
+			}()
+		}
+		synctest.Wait()
+
+		// Reserved capacity is occupied by i1, so i2 cannot bypass the queued batch into
+		// the idle general slot and gets queue_full instead.
+		_, err = l.Acquire(interactiveCtx, "url", 1, map[string]int{"ds": 1})
+		require.ErrorIs(t, err, ErrDatasourceBusy)
+		require.ErrorContains(t, err, "queue full")
+
+		cancel()
+		for range maxQueuedPerDatasource {
+			require.ErrorIs(t, <-results, context.Canceled)
+		}
+		i1()
+		a1()
+		a2()
+		synctest.Wait()
+		require.Empty(t, l.scopes)
+	})
+}

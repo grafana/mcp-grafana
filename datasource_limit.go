@@ -106,10 +106,11 @@ type queryScope struct {
 const maxQueuedPerDatasource = 128
 
 type queryPool struct {
-	active     map[string]int
-	unreserved map[string]int
-	queued     map[string]int
-	waiting    []*queryWait
+	active         map[string]int
+	unreserved     map[string]int
+	queued         map[string]int
+	queuedReserved map[string]int
+	waiting        []*queryWait
 }
 
 type queryWait struct {
@@ -181,31 +182,33 @@ func (l *DatasourceLimiter) Acquire(ctx context.Context, target string, org int6
 	p := l.scopes[key]
 	if p == nil {
 		p = &queryPool{
-			active:     make(map[string]int),
-			unreserved: make(map[string]int),
-			queued:     make(map[string]int),
+			active:         make(map[string]int),
+			unreserved:     make(map[string]int),
+			queued:         make(map[string]int),
+			queuedReserved: make(map[string]int),
 		}
 		l.scopes[key] = p
 	}
-	// Count a waiting batch once on each UID. Never enqueue a partial batch.
-	for uid, n := range weights {
-		if l.timeout <= 0 && !l.canFitNow(p, uid, n, reserved) {
-			l.mu.Unlock()
-			l.record(ctx, "rejected")
-			return nil, fmt.Errorf("%w: datasource %q", ErrDatasourceBusy, uid)
+	queued := false
+	if l.canGrantNow(p, weights, reserved) {
+		l.grant(p, w)
+	} else {
+		// Count a waiting batch once on each UID. Never enqueue a partial batch.
+		for uid, n := range weights {
+			if l.timeout <= 0 && !l.canFitNow(p, uid, n, reserved) {
+				l.mu.Unlock()
+				l.record(ctx, "rejected")
+				return nil, fmt.Errorf("%w: datasource %q", ErrDatasourceBusy, uid)
+			}
+			if p.queued[uid] >= maxQueuedPerDatasource {
+				l.mu.Unlock()
+				l.record(ctx, "queue_full")
+				return nil, fmt.Errorf("%w: datasource %q queue full", ErrDatasourceBusy, uid)
+			}
 		}
-		if p.queued[uid] >= maxQueuedPerDatasource {
-			l.mu.Unlock()
-			l.record(ctx, "queue_full")
-			return nil, fmt.Errorf("%w: datasource %q queue full", ErrDatasourceBusy, uid)
-		}
+		p.enqueue(w)
+		queued = true
 	}
-	for uid := range weights {
-		p.queued[uid]++
-	}
-	p.waiting = append(p.waiting, w)
-	l.schedule(p)
-	queued := !w.granted
 	l.mu.Unlock()
 	release := func() {
 		l.mu.Lock()
@@ -269,13 +272,40 @@ func (l *DatasourceLimiter) record(ctx context.Context, outcome string) {
 	l.events.Add(ctx, 1, metric.WithAttributes(attribute.String("outcome", outcome)))
 }
 
+func (p *queryPool) enqueue(w *queryWait) {
+	for uid := range w.weights {
+		p.queued[uid]++
+		if w.reserved {
+			p.queuedReserved[uid]++
+		}
+	}
+	p.waiting = append(p.waiting, w)
+}
+
 func (p *queryPool) dequeue(w *queryWait) {
 	for uid := range w.weights {
 		p.queued[uid]--
 		if p.queued[uid] == 0 {
 			delete(p.queued, uid)
 		}
+		if w.reserved {
+			p.queuedReserved[uid]--
+			if p.queuedReserved[uid] == 0 {
+				delete(p.queuedReserved, uid)
+			}
+		}
 	}
+}
+
+func (l *DatasourceLimiter) grant(p *queryPool, w *queryWait) {
+	for uid, n := range w.weights {
+		p.active[uid] += n
+		if !w.reserved && l.reservedSlots > 0 {
+			p.unreserved[uid] += n
+		}
+	}
+	w.granted = true
+	close(w.ready)
 }
 
 func (l *DatasourceLimiter) canFitNow(p *queryPool, uid string, n int, reserved bool) bool {
@@ -288,13 +318,36 @@ func (l *DatasourceLimiter) canFitNow(p *queryPool, uid string, n int, reserved 
 	return true
 }
 
-func (l *DatasourceLimiter) fits(p *queryPool, w *queryWait, blockedGeneral, blockedReserved map[string]bool) bool {
-	blocked := blockedGeneral
-	if w.reserved && l.reservedSlots > 0 {
-		blocked = blockedReserved
+func (l *DatasourceLimiter) canAdmitUID(p *queryPool, uid string, n int, reserved, blockedGeneral, blockedReserved bool) bool {
+	if !l.canFitNow(p, uid, n, reserved) {
+		return false
 	}
+	if reserved && l.reservedSlots > 0 {
+		if blockedReserved {
+			return false
+		}
+		// Reserved callers may bypass earlier blocked non-reserved waiters only
+		// while granting them stays within reserved capacity on this UID.
+		if blockedGeneral && (p.active[uid]-p.unreserved[uid])+n > l.reservedSlots {
+			return false
+		}
+		return true
+	}
+	return !blockedGeneral
+}
+
+func (l *DatasourceLimiter) canGrantNow(p *queryPool, weights map[string]int, reserved bool) bool {
+	for uid, n := range weights {
+		if !l.canAdmitUID(p, uid, n, reserved, p.queued[uid] > 0, p.queuedReserved[uid] > 0) {
+			return false
+		}
+	}
+	return true
+}
+
+func (l *DatasourceLimiter) fits(p *queryPool, w *queryWait, blockedGeneral, blockedReserved map[string]bool) bool {
 	for uid, n := range w.weights {
-		if blocked[uid] || !l.canFitNow(p, uid, n, w.reserved) {
+		if !l.canAdmitUID(p, uid, n, w.reserved, blockedGeneral[uid], blockedReserved[uid]) {
 			return false
 		}
 	}
@@ -306,7 +359,7 @@ func (l *DatasourceLimiter) fits(p *queryPool, w *queryWait, blockedGeneral, blo
 // When fair scheduling is enabled, granting a single-UID request moves that
 // group's remaining single-UID requests behind other waiting groups on that UID
 // up to the next multi-UID barrier. When reserved slots are configured,
-// non-reserved requests cannot block reserved groups from using reserved capacity.
+// non-reserved requests cannot block reserved groups from using free reserved capacity.
 func (l *DatasourceLimiter) schedule(p *queryPool) {
 	blockedGeneral := make(map[string]bool)
 	blockedReserved := make(map[string]bool)
@@ -323,15 +376,8 @@ func (l *DatasourceLimiter) schedule(p *queryPool) {
 			i++
 			continue
 		}
-		for uid, n := range w.weights {
-			p.active[uid] += n
-			if !w.reserved && l.reservedSlots > 0 {
-				p.unreserved[uid] += n
-			}
-		}
 		p.dequeue(w)
-		w.granted = true
-		close(w.ready)
+		l.grant(p, w)
 		p.waiting = slices.Delete(p.waiting, i, i+1)
 		if l.fair && len(w.weights) == 1 {
 			for uid := range w.weights {
