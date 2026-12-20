@@ -300,7 +300,7 @@ func TestAlertSilencesReadToolSchemaExposesNotificationGroupFilters(t *testing.T
 	}
 	require.NoError(t, json.Unmarshal(raw, &schema))
 	for _, name := range []string{
-		"operation", "active", "silenced", "inhibited", "filter", "receiver",
+		"operation", "datasource_uid", "active", "silenced", "inhibited", "filter", "receiver",
 		"group_limit", "limit_alerts", "silence_id", "rule_uid", "matchers",
 	} {
 		require.Contains(t, schema.Properties, name)
