@@ -170,12 +170,15 @@ func (t *datasourceFallbackTransport) RoundTrip(req *http.Request) (*http.Respon
 		return nil, retryErr
 	}
 
-	// A datasource API never answers with HTML. A 2xx text/html response is
-	// the upstream's web UI catching an unknown route — Loki, for one, serves
-	// its UI's index.html for any path it does not recognise, which is what a
-	// /resources request for a Loki API path turns into. Treat it as a failed
-	// fallback: return the primary's real error and do not cache the route.
-	if isHTMLResponse(retryResp) {
+	// A datasource API never answers with HTML or a plugin root's plain-text
+	// greeting. A 2xx text/html response is the upstream's web UI catching an
+	// unknown route — Loki, for one, serves its UI's index.html for any path
+	// it does not recognise, which is what a /resources request for a Loki
+	// API path turns into. A 2xx text/plain response is the same class of
+	// miss: victorialogs-datasource answers unmatched resource paths with
+	// "Hello from VM data source!". Treat either as a failed fallback:
+	// return the primary's real error and do not cache the route.
+	if isHTMLResponse(retryResp) || isPlainTextResponse(retryResp) {
 		retryResp.Body.Close() //nolint:errcheck
 		resp.Body = io.NopCloser(bytes.NewReader(primaryBody))
 		resp.ContentLength = int64(len(primaryBody))
@@ -200,11 +203,23 @@ const maxPrimaryErrorBodyBytes = 64 << 10
 
 // isHTMLResponse reports whether resp is a successful text/html response.
 func isHTMLResponse(resp *http.Response) bool {
+	return isSuccessfulMediaType(resp, "text/html")
+}
+
+// isPlainTextResponse reports whether resp is a successful text/plain
+// response. Callers of this transport expect JSON (or, for Graphite with
+// Accept: application/json, JSON) API bodies; a 2xx text/plain fallback is
+// an unmatched plugin route, not a working alternate path.
+func isPlainTextResponse(resp *http.Response) bool {
+	return isSuccessfulMediaType(resp, "text/plain")
+}
+
+func isSuccessfulMediaType(resp *http.Response, want string) bool {
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return false
 	}
 	mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	return err == nil && mediaType == "text/html"
+	return err == nil && mediaType == want
 }
 
 func (t *datasourceFallbackTransport) fallbackCacheKey(req *http.Request) string {

@@ -3,6 +3,7 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"net/url"
 	"path"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,7 +31,7 @@ type fakeVLServer struct {
 	lastPath    string
 	lastMethod  string
 	lastQuery   url.Values
-	lastForm    url.Values
+	lastJSON    map[string]string
 	respHandler http.HandlerFunc
 }
 
@@ -40,9 +42,14 @@ func newFakeVLServer(t *testing.T, handler http.HandlerFunc) *fakeVLServer {
 		f.lastPath = r.URL.Path
 		f.lastMethod = r.Method
 		f.lastQuery = r.URL.Query()
-		if r.Method == http.MethodPost {
-			require.NoError(t, r.ParseForm())
-			f.lastForm = r.PostForm
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		if r.Method == http.MethodPost && len(body) > 0 {
+			var payload map[string]string
+			if json.Unmarshal(body, &payload) == nil {
+				f.lastJSON = payload
+			}
 		}
 		f.respHandler(w, r)
 	}))
@@ -58,6 +65,7 @@ func newTestVLBackend(t *testing.T, server *httptest.Server) *victoriaLogsBacken
 	// The backend's baseURL targets /api/datasources/proxy/uid/{uid} on the
 	// real Grafana; for tests we point it at the fake server root.
 	b.baseURL = server.URL
+	b.resourcesURL = server.URL
 	b.dsQueryURL = server.URL
 	return b
 }
@@ -72,8 +80,8 @@ func TestVictoriaLogsBackend_ListLabelNames(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"app", "pod"}, names)
 	assert.Equal(t, "/select/logsql/field_names", fake.lastPath)
-	assert.Equal(t, http.MethodGet, fake.lastMethod)
-	assert.Equal(t, victoriaLogsAllQuery, fake.lastQuery.Get("query"))
+	assert.Equal(t, http.MethodPost, fake.lastMethod)
+	assert.Equal(t, victoriaLogsAllQuery, fake.lastJSON["query"])
 }
 
 func TestVictoriaLogsBackend_ListLabelNames_PassesMatcher(t *testing.T) {
@@ -85,7 +93,7 @@ func TestVictoriaLogsBackend_ListLabelNames_PassesMatcher(t *testing.T) {
 	names, err := b.ListLabelNames(context.Background(), `{namespace="prod"}`, time.Time{}, time.Time{})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"service"}, names)
-	assert.Equal(t, `{namespace="prod"}`, fake.lastQuery.Get("query"))
+	assert.Equal(t, `{namespace="prod"}`, fake.lastJSON["query"])
 }
 
 func TestVictoriaLogsBackend_ListLabelValues_PassesField(t *testing.T) {
@@ -99,10 +107,11 @@ func TestVictoriaLogsBackend_ListLabelValues_PassesField(t *testing.T) {
 	values, err := b.ListLabelValues(context.Background(), "app", "", start, end)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"acme-app"}, values)
-	assert.Equal(t, "app", fake.lastQuery.Get("field"))
-	assert.Equal(t, victoriaLogsAllQuery, fake.lastQuery.Get("query"))
-	assert.Equal(t, start.Format(time.RFC3339), fake.lastQuery.Get("start"))
-	assert.Equal(t, end.Format(time.RFC3339), fake.lastQuery.Get("end"))
+	assert.Equal(t, http.MethodPost, fake.lastMethod)
+	assert.Equal(t, "app", fake.lastJSON["field"])
+	assert.Equal(t, victoriaLogsAllQuery, fake.lastJSON["query"])
+	assert.Equal(t, start.Format(time.RFC3339Nano), fake.lastJSON["start"])
+	assert.Equal(t, end.Format(time.RFC3339Nano), fake.lastJSON["end"])
 }
 
 func TestVictoriaLogsBackend_ListLabelValues_PassesMatcher(t *testing.T) {
@@ -114,8 +123,63 @@ func TestVictoriaLogsBackend_ListLabelValues_PassesMatcher(t *testing.T) {
 	values, err := b.ListLabelValues(context.Background(), "app", `{namespace="prod"}`, time.Time{}, time.Time{})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"acme-app"}, values)
-	assert.Equal(t, "app", fake.lastQuery.Get("field"))
-	assert.Equal(t, `{namespace="prod"}`, fake.lastQuery.Get("query"))
+	assert.Equal(t, "app", fake.lastJSON["field"])
+	assert.Equal(t, `{namespace="prod"}`, fake.lastJSON["query"])
+}
+
+func TestVictoriaLogsBackend_ListLabelNames_FallsBackToProxyGET(t *testing.T) {
+	var methods []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		methods = append(methods, r.Method+" "+r.URL.Path)
+		if r.Method == http.MethodPost {
+			http.Error(w, `{"message":"plugin resource unavailable"}`, http.StatusInternalServerError)
+			return
+		}
+		assert.Equal(t, http.MethodGet, r.Method)
+		assert.Equal(t, victoriaLogsAllQuery, r.URL.Query().Get("query"))
+		_, _ = io.WriteString(w, `{"values":[{"value":"app","hits":1}]}`)
+	}))
+	t.Cleanup(server.Close)
+
+	names, err := newTestVLBackend(t, server).ListLabelNames(context.Background(), "", time.Time{}, time.Time{})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"app"}, names)
+	require.GreaterOrEqual(t, len(methods), 2)
+	assert.Equal(t, "POST /select/logsql/field_names", methods[0])
+	assert.Equal(t, "GET /select/logsql/field_names", methods[len(methods)-1])
+}
+
+func TestVictoriaLogsBackend_ListLabelNames_ProxyGETWhenNoResourcesURL(t *testing.T) {
+	fake := newFakeVLServer(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"values":[{"value":"app","hits":1}]}`)
+	})
+	b := newTestVLBackend(t, fake.server)
+	b.resourcesURL = ""
+
+	names, err := b.ListLabelNames(context.Background(), "", time.Time{}, time.Time{})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"app"}, names)
+	assert.Equal(t, http.MethodGet, fake.lastMethod)
+	assert.Equal(t, victoriaLogsAllQuery, fake.lastQuery.Get("query"))
+}
+
+func TestVictoriaLogsBackend_ListLabelNames_EmptyBody(t *testing.T) {
+	fake := newFakeVLServer(t, func(w http.ResponseWriter, r *http.Request) {})
+	names, err := newTestVLBackend(t, fake.server).ListLabelNames(context.Background(), "", time.Time{}, time.Time{})
+	require.NoError(t, err)
+	assert.Empty(t, names)
+}
+
+func TestVictoriaLogsBackend_ListLabelValues_ResourceAndProxyFail(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "nope", http.StatusForbidden)
+	}))
+	t.Cleanup(server.Close)
+
+	_, err := newTestVLBackend(t, server).ListLabelValues(context.Background(), "app", "", time.Time{}, time.Time{})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "proxy fallback")
+	assert.Contains(t, err.Error(), "403")
 }
 
 // vlRow is one log record as the VictoriaLogs plugin reads it from
@@ -403,13 +467,27 @@ func TestVictoriaLogsBackend_QueryLogs_RefillsTrimmedLeadingEdge(t *testing.T) {
 	assert.Equal(t, "in range 2", res.Entries[1].Line)
 }
 
-func TestVictoriaLogsBackend_QueryStats_AppendsCountPipe(t *testing.T) {
-	fake := newFakeVLServer(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"vector","result":[{"metric":{"__name__":"entries"},"value":[1700000000,"42"]}]}}`)
-	})
-	b := newTestVLBackend(t, fake.server)
+func vlStatsFrame(values ...float64) *data.Frame {
+	times := make([]time.Time, len(values))
+	ptrs := make([]*float64, len(values))
+	for i, v := range values {
+		times[i] = time.Unix(1_700_000_000, 0).UTC()
+		val := v
+		ptrs[i] = &val
+	}
+	return data.NewFrame("",
+		data.NewField("Time", nil, times),
+		data.NewField("Value", data.Labels{"__name__": "entries"}, ptrs),
+	)
+}
 
-	stats, err := b.QueryStats(context.Background(), `{app="acme-app"}`, time.Time{}, time.Time{})
+func TestVictoriaLogsBackend_QueryStats_AppendsCountPipe(t *testing.T) {
+	start := time.Date(2026, 5, 10, 11, 0, 0, 0, time.UTC)
+	end := time.Date(2026, 5, 10, 13, 0, 0, 0, time.UTC)
+	server, payload := newDSQueryVLServer(t, backend.DataResponse{Frames: data.Frames{vlStatsFrame(42)}})
+	b := newTestVLBackend(t, server)
+
+	stats, err := b.QueryStats(context.Background(), `{app="acme-app"}`, start, end)
 	require.NoError(t, err)
 	assert.Equal(t, 42, stats.Entries)
 	// Other fields should remain zero — VL does not expose them.
@@ -417,21 +495,106 @@ func TestVictoriaLogsBackend_QueryStats_AppendsCountPipe(t *testing.T) {
 	assert.Equal(t, 0, stats.Chunks)
 	assert.Equal(t, int64(0), stats.Bytes)
 
-	// Confirm we appended a stats pipe.
-	q := fake.lastForm.Get("query")
-	assert.Contains(t, q, "| stats count(*) as entries")
+	assert.Equal(t, "1778410800000", (*payload)["from"])
+	assert.Equal(t, "1778418000000", (*payload)["to"])
+	queries := (*payload)["queries"].([]interface{})
+	require.Len(t, queries, 1)
+	q := queries[0].(map[string]interface{})
+	assert.Equal(t, "A", q["refId"])
+	assert.Equal(t, "stats", q["queryType"])
+	assert.Equal(t, map[string]interface{}{"uid": "vl-uid", "type": victoriaLogsDatasourceType}, q["datasource"])
+	assert.Contains(t, q["expr"], "| stats count(*) as entries")
 }
 
 func TestVictoriaLogsBackend_QueryStats_PreservesUserStatsPipe(t *testing.T) {
-	fake := newFakeVLServer(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.WriteString(w, `{"status":"success","data":{"resultType":"vector","result":[]}}`)
-	})
-	b := newTestVLBackend(t, fake.server)
+	server, payload := newDSQueryVLServer(t, backend.DataResponse{Frames: data.Frames{}})
+	b := newTestVLBackend(t, server)
 
 	custom := `{app="x"} | stats count() as my_count`
-	_, err := b.QueryStats(context.Background(), custom, time.Time{}, time.Time{})
+	stats, err := b.QueryStats(context.Background(), custom, time.Time{}, time.Time{})
 	require.NoError(t, err)
-	assert.Equal(t, custom, fake.lastForm.Get("query"))
+	assert.Equal(t, 0, stats.Entries)
+	queries := (*payload)["queries"].([]interface{})
+	require.Len(t, queries, 1)
+	assert.Equal(t, custom, queries[0].(map[string]interface{})["expr"])
+}
+
+func TestVictoriaLogsBackend_QueryStats_EmptyQueryUsesMatchAll(t *testing.T) {
+	server, payload := newDSQueryVLServer(t, backend.DataResponse{Frames: data.Frames{vlStatsFrame(0)}})
+	stats, err := newTestVLBackend(t, server).QueryStats(context.Background(), "  ", time.Time{}, time.Time{})
+	require.NoError(t, err)
+	assert.Equal(t, 0, stats.Entries)
+	queries := (*payload)["queries"].([]interface{})
+	assert.Equal(t, victoriaLogsAllQuery+" | stats count(*) as entries", queries[0].(map[string]interface{})["expr"])
+}
+
+func TestVictoriaLogsBackend_QueryStats_SumsFramesAndRows(t *testing.T) {
+	server, _ := newDSQueryVLServer(t, backend.DataResponse{Frames: data.Frames{
+		vlStatsFrame(10, 2),
+		data.NewFrame("", data.NewField("Value", nil, []float64{30})),
+	}})
+	stats, err := newTestVLBackend(t, server).QueryStats(context.Background(), "*", time.Now().Add(-time.Hour), time.Now())
+	require.NoError(t, err)
+	assert.Equal(t, 42, stats.Entries)
+}
+
+func TestVictoriaLogsBackend_QueryStats_NumericFieldWithoutValueName(t *testing.T) {
+	frame := data.NewFrame("",
+		data.NewField("Time", nil, []time.Time{time.Unix(1, 0)}),
+		data.NewField("entries", nil, []int64{7}),
+	)
+	server, _ := newDSQueryVLServer(t, backend.DataResponse{Frames: data.Frames{frame}})
+	stats, err := newTestVLBackend(t, server).QueryStats(context.Background(), "*", time.Now().Add(-time.Hour), time.Now())
+	require.NoError(t, err)
+	assert.Equal(t, 7, stats.Entries)
+}
+
+func TestVictoriaLogsBackend_QueryStats_SkipsNullSamples(t *testing.T) {
+	var missing *float64
+	kept := 5.0
+	frame := data.NewFrame("", data.NewField("Value", nil, []*float64{missing, &kept}))
+	server, _ := newDSQueryVLServer(t, backend.DataResponse{Frames: data.Frames{frame}})
+	stats, err := newTestVLBackend(t, server).QueryStats(context.Background(), "*", time.Now().Add(-time.Hour), time.Now())
+	require.NoError(t, err)
+	assert.Equal(t, 5, stats.Entries)
+}
+
+func TestVictoriaLogsBackend_QueryStats_DSQueryError(t *testing.T) {
+	server, _ := newDSQueryVLServer(t, backend.DataResponse{
+		Error:  errors.New("error from datasource: cannot parse query"),
+		Status: backend.StatusInternal,
+	})
+	_, err := newTestVLBackend(t, server).QueryStats(context.Background(), "|", time.Now().Add(-time.Hour), time.Now())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "cannot parse query")
+}
+
+func TestVictoriaLogsBackend_QueryStats_NonOKStatus(t *testing.T) {
+	server, _ := newDSQueryVLServer(t, backend.DataResponse{Status: backend.StatusBadRequest})
+	_, err := newTestVLBackend(t, server).QueryStats(context.Background(), "*", time.Now().Add(-time.Hour), time.Now())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "status 400")
+}
+
+func TestVictoriaLogsBackend_QueryStats_HTTPError(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"message":"unauthorized"}`, http.StatusForbidden)
+	}))
+	t.Cleanup(server.Close)
+	_, err := newTestVLBackend(t, server).QueryStats(context.Background(), "*", time.Now().Add(-time.Hour), time.Now())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "querying VictoriaLogs stats")
+}
+
+func TestVictoriaLogsBackend_QueryStats_MissingRefID(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(backend.QueryDataResponse{Responses: backend.Responses{}})
+	}))
+	t.Cleanup(server.Close)
+	stats, err := newTestVLBackend(t, server).QueryStats(context.Background(), "*", time.Now().Add(-time.Hour), time.Now())
+	require.NoError(t, err)
+	assert.Equal(t, 0, stats.Entries)
 }
 
 func TestVictoriaLogsBackend_QueryPatterns_NotSupported(t *testing.T) {
@@ -473,8 +636,38 @@ func TestLokiLabelTools_VictoriaLogsDefaultToLastHour(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]string{"uid": "vl-uid", "type": victoriaLogsDatasourceType})
 			return
 		}
-		require.NoError(t, r.ParseForm())
-		sent[path.Base(r.URL.Path)] = r.Form
+		if r.URL.Path == "/api/ds/query" {
+			var payload struct {
+				From    string                   `json:"from"`
+				To      string                   `json:"to"`
+				Queries []map[string]interface{} `json:"queries"`
+			}
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+			fromMs, err := strconv.ParseInt(payload.From, 10, 64)
+			require.NoError(t, err)
+			toMs, err := strconv.ParseInt(payload.To, 10, 64)
+			require.NoError(t, err)
+			sent["stats"] = url.Values{
+				"start": []string{time.UnixMilli(fromMs).UTC().Format(time.RFC3339Nano)},
+				"end":   []string{time.UnixMilli(toMs).UTC().Format(time.RFC3339Nano)},
+			}
+			_ = json.NewEncoder(w).Encode(backend.QueryDataResponse{Responses: backend.Responses{
+				"A": {Frames: data.Frames{vlStatsFrame(0)}},
+			}})
+			return
+		}
+		form := url.Values{}
+		if r.Method == http.MethodPost && strings.Contains(r.Header.Get("Content-Type"), "application/json") {
+			var payload map[string]string
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+			for k, v := range payload {
+				form.Set(k, v)
+			}
+		} else {
+			require.NoError(t, r.ParseForm())
+			form = r.Form
+		}
+		sent[path.Base(r.URL.Path)] = form
 		_, _ = io.WriteString(w, `{"status":"success","values":[],"data":{"result":[]}}`)
 	}))
 	t.Cleanup(srv.Close)
@@ -496,7 +689,7 @@ func TestLokiLabelTools_VictoriaLogsDefaultToLastHour(t *testing.T) {
 		{"analyze_loki_labels", func() error {
 			_, err := analyzeLokiLabels(ctx, AnalyzeLokiLabelsParams{DatasourceUID: "vl-uid", Selector: "*"})
 			return err
-		}, []string{"field_names", "stats_query"}},
+		}, []string{"field_names", "stats"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sent = map[string]url.Values{}

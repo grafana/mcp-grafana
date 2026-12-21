@@ -293,6 +293,87 @@ func TestDatasourceFallbackTransport_HTMLFallbackIsNotSuccess(t *testing.T) {
 	assert.Contains(t, requests[2].URL.Path, "/api/datasources/proxy/uid/test-uid/loki/api/v1/query_range")
 }
 
+func TestDatasourceFallbackTransport_PlainTextFallbackIsNotSuccess(t *testing.T) {
+	resetFallbackCache()
+
+	// victorialogs-datasource registers no stats_query resource route, so its
+	// root handler answers 200 text/plain "Hello from VM data source!". That
+	// greeting must not replace the proxy's 403 or pin later requests to
+	// /resources.
+	var requests []*http.Request
+	mock := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		requests = append(requests, req)
+
+		if strings.Contains(req.URL.Path, "/api/datasources/uid/test-uid/resources") {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"text/plain; charset=utf-8"}},
+				Body:       io.NopCloser(strings.NewReader("Hello from VM data source!")),
+			}, nil
+		}
+		return &http.Response{
+			StatusCode: http.StatusForbidden,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(`{"message":"Permission denied"}`)),
+		}, nil
+	})
+
+	rt := newDatasourceFallbackTransport(mock,
+		"/api/datasources/proxy/uid/test-uid",
+		"/api/datasources/uid/test-uid/resources",
+	)
+
+	req1, _ := http.NewRequest("POST", "http://grafana.example.com/api/datasources/proxy/uid/test-uid/select/logsql/stats_query", nil)
+	resp, err := rt.RoundTrip(req1)
+	require.NoError(t, err)
+	require.Len(t, requests, 2, "should still try the fallback on 403")
+
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.Equal(t, `{"message":"Permission denied"}`, string(body))
+
+	req2, _ := http.NewRequest("POST", "http://grafana.example.com/api/datasources/proxy/uid/test-uid/select/logsql/stats_query", nil)
+	_, err = rt.RoundTrip(req2)
+	require.NoError(t, err)
+	require.Len(t, requests, 4)
+	assert.Contains(t, requests[2].URL.Path, "/api/datasources/proxy/uid/test-uid/select/logsql/stats_query")
+}
+
+func TestDatasourceFallbackTransport_JSONFallbackStillCaches(t *testing.T) {
+	resetFallbackCache()
+
+	var requests []*http.Request
+	mock := roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		requests = append(requests, req)
+		if strings.Contains(req.URL.Path, "/api/datasources/uid/test-uid/resources") {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{"values":[]}`)),
+			}, nil
+		}
+		return newMockResponse(http.StatusForbidden), nil
+	})
+
+	rt := newDatasourceFallbackTransport(mock,
+		"/api/datasources/proxy/uid/test-uid",
+		"/api/datasources/uid/test-uid/resources",
+	)
+
+	req1, _ := http.NewRequest("GET", "http://grafana.example.com/api/datasources/proxy/uid/test-uid/select/logsql/field_names", nil)
+	resp, err := rt.RoundTrip(req1)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Len(t, requests, 2)
+
+	req2, _ := http.NewRequest("GET", "http://grafana.example.com/api/datasources/proxy/uid/test-uid/select/logsql/field_names", nil)
+	_, err = rt.RoundTrip(req2)
+	require.NoError(t, err)
+	require.Len(t, requests, 3)
+	assert.Contains(t, requests[2].URL.Path, "/api/datasources/uid/test-uid/resources/select/logsql/field_names")
+}
+
 // errAfterReader yields data, then fails, like a connection reset mid-body.
 type errAfterReader struct {
 	data string
