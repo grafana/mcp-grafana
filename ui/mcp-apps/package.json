@@ -61,7 +61,7 @@
   "devDependencies": {
     "@emotion/react": "11.14.0",
     "@grafana/data": "13.3.2",
-    "@grafana/ui": "13.3.2",
+    "@grafana/ui": "100.0.0",
     "@grafana/viz-contract": "1.40.0",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/core": "2.4.0",
