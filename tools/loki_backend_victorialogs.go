@@ -25,14 +25,19 @@ const victoriaLogsDatasourceType = "victoriametrics-logs-datasource"
 const victoriaLogsAllQuery = "*"
 
 // victoriaLogsBackend implements lokiBackend for a VictoriaLogs datasource.
-// Log queries run through Grafana's /api/ds/query endpoint, so they go
-// through the query service like Grafana's own queries. Field discovery
-// and stats talk to the LogsQL HTTP API at /select/logsql/* through the
-// datasource proxy — the shapes are documented at
+// Log queries and stats run through Grafana's /api/ds/query endpoint, so they
+// go through the query service like Grafana's own queries. Field discovery
+// posts JSON to the plugin resource routes (the shape the plugin frontend
+// uses) and falls back to GET /select/logsql/* on the datasource proxy for
+// older or proxy-only deployments. The LogsQL HTTP API is documented at
 // https://docs.victoriametrics.com/victorialogs/querying/.
 type victoriaLogsBackend struct {
 	httpClient *http.Client
 	baseURL    string
+	// resourcesURL is the plugin resource base
+	// (/api/datasources/uid/{uid}/resources). Empty in legacy mode, where
+	// both routes are proxy paths that expect GET query parameters.
+	resourcesURL string
 
 	dsQueryClient *http.Client
 	dsQueryURL    string
@@ -51,7 +56,12 @@ func newVictoriaLogsBackend(ctx context.Context, uid string, ds *models.DataSour
 		primaryBase, fallbackBase = numericBase, uidBase
 		legacyMode = true
 	}
-	baseURL := trimTrailingSlash(cfg.URL) + primaryBase
+	grafanaURL := trimTrailingSlash(cfg.URL)
+	baseURL := grafanaURL + primaryBase
+	resourcesURL := ""
+	if !legacyMode {
+		resourcesURL = grafanaURL + resourcesBase
+	}
 
 	transport, err := mcpgrafana.BuildTransport(&cfg, nil)
 	if err != nil {
@@ -80,6 +90,7 @@ func newVictoriaLogsBackend(ctx context.Context, uid string, ds *models.DataSour
 	return &victoriaLogsBackend{
 		httpClient:    &http.Client{Transport: rt, Timeout: cfg.TimeoutOr(mcpgrafana.DefaultGrafanaClientTimeout)},
 		baseURL:       baseURL,
+		resourcesURL:  resourcesURL,
 		dsQueryClient: dsQueryClient,
 		dsQueryURL:    dsQueryURL,
 		dsUID:         dsUID,
@@ -93,18 +104,6 @@ type vlValueHits struct {
 		Value string `json:"value"`
 		Hits  int64  `json:"hits"`
 	} `json:"values"`
-}
-
-// vlStatsResponse is the Prometheus-style envelope returned by /stats_query.
-type vlStatsResponse struct {
-	Status string `json:"status"`
-	Data   struct {
-		ResultType string `json:"resultType"`
-		Result     []struct {
-			Metric map[string]string `json:"metric"`
-			Value  []json.RawMessage `json:"value"` // [ts_float, value_string]
-		} `json:"result"`
-	} `json:"data"`
 }
 
 // addVLTimeRange adds RFC3339 start/end to the given values when set. The
@@ -164,11 +163,47 @@ func (b *victoriaLogsBackend) doRequest(ctx context.Context, method, urlPath str
 	return bytes.TrimSpace(body), nil
 }
 
-func (b *victoriaLogsBackend) listValueHits(ctx context.Context, urlPath string, params url.Values) ([]string, error) {
-	body, err := b.doRequest(ctx, http.MethodGet, urlPath, params)
-	if err != nil {
-		return nil, err
+// postResourceJSON calls a VictoriaLogs plugin resource route with a JSON
+// body. victorialogs-datasource registers field_names and field_values as
+// resource handlers that decode FieldsQuery from the request body
+// (pkg/plugin/fields_query.go); the plugin frontend posts the same shape
+// with postResource. GET query parameters on those routes return HTTP 500.
+func (b *victoriaLogsBackend) postResourceJSON(ctx context.Context, urlPath string, params url.Values) ([]byte, error) {
+	payload := make(map[string]string, len(params))
+	for k, vs := range params {
+		if len(vs) > 0 {
+			payload[k] = vs[0]
+		}
 	}
+	bodyBytes, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("marshalling VictoriaLogs resource request: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, buildURL(b.resourcesURL, urlPath), bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, fmt.Errorf("creating request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := b.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("executing request: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	body, err := readResponseBody(resp.Body, defaultResponseLimitBytes)
+	if err != nil {
+		return nil, fmt.Errorf("reading response body: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("VictoriaLogs API returned status %d: %s", resp.StatusCode, string(body))
+	}
+	return bytes.TrimSpace(body), nil
+}
+
+func parseVLValueHits(body []byte) ([]string, error) {
 	if len(body) == 0 {
 		return []string{}, nil
 	}
@@ -183,6 +218,31 @@ func (b *victoriaLogsBackend) listValueHits(ctx context.Context, urlPath string,
 		out = append(out, v.Value)
 	}
 	return out, nil
+}
+
+func (b *victoriaLogsBackend) listValueHits(ctx context.Context, urlPath string, params url.Values) ([]string, error) {
+	var resourceErr error
+	if b.resourcesURL != "" {
+		body, err := b.postResourceJSON(ctx, urlPath, params)
+		if err == nil {
+			names, parseErr := parseVLValueHits(body)
+			if parseErr == nil {
+				return names, nil
+			}
+			resourceErr = parseErr
+		} else {
+			resourceErr = err
+		}
+	}
+
+	body, err := b.doRequest(ctx, http.MethodGet, urlPath, params)
+	if err != nil {
+		if resourceErr != nil {
+			return nil, fmt.Errorf("%v; proxy fallback: %w", resourceErr, err)
+		}
+		return nil, err
+	}
+	return parseVLValueHits(body)
 }
 
 func (b *victoriaLogsBackend) ListLabelNames(ctx context.Context, matcher string, start, end time.Time) ([]string, error) {
@@ -406,8 +466,11 @@ func unmarshalVLJSONField(f *data.Field, i int, v interface{}) error {
 }
 
 // QueryStats approximates Loki's /index/stats by running the selector
-// through /stats_query with a `count(*)` aggregation. VictoriaLogs does not
-// expose chunk/byte counts, so those fields stay zero.
+// through Grafana's /api/ds/query with queryType "stats" and a `count(*)`
+// aggregation. VictoriaLogs does not expose chunk/byte counts, so those
+// fields stay zero. The plugin's stats query type is used instead of the
+// datasource proxy because victorialogs-datasource v0.36.0 restricted the
+// proxy to Admin.
 func (b *victoriaLogsBackend) QueryStats(ctx context.Context, query string, start, end time.Time) (*Stats, error) {
 	statsQuery := strings.TrimSpace(query)
 	if statsQuery == "" {
@@ -419,41 +482,131 @@ func (b *victoriaLogsBackend) QueryStats(ctx context.Context, query string, star
 		statsQuery += " | stats count(*) as entries"
 	}
 
-	params := url.Values{}
-	params.Set("query", statsQuery)
-	addVLTimeRange(params, start, end)
+	if end.IsZero() {
+		end = time.Now()
+	}
+	if start.IsZero() {
+		start = time.Unix(0, 0)
+	}
 
-	body, err := b.doRequest(ctx, http.MethodPost, "/select/logsql/stats_query", params)
+	q := map[string]interface{}{
+		"refId":      "A",
+		"datasource": map[string]string{"uid": b.dsUID, "type": victoriaLogsDatasourceType},
+		"expr":       statsQuery,
+		"queryType":  "stats",
+	}
+	resp, err := doDSQuery(ctx, b.dsQueryClient, b.dsQueryURL, dsQueryPayload(start, end, q))
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("querying VictoriaLogs stats: %w", err)
 	}
 
-	var resp vlStatsResponse
-	if err := json.Unmarshal(body, &resp); err != nil {
-		return nil, fmt.Errorf("unmarshalling VictoriaLogs stats response (content: %s): %w", string(body), err)
+	r, ok := resp.Responses["A"]
+	if !ok {
+		return &Stats{}, nil
 	}
-	if resp.Status != "" && resp.Status != "success" {
-		return nil, fmt.Errorf("VictoriaLogs stats_query returned status %q: %s", resp.Status, string(body))
+	if r.Error != nil {
+		return nil, fmt.Errorf("querying VictoriaLogs stats: %s", r.Error.Error())
+	}
+	if r.Status != 0 && int(r.Status) != http.StatusOK {
+		return nil, fmt.Errorf("querying VictoriaLogs stats: status %d", r.Status)
 	}
 
 	var entries int
-	for _, r := range resp.Data.Result {
-		if len(r.Value) < 2 {
-			continue
+	for _, frame := range r.Frames {
+		entries += vlStatsFrameSum(frame)
+	}
+	return &Stats{Entries: entries}, nil
+}
+
+// vlStatsFrameSum adds the numeric samples in a VictoriaLogs stats frame.
+// The plugin returns Time plus a Value field (pkg/plugin/response_stats.go);
+// grouped queries produce one frame per series. Time fields are skipped so a
+// missing Value name still sums the remaining numeric columns.
+func vlStatsFrameSum(frame *data.Frame) int {
+	if frame == nil {
+		return 0
+	}
+
+	fields := make([]*data.Field, 0, len(frame.Fields))
+	for _, f := range frame.Fields {
+		if f != nil && f.Name == data.TimeSeriesValueFieldName {
+			fields = append(fields, f)
 		}
-		// Value is [timestamp, "string-encoded number"].
-		var s string
-		if err := json.Unmarshal(r.Value[1], &s); err != nil {
-			continue
-		}
-		if n, err := strconv.Atoi(s); err == nil {
-			entries += n
-		} else if f, err := strconv.ParseFloat(s, 64); err == nil {
-			entries += int(f)
+	}
+	if len(fields) == 0 {
+		for _, f := range frame.Fields {
+			if f == nil || f.Name == data.TimeSeriesTimeFieldName || f.Name == "Time" {
+				continue
+			}
+			fields = append(fields, f)
 		}
 	}
 
-	return &Stats{Entries: entries}, nil
+	var sum float64
+	for _, f := range fields {
+		for i := 0; i < f.Len(); i++ {
+			if n, ok := vlNumericAt(f, i); ok {
+				sum += n
+			}
+		}
+	}
+	return int(sum)
+}
+
+func vlNumericAt(f *data.Field, i int) (float64, bool) {
+	v, ok := f.ConcreteAt(i)
+	if !ok || v == nil {
+		return 0, false
+	}
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case *float64:
+		if n == nil {
+			return 0, false
+		}
+		return *n, true
+	case float32:
+		return float64(n), true
+	case *float32:
+		if n == nil {
+			return 0, false
+		}
+		return float64(*n), true
+	case int:
+		return float64(n), true
+	case int8:
+		return float64(n), true
+	case int16:
+		return float64(n), true
+	case int32:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case *int64:
+		if n == nil {
+			return 0, false
+		}
+		return float64(*n), true
+	case uint:
+		return float64(n), true
+	case uint8:
+		return float64(n), true
+	case uint16:
+		return float64(n), true
+	case uint32:
+		return float64(n), true
+	case uint64:
+		return float64(n), true
+	case json.Number:
+		f64, err := n.Float64()
+		return f64, err == nil
+	case string:
+		f64, err := strconv.ParseFloat(n, 64)
+		return f64, err == nil
+	default:
+		return 0, false
+	}
 }
 
 // QueryPatterns is not implemented: VictoriaLogs has no equivalent of
