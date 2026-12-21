@@ -709,6 +709,10 @@ func directResultTooLarge() *mcp.CallToolResult {
 	return dsToolError("too-large", fmt.Sprintf("The result is larger than %d bytes. Lower maxDataPoints in each query or request fewer series.", directResultBytes))
 }
 
+func directTraceTooLarge() *mcp.CallToolResult {
+	return dsToolError("too-large", fmt.Sprintf("The traces do not fit in %d bytes, even as span trees. Query fewer traces at once.", directResultBytes))
+}
+
 func dsTooLarge(limit int) *mcp.CallToolResult {
 	return dsToolError("too-large", fmt.Sprintf("The result is larger than %d bytes. Use a shorter range, a larger intervalMs or fewer series.", limit))
 }
@@ -801,7 +805,41 @@ func prepareDSQueriesWithDefault(uid string, queries []map[string]any, from, to 
 
 type datasourceValuesResult struct {
 	Results     json.RawMessage     `json:"results"`
+	Traces      []*dsTraceResult    `json:"traces,omitempty"`
+	TreeFormat  string              `json:"treeFormat,omitempty"`
 	Suggestions map[string][]string `json:"suggestions,omitempty"`
+}
+
+// encodeDatasourceValues encodes the result of query_datasource. Each trace gets an equal part of what is left of the
+// size limit for its tree. It gives "" when the traces do not fit.
+func encodeDatasourceValues(result datasourceValuesResult, traces []*dsTraceResult) (string, error) {
+	encode := func(r datasourceValuesResult) (string, error) {
+		var output strings.Builder
+		encoder := json.NewEncoder(&output)
+		encoder.SetEscapeHTML(false)
+		if err := encoder.Encode(r); err != nil {
+			return "", err
+		}
+		return strings.TrimSuffix(output.String(), "\n"), nil
+	}
+	if len(traces) == 0 {
+		return encode(result)
+	}
+	result.Traces, result.TreeFormat = traces, dsTraceTreeFormat
+	base, err := encode(result) // the trees are empty
+	if err != nil {
+		return "", err
+	}
+	budget := (directResultBytes - len(base)) / len(traces)
+	if budget < traceMinTreeBytes {
+		return "", nil
+	}
+	for _, t := range traces {
+		if !t.render(budget) {
+			return "", nil
+		}
+	}
+	return encode(result)
 }
 
 // queryDatasourceValues is the direct entry point. The App uses its own presentation
@@ -811,7 +849,7 @@ var queryDatasourceValues = newDatasourceValues(saveListing{})
 func newDatasourceValues(listed saveListing) mcpgrafana.Tool {
 	return mcpgrafana.MustTool(
 		"query_datasource",
-		"Return Grafana datasource query values as frames, with field names, labels and samples, without opening a chart. Set maxDataPoints (default 20) or intervalMs in each query to control sampling.",
+		"Return Grafana datasource query values as frames, with field names, labels and samples, without opening a chart. Set maxDataPoints (default 20) or intervalMs in each query to control sampling. A trace comes back as a compact span tree in traces.",
 		func(ctx context.Context, args datasourceValuesParams) (*mcp.CallToolResult, error) {
 			if args.DatasourceUID == "" {
 				return nil, fmt.Errorf("datasourceUid is required")
@@ -824,20 +862,25 @@ func newDatasourceValues(listed saveListing) mcpgrafana.Tool {
 			if err != nil {
 				return nil, err
 			}
-			batch, err := queryGrafanaBatch(ctx, args.DatasourceUID, queries, args.From, args.To, from, to, directResultBytes, listed)
+			// A trace frame is far larger than its compact tree, so the response may be larger than the result.
+			batch, err := queryGrafanaBatch(ctx, args.DatasourceUID, queries, args.From, args.To, from, to, maxDSResultBytes, listed)
 			if errors.Is(err, errResponseBodyTooLarge) {
 				return directResultTooLarge(), nil
 			}
 			if err != nil {
 				return nil, err
 			}
-			var output strings.Builder
-			encoder := json.NewEncoder(&output)
-			encoder.SetEscapeHTML(false)
-			if err := encoder.Encode(datasourceValuesResult{Results: batch.raw, Suggestions: batch.suggestions}); err != nil {
+			results, traces, err := splitDSTraceFrames(batch.raw)
+			if err != nil {
 				return nil, err
 			}
-			body := strings.TrimSuffix(output.String(), "\n")
+			body, err := encodeDatasourceValues(datasourceValuesResult{Results: results, Suggestions: batch.suggestions}, traces)
+			if err != nil {
+				return nil, err
+			}
+			if body == "" {
+				return directTraceTooLarge(), nil
+			}
 			if len(body) > directResultBytes {
 				return directResultTooLarge(), nil
 			}

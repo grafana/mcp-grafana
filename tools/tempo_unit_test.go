@@ -663,6 +663,28 @@ func TestTempoTraceFromFrames(t *testing.T) {
 		require.Len(t, spans, 1)
 		assert.Equal(t, "error", spans[0].Status)
 	})
+	t.Run("status in Jaeger tags", func(t *testing.T) {
+		// Jaeger frames have no statusCode column, carry the status as a
+		// string and may mark a failed span only with error=true.
+		for tags, want := range map[string]string{
+			`[{"key":"otel.status_code","value":"ERROR"}]`:             "error",
+			`[{"key":"otel.status_code","value":"STATUS_CODE_ERROR"}]`: "error",
+			`[{"key":"otel.status_code","value":"OK"}]`:                "ok",
+			`[{"key":"error","value":true}]`:                           "error",
+			`[{"key":"error","value":"true"}]`:                         "error",
+			`[{"key":"error","value":false}]`:                          "",
+			`[{"key":"otel.status_code","value":"bogus"}]`:             "",
+		} {
+			frame := data.NewFrame("Trace",
+				data.NewField("spanID", nil, []string{"0102030405060708"}),
+				data.NewField("serviceName", nil, []string{"checkout"}),
+				data.NewField("tags", nil, []json.RawMessage{json.RawMessage(tags)}),
+			)
+			trace, _, err := tempoTraceFromFrames(testTraceID, data.Frames{frame})
+			require.NoError(t, err)
+			assert.Equal(t, want, trace.Services[0].Spans[0].Status, tags)
+		}
+	})
 }
 
 func TestFlattenTempoAttributes(t *testing.T) {
