@@ -9,11 +9,14 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/grafana/grafana-plugin-sdk-go/backend"
+	"github.com/grafana/grafana-plugin-sdk-go/data"
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
@@ -79,6 +82,37 @@ func runDatasourceTool(t *testing.T, tool mcpgrafana.Tool, arguments, response s
 	}
 	config.URL = grafana.URL
 	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), config)
+	ctx = mcpgrafana.WithGrafanaClient(ctx, mcpgrafana.NewGrafanaClient(ctx, grafana.URL, "", nil))
+	result, err := tool.Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
+		Name: tool.Tool.Name, Arguments: json.RawMessage(arguments),
+	}})
+	return result, posted, err
+}
+
+// runDatasourceToolStatus is runDatasourceTool with a status and body for /api/ds/query, so failed calls can be paired
+// too. The data source lookup still succeeds, so both handlers get to the query.
+func runDatasourceToolStatus(t *testing.T, tool mcpgrafana.Tool, arguments string, status int, response string) (*mcp.CallToolResult, map[string]any, error) {
+	t.Helper()
+	var posted map[string]any
+	grafana := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/ds/query":
+		case "/api/datasources/uid/prom":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"uid":"prom","name":"Prometheus","type":"prometheus"}`))
+			return
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		assert.NoError(t, json.Unmarshal(body, &posted))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(response))
+	}))
+	t.Cleanup(grafana.Close)
+	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: grafana.URL})
 	ctx = mcpgrafana.WithGrafanaClient(ctx, mcpgrafana.NewGrafanaClient(ctx, grafana.URL, "", nil))
 	result, err := tool.Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
 		Name: tool.Tool.Name, Arguments: json.RawMessage(arguments),
@@ -396,16 +430,8 @@ func TestQueryDatasourceTypeMismatchWhenNoChartFits(t *testing.T) {
 
 func runQueryDatasourceStatus(t *testing.T, status int, response string) (*mcp.CallToolResult, error) {
 	t.Helper()
-	grafana := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		_, _ = w.Write([]byte(response))
-	}))
-	t.Cleanup(grafana.Close)
-	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: grafana.URL})
-	return QueryDatasource.Handler(ctx, &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
-		Name: "query_datasource", Arguments: json.RawMessage(`{"datasourceUid":"prom","queries":[{"refId":"A"},{"refId":"B"}]}`),
-	}})
+	result, _, err := runDatasourceToolStatus(t, QueryDatasource, `{"datasourceUid":"prom","queries":[{"refId":"A"},{"refId":"B"}]}`, status, response)
+	return result, err
 }
 
 // Grafana answers a failed query with 400 and the results of each query: a partial result (tool.16, tool.29).
@@ -715,6 +741,337 @@ func TestLegacyPrometheusCloudMonitoringProject(t *testing.T) {
 			target := posted["queries"].([]any)[0].(map[string]any)
 			require.Equal(t, tc.want, target["promQLQuery"].(map[string]any)["projectName"])
 			require.Equal(t, tc.want, target["timeSeriesList"].(map[string]any)["projectName"])
+		})
+	}
+}
+
+// legacyPrometheusArgs and datasourceQueryArgs send the same historical query through query_prometheus and
+// query_datasource: 2023-11-14T21:13:20Z to 2023-11-14T22:13:20Z at a 30-second step.
+func legacyPrometheusArgs(expr, queryType string) string {
+	if queryType == "instant" {
+		return fmt.Sprintf(`{"datasourceUid":"prom","expr":%q,"queryType":"instant","endTime":"2023-11-14T22:13:20Z","stepSeconds":30}`, expr)
+	}
+	return fmt.Sprintf(`{"datasourceUid":"prom","expr":%q,"queryType":"range","startTime":"2023-11-14T21:13:20Z","endTime":"2023-11-14T22:13:20Z","stepSeconds":30}`, expr)
+}
+
+func datasourceQueryArgs(expr, queryType string) string {
+	return fmt.Sprintf(`{"datasourceUid":"prom","from":"1699996400000","to":"1700000000000","queries":[{"refId":"A","datasource":{"uid":"prom","type":"prometheus"},"expr":%q,"instant":%t,"range":%t,"interval":"30s","intervalMs":30000,"maxDataPoints":11000}]}`,
+		expr, queryType == "instant", queryType == "range")
+}
+
+// Native histogram frames and frame warnings through both handlers. query_datasource returns the frames as Grafana
+// sent them; query_prometheus converts heatmap-cells frames to Prometheus histogram samples and reports Grafana's
+// warnings once, followed by the native histogram sum warning.
+func TestDatasourceExecutionParityNativeHistogramAndWarnings(t *testing.T) {
+	const warning = "source cluster-b is unavailable, returning partial data"
+	t1, t2 := time.Unix(1700000000, 0).UTC(), time.Unix(1700000060, 0).UTC()
+	labels := data.Labels{"job": "api"}
+	histogram := nativeHistogramFrame(labels,
+		[]time.Time{t1, t1, t2, t2},
+		[]float64{0, 1, 0, 1},
+		[]float64{1, 2, 1, 2},
+		[]float64{3, 4, 5, 6},
+		[]int8{3, 0, 3, 0},
+	)
+	histogram.SetMeta(&data.FrameMeta{Type: "heatmap-cells", Notices: []data.Notice{{Severity: data.NoticeSeverityWarning, Text: warning}}})
+	floats := data.NewFrame("",
+		data.NewField("Time", nil, []time.Time{t1, t2}),
+		data.NewField("Value", data.Labels{"job": "float"}, []float64{1, 2}),
+	)
+	// Grafana copies each warning onto every frame, and info notices are not warnings.
+	floats.SetMeta(&data.FrameMeta{Notices: []data.Notice{
+		{Severity: data.NoticeSeverityWarning, Text: warning},
+		{Severity: data.NoticeSeverityInfo, Text: "not a warning"},
+	}})
+	response, err := json.Marshal(backend.QueryDataResponse{Responses: backend.Responses{
+		"A": backend.DataResponse{Frames: data.Frames{histogram, floats}},
+	}})
+	require.NoError(t, err)
+	var sent struct {
+		Results json.RawMessage `json:"results"`
+	}
+	require.NoError(t, json.Unmarshal(response, &sent))
+
+	// Prometheus-shaped encoding: the float series first, then the histogram series appended from the heatmap-cells
+	// frame; instant keeps the last histogram sample, range keeps one histogram per timestamp.
+	legacyData := map[string]string{
+		"instant": `[{"metric":{"job":"float"},"value":[1700000060,"2"]},{"metric":{"job":"api"},"histogram":[1700000060,{"count":"11","sum":"0","buckets":[[3,"0","1","5"],[0,"1","2","6"]]}]}]`,
+		"range":   `[{"metric":{"job":"float"},"values":[[1700000000,"1"],[1700000060,"2"]]},{"metric":{"job":"api"},"histograms":[[1700000000,{"count":"7","sum":"0","buckets":[[3,"0","1","3"],[0,"1","2","4"]]}],[1700000060,{"count":"11","sum":"0","buckets":[[3,"0","1","5"],[0,"1","2","6"]]}]]}]`,
+	}
+	for _, kind := range []string{"range", "instant"} {
+		t.Run(kind, func(t *testing.T) {
+			legacy, legacyPosted, err := runDatasourceTool(t, QueryPrometheus, legacyPrometheusArgs("h", kind), string(response))
+			require.NoError(t, err)
+			require.False(t, legacy.IsError, legacy.Content[0].(*mcp.TextContent).Text)
+			actual, posted, err := runQueryDatasource(t, datasourceQueryArgs("h", kind), string(response))
+			require.NoError(t, err)
+			require.False(t, actual.IsError, actual.Content[0].(*mcp.TextContent).Text)
+			require.Equal(t, legacyPosted["queries"], posted["queries"])
+			require.Equal(t, legacyPosted["to"], posted["to"])
+			if kind == "range" {
+				require.Equal(t, legacyPosted["from"], posted["from"])
+			}
+
+			// query_datasource keeps the frames as they came: the heatmap-cells histogram and the warning notices.
+			require.Len(t, actual.Content, 1)
+			assert.Equal(t, "Queried data source prom.", actual.Content[0].(*mcp.TextContent).Text)
+			content, ok := actual.StructuredContent.(*QueryDatasourceResult)
+			require.True(t, ok)
+			assert.Equal(t, "heatmap", content.Chart)
+			assert.Equal(t, "Prometheus", content.DatasourceName)
+			assert.JSONEq(t, string(sent.Results), string(content.Data.Results))
+			assert.Contains(t, string(content.Data.Results), `"heatmap-cells"`)
+			assert.Contains(t, string(content.Data.Results), warning)
+			assert.Empty(t, content.AppNotes())
+
+			// The direct values entry point returns the same frames without chart presentation.
+			direct, directPosted, err := runDatasourceTool(t, queryDatasourceValues, datasourceQueryArgs("h", kind), string(response))
+			require.NoError(t, err)
+			require.False(t, direct.IsError, direct.Content[0].(*mcp.TextContent).Text)
+			assert.Nil(t, direct.StructuredContent)
+			assert.JSONEq(t, string(response), direct.Content[0].(*mcp.TextContent).Text)
+			assert.Equal(t, posted, directPosted)
+
+			// query_prometheus keeps the legacy Prometheus-shaped data, warnings, and Explore link in both MCP channels.
+			require.Len(t, legacy.Content, 1)
+			structured, ok := legacy.StructuredContent.(*QueryPrometheusResult)
+			require.True(t, ok)
+			encoded, err := json.Marshal(structured)
+			require.NoError(t, err)
+			assert.JSONEq(t, string(encoded), legacy.Content[0].(*mcp.TextContent).Text)
+			assert.Equal(t, []string{warning, nativeHistogramSumWarning}, structured.Warnings)
+			assert.Nil(t, structured.Hints)
+			encodedData, err := json.Marshal(structured.Data)
+			require.NoError(t, err)
+			assert.JSONEq(t, legacyData[kind], string(encodedData))
+			link, err := url.Parse(structured.ExploreURL)
+			require.NoError(t, err)
+			assert.Equal(t, "/explore", link.Path)
+			panes := link.Query().Get("panes")
+			assert.Contains(t, panes, `"expr":"h"`)
+			assert.Contains(t, panes, `"uid":"prom"`)
+			if kind == "instant" {
+				assert.Contains(t, panes, `"instant":true`)
+			} else {
+				assert.Contains(t, panes, `"range":true`)
+				assert.Contains(t, panes, `"interval":"30s"`)
+			}
+		})
+	}
+}
+
+// Empty results through both handlers. query_prometheus adds hints and an Explore link; query_datasource keeps the
+// empty frames and adds suggestions and notes when it can explain them.
+func TestDatasourceExecutionParityEmptyResults(t *testing.T) {
+	const emptyResponse = `{"results":{"A":{"status":200,"frames":[]}}}`
+	const shiftedSummary = "The query uses an offset or @ modifier, so the empty result may only mean the shifted window has no data."
+	const shiftedAction = "Run it without the offset or @ modifier, or check that the shifted time range has data."
+	const genericSummary = "The Prometheus query returned no data for the specified time range."
+	genericCauses := []string{"The metric, labels, time range or scrape target may have no data."}
+	genericActions := []string{
+		"Check metrics/labels with list_prometheus_metric_names and list_prometheus_label_values.",
+		"Expand the time range to the last 6h or 24h.",
+		`Check scrape target health with up{job="..."}.`,
+	}
+	for _, expr := range []string{"up", "up offset 1h"} {
+		for _, kind := range []string{"range", "instant"} {
+			t.Run(expr+"/"+kind, func(t *testing.T) {
+				legacy, legacyPosted, err := runDatasourceTool(t, QueryPrometheus, legacyPrometheusArgs(expr, kind), emptyResponse)
+				require.NoError(t, err)
+				require.False(t, legacy.IsError)
+				actual, posted, err := runQueryDatasource(t, datasourceQueryArgs(expr, kind), emptyResponse)
+				require.NoError(t, err)
+				require.False(t, actual.IsError)
+				require.Equal(t, legacyPosted["queries"], posted["queries"])
+				require.Equal(t, legacyPosted["to"], posted["to"])
+				if kind == "range" {
+					require.Equal(t, legacyPosted["from"], posted["from"])
+				}
+
+				// query_prometheus: an empty data array with hints, and an Explore link, in text and structured content.
+				structured, ok := legacy.StructuredContent.(*QueryPrometheusResult)
+				require.True(t, ok)
+				encoded, err := json.Marshal(structured)
+				require.NoError(t, err)
+				assert.JSONEq(t, string(encoded), legacy.Content[0].(*mcp.TextContent).Text)
+				encodedData, err := json.Marshal(structured.Data)
+				require.NoError(t, err)
+				assert.JSONEq(t, `[]`, string(encodedData))
+				assert.Empty(t, structured.Warnings)
+				var debug *DebugInfo
+				if kind == "range" {
+					debug = &DebugInfo{TimeRange: "2023-11-14T21:13:20Z to 2023-11-14T22:13:20Z"}
+				}
+				if expr == "up" {
+					assert.Equal(t, &EmptyResultHints{Summary: genericSummary, PossibleCauses: genericCauses, SuggestedActions: genericActions, Debug: debug}, structured.Hints)
+				} else {
+					assert.Equal(t, &EmptyResultHints{Reason: ReasonShifted, Summary: shiftedSummary, PossibleCauses: []string{}, SuggestedActions: []string{shiftedAction}, Debug: debug}, structured.Hints)
+				}
+				link, err := url.Parse(structured.ExploreURL)
+				require.NoError(t, err)
+				assert.Equal(t, "/explore", link.Path)
+				assert.Contains(t, link.Query().Get("panes"), fmt.Sprintf(`"expr":%q`, expr))
+
+				// query_datasource: the empty frames are kept, with the same diagnosis as suggestions and notes.
+				require.Len(t, actual.Content, 1)
+				assert.Equal(t, "Queried data source prom.", actual.Content[0].(*mcp.TextContent).Text)
+				content, ok := actual.StructuredContent.(*QueryDatasourceResult)
+				require.True(t, ok)
+				assert.Equal(t, "Prometheus", content.DatasourceName)
+				assert.NotEmpty(t, content.Chart, "an empty result still picks a chart")
+				assert.JSONEq(t, `{"A":{"status":200,"frames":[]}}`, string(content.Data.Results))
+				assert.Equal(t, dsRange{From: 1699996400000, To: 1700000000000}, content.Data.Range)
+				if expr == "up" {
+					assert.Empty(t, content.Suggestions)
+					assert.Empty(t, content.AppNotes())
+				} else {
+					assert.Equal(t, map[string][]string{"A": {shiftedSummary, shiftedAction}}, content.Suggestions)
+					assert.Equal(t, []string{"Query A: " + shiftedSummary}, content.AppNotes())
+				}
+
+				// The direct values entry point: the empty frames, with suggestions when there are any.
+				direct, directPosted, err := runDatasourceTool(t, queryDatasourceValues, datasourceQueryArgs(expr, kind), emptyResponse)
+				require.NoError(t, err)
+				require.False(t, direct.IsError)
+				assert.Nil(t, direct.StructuredContent)
+				assert.Equal(t, posted, directPosted)
+				var directBody struct {
+					Results     json.RawMessage     `json:"results"`
+					Suggestions map[string][]string `json:"suggestions"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(direct.Content[0].(*mcp.TextContent).Text), &directBody))
+				assert.JSONEq(t, `{"A":{"status":200,"frames":[]}}`, string(directBody.Results))
+				if expr == "up" {
+					assert.Empty(t, directBody.Suggestions)
+				} else {
+					assert.Equal(t, map[string][]string{"A": {shiftedSummary, shiftedAction}}, directBody.Suggestions)
+				}
+			})
+		}
+	}
+}
+
+// Backend query errors through both handlers. query_prometheus fails the call on any failed query; query_datasource
+// keeps per-query errors in its partial result and fails when the response has no results to keep.
+func TestDatasourceExecutionParityBackendErrors(t *testing.T) {
+	const perQuery = `{"results":{"A":{"status":400,"error":"bad_data: parse error"}}}`
+	for _, tc := range []struct {
+		name, body, legacyError, genericError string
+		status                                int
+	}{
+		{
+			name: "per-query error in 200", status: http.StatusOK, body: perQuery,
+			legacyError: "query error: bad_data: parse error",
+		},
+		{
+			name: "per-query error with 400", status: http.StatusBadRequest, body: perQuery,
+			legacyError: "querying Prometheus range: query returned status 400: bad_data: parse error",
+		},
+		{
+			name: "no results with 400", status: http.StatusBadRequest, body: `{"results":{}}`,
+			legacyError:  `querying Prometheus range: query returned status 400: {"results":{}}`,
+			genericError: `querying data source prom: query returned status 400: {"results":{}}`,
+		},
+		{
+			name: "non-JSON with 503", status: http.StatusServiceUnavailable, body: `<html>bad gateway</html>`,
+			legacyError:  "querying Prometheus range: query returned status 503: <html>bad gateway</html>",
+			genericError: "querying data source prom: query returned status 503: <html>bad gateway</html>",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			legacy, legacyPosted, err := runDatasourceToolStatus(t, QueryPrometheus, legacyPrometheusArgs("up", "range"), tc.status, tc.body)
+			require.NoError(t, err)
+			actual, posted, err := runDatasourceToolStatus(t, newQueryDatasource(saveListing{metricNames: true, labelValues: true}), datasourceQueryArgs("up", "range"), tc.status, tc.body)
+			require.NoError(t, err)
+			direct, directPosted, err := runDatasourceToolStatus(t, queryDatasourceValues, datasourceQueryArgs("up", "range"), tc.status, tc.body)
+			require.NoError(t, err)
+			require.NotNil(t, posted, "the query reached /api/ds/query")
+			require.Equal(t, legacyPosted["queries"], posted["queries"])
+			require.Equal(t, legacyPosted["to"], posted["to"])
+			require.Equal(t, legacyPosted["from"], posted["from"])
+			require.Equal(t, posted, directPosted)
+
+			// query_prometheus is strict: any failed query is a tool error with one text item and no structured content.
+			require.True(t, legacy.IsError)
+			assert.Nil(t, legacy.StructuredContent)
+			require.Len(t, legacy.Content, 1)
+			assert.Equal(t, tc.legacyError, legacy.Content[0].(*mcp.TextContent).Text)
+
+			if tc.genericError != "" {
+				// query_datasource has no results to keep: a tool error with one text item and no structured content.
+				for name, result := range map[string]*mcp.CallToolResult{"query_datasource": actual, "direct values": direct} {
+					require.True(t, result.IsError, name)
+					assert.Nil(t, result.StructuredContent, name)
+					require.Len(t, result.Content, 1, name)
+					assert.Equal(t, tc.genericError, result.Content[0].(*mcp.TextContent).Text, name)
+				}
+				return
+			}
+
+			// Per-query errors are partial results for query_datasource: the structured content keeps the entry and adds a
+			// note, and the direct values entry point returns the results as they came.
+			require.False(t, actual.IsError)
+			require.Len(t, actual.Content, 1)
+			assert.Equal(t, "Queried data source prom.", actual.Content[0].(*mcp.TextContent).Text)
+			content, ok := actual.StructuredContent.(*QueryDatasourceResult)
+			require.True(t, ok)
+			assert.JSONEq(t, `{"A":{"status":400,"error":"bad_data: parse error"}}`, string(content.Data.Results))
+			assert.Equal(t, []string{"Query A failed: bad_data: parse error"}, content.AppNotes())
+
+			require.False(t, direct.IsError)
+			assert.Nil(t, direct.StructuredContent)
+			assert.JSONEq(t, perQuery, direct.Content[0].(*mcp.TextContent).Text)
+		})
+	}
+}
+
+// assertInvalidToolCall checks a call that is refused before any query is sent, as a tool error with text only.
+func assertInvalidToolCall(t *testing.T, result *mcp.CallToolResult, posted map[string]any, err error, message string) {
+	t.Helper()
+	if err != nil {
+		assert.Contains(t, err.Error(), message)
+	} else {
+		require.True(t, result.IsError)
+		require.Len(t, result.Content, 1)
+		text, ok := result.Content[0].(*mcp.TextContent)
+		require.True(t, ok)
+		assert.Contains(t, text.Text, message)
+		assert.Nil(t, result.StructuredContent)
+	}
+	assert.Nil(t, posted, "no query is sent")
+}
+
+// Invalid arguments through both handlers: each tool reports its documented error and sends no query.
+func TestDatasourceExecutionParityInvalidArguments(t *testing.T) {
+	for name, tc := range map[string]struct{ arguments, message string }{
+		"range without stepSeconds": {`{"datasourceUid":"prom","expr":"up","queryType":"range","startTime":"2023-11-14T21:13:20Z","endTime":"2023-11-14T22:13:20Z"}`, "stepSeconds must be provided when queryType is 'range'"},
+		"range without startTime":   {`{"datasourceUid":"prom","expr":"up","queryType":"range","endTime":"2023-11-14T22:13:20Z","stepSeconds":30}`, "startTime must be provided when queryType is 'range'"},
+		"bad startTime":             {`{"datasourceUid":"prom","expr":"up","queryType":"range","startTime":"yesterday-ish","endTime":"2023-11-14T22:13:20Z","stepSeconds":30}`, "parsing start time"},
+		"bad endTime":               {`{"datasourceUid":"prom","expr":"up","queryType":"instant","endTime":"yesterday-ish"}`, "parsing end time"},
+		"invalid queryType":         {`{"datasourceUid":"prom","expr":"up","queryType":"bogus"}`, "invalid query type: bogus"},
+		"unknown datasource":        {`{"datasourceUid":"nope","expr":"up","queryType":"instant","endTime":"2023-11-14T22:13:20Z"}`, "datasource with UID 'nope' not found"},
+	} {
+		t.Run("query_prometheus/"+name, func(t *testing.T) {
+			result, posted, err := runDatasourceTool(t, QueryPrometheus, tc.arguments, dsQueryResponse)
+			assertInvalidToolCall(t, result, posted, err, tc.message)
+		})
+	}
+	for name, tc := range map[string]struct{ arguments, message string }{
+		"no datasourceUid":     {`{"queries":[{"refId":"A"}]}`, "datasourceUid is required"},
+		"no queries":           {`{"datasourceUid":"prom","queries":[]}`, "queries needs at least one query"},
+		"no refId":             {`{"datasourceUid":"prom","queries":[{"expr":"up"}]}`, "query 1 has no refId"},
+		"duplicate refId":      {`{"datasourceUid":"prom","queries":[{"refId":"A"},{"refId":"A"}]}`, "refId A is used more than once"},
+		"another datasource":   {`{"datasourceUid":"prom","queries":[{"refId":"A","datasource":{"uid":"loki"}}]}`, "query A uses another data source: its datasource uid must be prom"},
+		"bad maxDataPoints":    {`{"datasourceUid":"prom","queries":[{"refId":"A","maxDataPoints":0}]}`, "query A: maxDataPoints must be a positive number"},
+		"reversed range":       {`{"datasourceUid":"prom","from":"now","to":"now-1h","queries":[{"refId":"A"}]}`, "from must be before to"},
+		"bad from":             {`{"datasourceUid":"prom","from":"yesterday-ish","queries":[{"refId":"A"}]}`, "parsing from"},
+		"bad to":               {`{"datasourceUid":"prom","to":"yesterday-ish","queries":[{"refId":"A"}]}`, "parsing to"},
+		"unknown type":         {`{"datasourceUid":"prom","type":"pie","queries":[{"refId":"A"}]}`, "type must be one of: "},
+		"options without type": {`{"datasourceUid":"prom","options":{"a":1},"queries":[{"refId":"A"}]}`, "options and fieldConfig need type"},
+	} {
+		t.Run("query_datasource/"+name, func(t *testing.T) {
+			result, posted, err := runDatasourceTool(t, newQueryDatasource(saveListing{metricNames: true, labelValues: true}), tc.arguments, dsQueryResponse)
+			assertInvalidToolCall(t, result, posted, err, tc.message)
 		})
 	}
 }
