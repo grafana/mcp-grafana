@@ -455,6 +455,11 @@ func TestProxyListToolsReturnOnePage(t *testing.T) {
 			page int
 			want string
 		}{{0, "P1"}, {2, "P2"}} {
+			wantRequests := int32(1)
+			if name == "alert groups" && tc.page == 2 {
+				// Alert groups paginate by cursor, so page 2 follows the next link of page 1.
+				wantRequests = 2
+			}
 			t.Run(fmt.Sprintf("%s page %d", name, tc.page), func(t *testing.T) {
 				var requests atomic.Int32
 				server := newThreePageServer(t, &requests)
@@ -469,8 +474,75 @@ func TestProxyListToolsReturnOnePage(t *testing.T) {
 				ids, err := list(ctx, tc.page)
 				require.NoError(t, err)
 				assert.Equal(t, []string{tc.want}, ids)
-				assert.Equal(t, int32(1), requests.Load())
+				assert.Equal(t, wantRequests, requests.Load())
 			})
 		}
+	}
+}
+
+// newCursorAlertGroupServer mimics the internal alert groups endpoint, which
+// paginates by cursor (AlertGroupCursorPaginator in grafana/oncall): it reads
+// only the cursor query parameter, never page, and builds the next link from
+// the request URL so the other query parameters carry over. It serves six
+// alert groups, two per page, and records every request URL.
+func newCursorAlertGroupServer(t *testing.T, urls *[]string) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		*urls = append(*urls, r.URL.RequestURI())
+		first := 1
+		if c := r.URL.Query().Get("cursor"); c != "" {
+			_, err := fmt.Sscanf(c, "c%d", &first)
+			require.NoError(t, err)
+		}
+		var results []map[string]any
+		for i := first; i < first+2; i++ {
+			results = append(results, map[string]any{"pk": fmt.Sprintf("AG%d", i), "status": 0})
+		}
+		resp := map[string]any{"results": results}
+		if first+2 <= 6 {
+			q := r.URL.Query()
+			q.Set("cursor", fmt.Sprintf("c%d", first+2))
+			resp["next"] = fmt.Sprintf("https://oncall.example/oncall/api/internal/v1/alertgroups/?%s", q.Encode())
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(resp)
+	}))
+}
+
+func TestProxyListAlertGroupsPaginatesByCursor(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		page int
+		want []string
+	}{
+		{"page omitted", 0, []string{"AG1", "AG2"}},
+		{"page 1", 1, []string{"AG1", "AG2"}},
+		{"page 2", 2, []string{"AG3", "AG4"}},
+		{"page 3", 3, []string{"AG5", "AG6"}},
+		{"past the last page", 4, []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var urls []string
+			server := newCursorAlertGroupServer(t, &urls)
+			defer server.Close()
+
+			ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{
+				URL:         server.URL,
+				AccessToken: "test-access",
+				IDToken:     "test-id",
+			})
+
+			result, err := proxyListAlertGroups(ctx, ListAlertGroupsParams{Page: tc.page, State: "new"})
+			require.NoError(t, err)
+			ids := make([]string, 0, len(result))
+			for _, ag := range result {
+				ids = append(ids, ag.ID)
+			}
+			assert.Equal(t, tc.want, ids)
+			for _, u := range urls {
+				assert.Contains(t, u, "status=0", "the filter must reach every request")
+				assert.NotContains(t, u, "page=", "the endpoint ignores a page number, so none is sent")
+			}
+		})
 	}
 }

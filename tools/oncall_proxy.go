@@ -108,39 +108,65 @@ func handleProxyErrorResponse(resp *http.Response) error {
 
 // fetchSinglePage fetches a single page from a paginated endpoint (no auto-follow).
 func fetchSinglePage[T any](ctx context.Context, c *oncallProxyClient, path string) ([]T, error) {
+	items, _, err := fetchSinglePageWithNext[T](ctx, c, path)
+	return items, err
+}
+
+// fetchCursorPage returns page number page (1-based, 0 meaning the first) of an
+// endpoint that paginates by cursor. Such an endpoint ignores a page number, so
+// the pages before the one asked for are read by following each next link, one
+// request per page. Past the last page it returns no items.
+func fetchCursorPage[T any](ctx context.Context, c *oncallProxyClient, path string, page int) ([]T, error) {
+	items, next, err := fetchSinglePageWithNext[T](ctx, c, path)
+	for n := 2; err == nil && n <= page; n++ {
+		if next == nil || *next == "" {
+			return nil, nil
+		}
+		var nextPath string
+		if nextPath, err = extractNextPath(*next); err != nil {
+			return nil, fmt.Errorf("pagination: %w", err)
+		}
+		items, next, err = fetchSinglePageWithNext[T](ctx, c, nextPath)
+	}
+	return items, err
+}
+
+// fetchSinglePageWithNext is fetchSinglePage that also returns the next link
+// of the page, nil when the response has none.
+func fetchSinglePageWithNext[T any](ctx context.Context, c *oncallProxyClient, path string) ([]T, *string, error) {
 	resp, err := c.doRequest(ctx, http.MethodGet, path, nil)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	body, readErr := readResponseBody(resp.Body, defaultResponseLimitBytes)
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		if len(body) > 0 {
-			return nil, fmt.Errorf("request failed with status %d: %s", resp.StatusCode, string(body))
+			return nil, nil, fmt.Errorf("request failed with status %d: %s", resp.StatusCode, string(body))
 		}
 		if readErr != nil {
-			return nil, fmt.Errorf("request failed with status %d (%w)", resp.StatusCode, readErr)
+			return nil, nil, fmt.Errorf("request failed with status %d (%w)", resp.StatusCode, readErr)
 		}
-		return nil, fmt.Errorf("request failed with status %d", resp.StatusCode)
+		return nil, nil, fmt.Errorf("request failed with status %d", resp.StatusCode)
 	}
 	if readErr != nil {
-		return nil, fmt.Errorf("reading response: %w", readErr)
+		return nil, nil, fmt.Errorf("reading response: %w", readErr)
 	}
 
 	trimmed := bytes.TrimSpace(body)
 	if len(trimmed) > 0 && trimmed[0] == '[' {
 		var items []T
 		if err := json.Unmarshal(body, &items); err != nil {
-			return nil, fmt.Errorf("decoding response: %w", err)
+			return nil, nil, fmt.Errorf("decoding response: %w", err)
 		}
-		return items, nil
+		return items, nil, nil
 	}
 
 	var page paginatedResult[T]
 	if err := json.Unmarshal(body, &page); err != nil {
-		return nil, fmt.Errorf("decoding response: %w", err)
+		return nil, nil, fmt.Errorf("decoding response: %w", err)
 	}
-	return page.Results, nil
+	return page.Results, page.Next, nil
 }
 
 // fetchPaginated fetches all pages from a paginated endpoint.
@@ -224,9 +250,6 @@ func proxyListAlertGroups(ctx context.Context, args ListAlertGroupsParams) ([]*O
 	}
 
 	params := url.Values{}
-	if args.Page > 0 {
-		params.Set("page", fmt.Sprintf("%d", args.Page))
-	}
 	if args.AlertGroupID != "" {
 		params.Set("id", args.AlertGroupID)
 	}
@@ -261,7 +284,8 @@ func proxyListAlertGroups(ctx context.Context, args ListAlertGroupsParams) ([]*O
 		path += "?" + params.Encode()
 	}
 
-	internal, err := fetchSinglePage[onCallAlertGroupInternal](ctx, client, path)
+	// The alert groups endpoint paginates by cursor and ignores a page number.
+	internal, err := fetchCursorPage[onCallAlertGroupInternal](ctx, client, path, args.Page)
 	if err != nil {
 		return nil, fmt.Errorf("listing alert groups: %w", err)
 	}
