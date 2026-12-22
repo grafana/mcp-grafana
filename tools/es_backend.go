@@ -8,6 +8,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -46,11 +47,24 @@ type ElasticsearchDocument struct {
 	Timestamp string                 `json:"timestamp,omitempty"`
 }
 
+// ElasticsearchAggregationResult is the result of a search with aggregations.
+type ElasticsearchAggregationResult struct {
+	// Aggregations is the aggregations object of the search response, unchanged.
+	Aggregations json.RawMessage `json:"aggregations"`
+	// Documents holds matching documents, if any were asked for.
+	Documents []ElasticsearchDocument `json:"documents,omitempty"`
+	// Warnings says why the aggregations may not cover all matching documents.
+	Warnings []string `json:"warnings,omitempty"`
+}
+
 // esBackend abstracts the differences between Elasticsearch and OpenSearch
 // datasource types, which both support Lucene query syntax.
 type esBackend interface {
 	// Search executes a search query and returns matching documents.
 	Search(ctx context.Context, index, query string, startTime, endTime time.Time, limit int) ([]ElasticsearchDocument, error)
+	// Aggregate runs aggregations over the documents matching a search query,
+	// and returns up to limit of those documents too.
+	Aggregate(ctx context.Context, index, query string, aggs map[string]any, startTime, endTime time.Time, limit int) (*ElasticsearchAggregationResult, error)
 	// logFields returns the log message and level fields configured on the datasource.
 	logFields() esLogFields
 }
@@ -209,7 +223,7 @@ type elasticsearchBackend struct {
 func newElasticsearchBackend(ctx context.Context, ds *models.DataSource) (*elasticsearchBackend, error) {
 	cfg := mcpgrafana.GrafanaConfigFromContext(ctx)
 	grafanaURL := strings.TrimRight(cfg.URL, "/")
-	url := fmt.Sprintf("%s/api/datasources/proxy/uid/%s", grafanaURL, ds.UID)
+	proxyURL := fmt.Sprintf("%s/api/datasources/proxy/uid/%s", grafanaURL, ds.UID)
 
 	transport, err := mcpgrafana.BuildTransport(&cfg, nil)
 	if err != nil {
@@ -224,7 +238,7 @@ func newElasticsearchBackend(ctx context.Context, ds *models.DataSource) (*elast
 	major, minor := elasticsearchPluginVersion(ctx, client, grafanaURL)
 	return &elasticsearchBackend{
 		httpClient:       client,
-		baseURL:          url,
+		baseURL:          proxyURL,
 		grafanaURL:       grafanaURL,
 		dsUID:            ds.UID,
 		timeField:        timeFieldFromDataSource(ds),
@@ -325,7 +339,7 @@ type elasticsearchResponse struct {
 		MaxScore *float64                 `json:"max_score"`
 		Hits     []map[string]interface{} `json:"hits"`
 	} `json:"hits"`
-	Aggregations map[string]interface{} `json:"aggregations,omitempty"`
+	Aggregations json.RawMessage `json:"aggregations,omitempty"`
 }
 
 // msearchResponse represents the response from Elasticsearch _msearch API
@@ -352,13 +366,81 @@ func (b *elasticsearchBackend) Search(ctx context.Context, index, query string, 
 	if err != nil {
 		return nil, err
 	}
+	fillTimestamps(docs, b.timeField)
+	return docs, nil
+}
+
+// fillTimestamps sets the timestamp of documents whose time field is a nested
+// path or holds an array of values.
+func fillTimestamps(docs []ElasticsearchDocument, timeField string) {
 	for i := range docs {
 		if docs[i].Timestamp == "" {
-			// The time field is a nested path or holds an array of values.
-			docs[i].Timestamp = sourceTimestamp(docs[i].Source, b.timeField)
+			docs[i].Timestamp = sourceTimestamp(docs[i].Source, timeField)
 		}
 	}
-	return docs, nil
+}
+
+// Aggregate runs aggregations through the plugin's _msearch resource handler.
+// On /api/ds/query the plugin rebuilds the aggregations from the types it
+// knows and returns them as metric frames, which drops the others.
+func (b *elasticsearchBackend) Aggregate(ctx context.Context, index, query string, aggs map[string]any, startTime, endTime time.Time, limit int) (*ElasticsearchAggregationResult, error) {
+	result, err := aggregateViaResource(ctx, b.httpClient, msearchResourceURL(b.grafanaURL, b.dsUID), index, esSearchQuery{
+		query:     query,
+		aggs:      aggs,
+		startTime: startTime,
+		endTime:   endTime,
+		size:      limit,
+		timeField: b.timeField,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("querying Elasticsearch: %w", err)
+	}
+	return result, nil
+}
+
+// msearchResourceURL returns the URL of a datasource plugin's _msearch
+// resource handler, which forwards the request with the datasource's own
+// authentication.
+func msearchResourceURL(grafanaURL, dsUID string) string {
+	return grafanaURL + "/api/datasources/uid/" + url.PathEscape(dsUID) + "/resources/_msearch"
+}
+
+// aggregateViaResource runs a search with aggregations through a plugin's
+// _msearch resource handler.
+func aggregateViaResource(ctx context.Context, client *http.Client, msearchURL, index string, sq esSearchQuery) (*ElasticsearchAggregationResult, error) {
+	// An index of the pattern may lack the time field, or map it with a
+	// format that doesn't accept RFC3339.
+	sq.sortUnmappedType = "boolean"
+	sq.rangeEpochMillis = true
+	resp, err := doMSearch(ctx, client, msearchURL, index, sq.build(), rawDocumentResponseLimit)
+	if err != nil {
+		return nil, err
+	}
+
+	result := &ElasticsearchAggregationResult{
+		Aggregations: resp.Aggregations,
+		Documents:    hitsToDocuments(resp.Hits.Hits, sq.timeField),
+		Warnings:     resp.warnings(),
+	}
+	fillTimestamps(result.Documents, sq.timeField)
+	return result, nil
+}
+
+// warnings lists the reasons why a successful response may not cover all
+// matching documents.
+func (r *elasticsearchResponse) warnings() []string {
+	var warnings []string
+	total, hasTotal := r.Shards["total"].(float64)
+	if hasTotal && total == 0 {
+		warnings = append(warnings, "no index matched the requested index pattern")
+	}
+	if failed, _ := r.Shards["failed"].(float64); failed > 0 {
+		warnings = append(warnings, fmt.Sprintf("%.0f of %.0f shards failed, so the results are partial", failed, total))
+	}
+	if r.TimedOut {
+		warnings = append(warnings, "the search timed out, so the results are partial")
+	}
+	return warnings
 }
 
 // searchViaDSQuery runs a raw_document query through Grafana's /api/ds/query
@@ -459,6 +541,16 @@ func executeMSearch(ctx context.Context, client *http.Client, url string, index 
 // executeMSearchWithLimit is like executeMSearch but allows overriding the response size limit.
 func executeMSearchWithLimit(ctx context.Context, client *http.Client, url string, index string,
 	searchQuery map[string]interface{}, timeField string, responseLimit int64) ([]ElasticsearchDocument, error) {
+	resp, err := doMSearch(ctx, client, url, index, searchQuery, responseLimit)
+	if err != nil {
+		return nil, err
+	}
+	return hitsToDocuments(resp.Hits.Hits, timeField), nil
+}
+
+// doMSearch runs a single search through an Elasticsearch-compatible _msearch endpoint.
+func doMSearch(ctx context.Context, client *http.Client, url string, index string,
+	searchQuery map[string]interface{}, responseLimit int64) (*elasticsearchResponse, error) {
 	header := map[string]interface{}{
 		"index":              index,
 		"ignore_unavailable": true,
@@ -516,9 +608,13 @@ func executeMSearchWithLimit(ctx context.Context, client *http.Client, url strin
 		return nil, fmt.Errorf("elasticsearch query error: %v", esResp.Error)
 	}
 
-	// Convert hits to documents
-	documents := make([]ElasticsearchDocument, 0, len(esResp.Hits.Hits))
-	for _, hit := range esResp.Hits.Hits {
+	return esResp, nil
+}
+
+// hitsToDocuments converts the hits of a search response to documents.
+func hitsToDocuments(hits []map[string]interface{}, timeField string) []ElasticsearchDocument {
+	documents := make([]ElasticsearchDocument, 0, len(hits))
+	for _, hit := range hits {
 		doc := ElasticsearchDocument{
 			Source: make(map[string]interface{}),
 		}
@@ -543,12 +639,13 @@ func executeMSearchWithLimit(ctx context.Context, client *http.Client, url strin
 		documents = append(documents, doc)
 	}
 
-	return documents, nil
+	return documents
 }
 
 // esSearchQuery collects fields to build an Elasticsearch query DSL JSON
 type esSearchQuery struct {
 	query     string
+	aggs      map[string]any
 	startTime time.Time
 	endTime   time.Time
 	size      int
@@ -575,6 +672,9 @@ func (q esSearchQuery) build() map[string]interface{} {
 			},
 		},
 		"query": q.buildQueryClause(),
+	}
+	if len(q.aggs) > 0 {
+		esQuery["aggs"] = q.aggs
 	}
 
 	return esQuery
