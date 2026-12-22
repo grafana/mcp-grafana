@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"testing"
 
 	"github.com/grafana/grafana-openapi-client-go/client"
@@ -195,9 +196,9 @@ func TestListContactPoints_AddsReceiversProvisioningOmits(t *testing.T) {
 	server := contactPointsServer(t, provisioning, receivers, 0)
 
 	list := listContactPointsFor(t, receiversContext(t, server, true), nil, 0)
-	require.Equal(t, []string{"email/e1", "mixed/m1", "empty/empty-uid", "pager/p1", "mixed/m2"}, entryUIDs(list))
-	require.Nil(t, list[2].Type)
-	require.Equal(t, "webhook", *list[3].Type)
+	require.Equal(t, []string{"email/e1", "mixed/m1", "mixed/m2", "empty/empty-uid", "pager/p1"}, entryUIDs(list))
+	require.Nil(t, list[3].Type)
+	require.Equal(t, "webhook", *list[4].Type)
 }
 
 func TestListContactPoints_NameFilterAppliesToReceivers(t *testing.T) {
@@ -233,5 +234,15 @@ func TestListContactPoints_LimitCountsContactPoints(t *testing.T) {
 	require.Len(t, listContactPointsFor(t, ctx, nil, 0), 102, "the default limit of 100 counts contact points, so all 34 are kept whole")
 
 	list := listContactPointsFor(t, ctx, nil, 2)
+	require.Len(t, listContactPointsFor(t, ctx, nil, 1<<30), 102, "a huge limit must not pre-allocate by limit")
 	require.Equal(t, []string{"cp00/cp00-0", "cp00/cp00-1", "cp00/cp00-2", "cp01/cp01-0", "cp01/cp01-1", "cp01/cp01-2"}, entryUIDs(list))
+}
+
+func TestListContactPoints_LimitTagParses(t *testing.T) {
+	for _, typ := range []reflect.Type{reflect.TypeOf(ListContactPointsParams{}), reflect.TypeOf(ManageRoutingParams{})} {
+		field, ok := typ.FieldByName("Limit")
+		require.True(t, ok)
+		require.Equal(t, "limit,omitempty", field.Tag.Get("json"), typ.Name())
+		require.Contains(t, field.Tag.Get("jsonschema"), `contact points to return\, each`, typ.Name())
+	}
 }

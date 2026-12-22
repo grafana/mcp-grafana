@@ -15,7 +15,7 @@ import (
 
 type ListContactPointsParams struct {
 	DatasourceUID *string `json:"datasourceUid,omitempty" jsonschema:"description=Optional: UID of an Alertmanager-compatible datasource to query for receivers. If omitted\\, returns Grafana-managed contact points."`
-	Limit         int     `json:"limit,omitempty" jsonschema:"description=The maximum number of contact points to return\, each with all of its integrations. Default is 100."`
+	Limit         int     `json:"limit,omitempty" jsonschema:"description=The maximum number of contact points to return\\, each with all of its integrations. Default is 100."`
 	Name          *string `json:"name,omitempty" jsonschema:"description=Filter contact points by name"`
 }
 
@@ -119,23 +119,26 @@ func appendReceiversProvisioningOmits(ctx context.Context, summaries []contactPo
 	return summaries, err
 }
 
-// limitContactPoints keeps the first limit contact points with all of their
-// integrations. Entries are integrations, so cutting by entry count could
-// return part of a contact point.
+// limitContactPoints returns the first limit contact points, each with all of
+// its integrations listed together. Entries are integrations, not contact points.
 func limitContactPoints(summaries []contactPointSummary, limit int) []contactPointSummary {
 	if limit == 0 {
 		limit = DefaultListContactPointsLimit
 	}
-	kept := make(map[string]struct{}, limit)
-	result := make([]contactPointSummary, 0, len(summaries))
+	var order []string
+	groups := make(map[string][]contactPointSummary)
 	for _, cp := range summaries {
-		if _, ok := kept[cp.Name]; !ok {
-			if len(kept) == limit {
+		if _, ok := groups[cp.Name]; !ok {
+			if len(order) == limit {
 				continue
 			}
-			kept[cp.Name] = struct{}{}
+			order = append(order, cp.Name)
 		}
-		result = append(result, cp)
+		groups[cp.Name] = append(groups[cp.Name], cp)
+	}
+	result := make([]contactPointSummary, 0, len(summaries))
+	for _, name := range order {
+		result = append(result, groups[name]...)
 	}
 	return result
 }
