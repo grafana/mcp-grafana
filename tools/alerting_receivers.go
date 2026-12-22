@@ -53,41 +53,55 @@ type receiverObject struct {
 // returns nil without an error when that API is not served or no receiver
 // has the title, so callers can keep their own not-found message.
 func findReceiverByTitle(ctx context.Context, title string) (*receiverDetail, error) {
+	var found *receiverDetail
+	err := eachReceiver(ctx, func(r *receiverObject) bool {
+		if r.Spec.Title == title {
+			found = r.detail()
+			return false
+		}
+		return true
+	})
+	return found, err
+}
+
+// eachReceiver pages through the receivers API and calls fn for each receiver
+// until fn returns false. It does nothing when that API is not served.
+func eachReceiver(ctx context.Context, fn func(*receiverObject) bool) error {
 	k8s := mcpgrafana.KubernetesClientFromContext(ctx)
 	if k8s == nil {
-		return nil, nil
+		return nil
 	}
 	versions, err := k8s.GroupVersions(ctx, receiversAPIGroup)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	version := preferredReceiversVersion(versions)
 	if version == "" {
-		return nil, nil
+		return nil
 	}
 	namespace, err := mcpgrafana.GrafanaNamespace(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	desc := mcpgrafana.ResourceDescriptor{Group: receiversAPIGroup, Version: version, Resource: "receivers"}
 	opts := &mcpgrafana.ListOptions{}
 	for {
 		list, err := k8s.List(ctx, desc, namespace, opts)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		for _, item := range list.Items {
 			receiver, err := decodeReceiver(item)
 			if err != nil {
-				return nil, err
+				return err
 			}
-			if receiver.Spec.Title == title {
-				return receiver.detail(), nil
+			if !fn(receiver) {
+				return nil
 			}
 		}
 		next, _ := list.Metadata["continue"].(string)
 		if next == "" {
-			return nil, nil
+			return nil
 		}
 		opts.Continue = next
 	}
