@@ -7,6 +7,8 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -687,5 +689,87 @@ func TestQueryPrometheusRangeRequiresStartTime(t *testing.T) {
 		})
 		require.Error(t, err)
 		assert.Equal(t, "startTime must be provided when queryType is 'range'", err.Error())
+	}
+}
+
+// Time parse errors must carry the same hint for startTime as endTime already does.
+func TestQueryPrometheusTimeParseErrorsCarryHint(t *testing.T) {
+	tests := []struct {
+		name      string
+		startTime string
+		endTime   string
+		wantErr   string
+	}{
+		{"unparseable start", "yesterday", "now", "parsing start time"},
+		{"fractional start", "now-1.5h", "now", "parsing start time"},
+		{"unparseable end", "now-1h", "garbage", "parsing end time"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := queryPrometheusWithHints(context.Background(), QueryPrometheusParams{
+				DatasourceUID: "prometheus",
+				Expr:          "up",
+				StartTime:     tt.startTime,
+				EndTime:       tt.endTime,
+				StepSeconds:   60,
+			})
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.wantErr)
+			assert.Contains(t, err.Error(), timeParamHint())
+		})
+	}
+}
+
+// The startTime and endTime descriptions are what callers copy from, so every
+// example and unit they list must parse with the parser used for that field.
+func TestQueryPrometheusTimeDescriptionsParse(t *testing.T) {
+	units := []struct {
+		unit  string
+		input string
+		delta time.Duration // 0 skips the value check (calendar units)
+	}{
+		{"s", "now-30s", -30 * time.Second},
+		{"m", "now-90m", -90 * time.Minute},
+		{"h", "now-1h", -time.Hour},
+		{"d", "now-1d", -24 * time.Hour},
+		{"w", "now-1w", -7 * 24 * time.Hour},
+		{"M", "now-1M", 0},
+		{"y", "now-1y", 0},
+	}
+	exampleRE := regexp.MustCompile(`'(now[^']*|\d{4}-\d{2}-\d{2}T[^']*)'`)
+	fields := []struct {
+		field string
+		parse func(string) (time.Time, error)
+	}{
+		{"StartTime", parseTime},
+		{"EndTime", parseEndTime},
+	}
+	for _, f := range fields {
+		t.Run(f.field, func(t *testing.T) {
+			sf, ok := reflect.TypeOf(QueryPrometheusParams{}).FieldByName(f.field)
+			require.True(t, ok)
+			// The jsonschema tag escapes commas as `\,`; undo that to read the text.
+			desc := strings.ReplaceAll(sf.Tag.Get("jsonschema"), `\,`, ",")
+
+			for _, removed := range []string{"now-1.5h", "now-2h45m", "'ns'", "'us'", "'ms'"} {
+				assert.NotContains(t, desc, removed)
+			}
+
+			examples := exampleRE.FindAllStringSubmatch(desc, -1)
+			require.NotEmpty(t, examples, "description lists no examples")
+			for _, m := range examples {
+				_, err := f.parse(m[1])
+				assert.NoError(t, err, "documented example %q must parse", m[1])
+			}
+
+			for _, u := range units {
+				assert.Contains(t, desc, "'"+u.unit+"'", "unit %q missing from description", u.unit)
+				got, err := f.parse(u.input)
+				require.NoError(t, err, "unit %q (%s) must parse", u.unit, u.input)
+				if u.delta != 0 {
+					assert.WithinDuration(t, time.Now().Add(u.delta), got, 5*time.Second, "%s", u.input)
+				}
+			}
+		})
 	}
 }

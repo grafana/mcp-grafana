@@ -80,8 +80,8 @@ var ListPrometheusMetricMetadata = mcpgrafana.MustTool(
 type QueryPrometheusParams struct {
 	DatasourceUID string `json:"datasourceUid,omitempty" jsonschema:"description=The UID of the datasource to query. Omit to use the only or default Prometheus datasource"`
 	Expr          string `json:"expr" jsonschema:"required,description=The PromQL expression to query"`
-	StartTime     string `json:"startTime,omitempty" jsonschema:"description=The start time. Required if queryType is 'range'\\, ignored if queryType is 'instant' Supported formats are RFC3339 or relative to now (e.g. 'now'\\, 'now-1.5h'\\, 'now-2h45m'). Valid time units are 'ns'\\, 'us' (or 'µs')\\, 'ms'\\, 's'\\, 'm'\\, 'h'\\, 'd'."`
-	EndTime       string `json:"endTime,omitempty" jsonschema:"description=The end time (default: now). Supported formats are RFC3339 or relative to now (e.g. 'now'\\, 'now-1.5h'\\, 'now-2h45m'). Valid time units are 'ns'\\, 'us' (or 'µs')\\, 'ms'\\, 's'\\, 'm'\\, 'h'\\, 'd'."`
+	StartTime     string `json:"startTime,omitempty" jsonschema:"description=The start time. Required if queryType is 'range'\\, ignored if queryType is 'instant'. Supported formats are RFC3339 (e.g. '2024-01-01T00:00:00Z') or relative to now (e.g. 'now'\\, 'now-90m'\\, 'now-1d'). Valid time units are 's'\\, 'm'\\, 'h'\\, 'd'\\, 'w'\\, 'M' (month) and 'y'. Fractions such as '1.5h' are not supported\\, use 'now-90m' instead."`
+	EndTime       string `json:"endTime,omitempty" jsonschema:"description=The end time (default: now). Supported formats are RFC3339 (e.g. '2024-01-01T00:00:00Z') or relative to now (e.g. 'now'\\, 'now-90m'\\, 'now-1d'). Valid time units are 's'\\, 'm'\\, 'h'\\, 'd'\\, 'w'\\, 'M' (month) and 'y'. Fractions such as '1.5h' are not supported\\, use 'now-90m' instead."`
 	StepSeconds   int    `json:"stepSeconds,omitempty" jsonschema:"description=The time series step size in seconds. Required if queryType is 'range'\\, ignored if queryType is 'instant'"`
 	QueryType     string `json:"queryType,omitempty" jsonschema:"description=The type of query to use. Either 'range' or 'instant'"`
 	ProjectName   string `json:"projectName,omitempty" jsonschema:"description=GCP project name to query (Cloud Monitoring datasources only). Overrides or substitutes the defaultProject configured on the datasource."`
@@ -175,7 +175,7 @@ func queryPrometheusBackend(ctx context.Context, args QueryPrometheusParams) (mo
 		}
 		startTime, err = parseTime(args.StartTime)
 		if err != nil {
-			return nil, nil, nil, fmt.Errorf("parsing start time: %w", err)
+			return nil, nil, nil, fmt.Errorf("parsing start time: %w. %s", err, timeParamHint())
 		}
 	}
 
