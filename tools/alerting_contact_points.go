@@ -15,7 +15,7 @@ import (
 
 type ListContactPointsParams struct {
 	DatasourceUID *string `json:"datasourceUid,omitempty" jsonschema:"description=Optional: UID of an Alertmanager-compatible datasource to query for receivers. If omitted\\, returns Grafana-managed contact points."`
-	Limit         int     `json:"limit,omitempty" jsonschema:"description=The maximum number of results to return. Default is 100."`
+	Limit         int     `json:"limit,omitempty" jsonschema:"description=The maximum number of contact points to return\, each with all of its integrations. Default is 100."`
 	Name          *string `json:"name,omitempty" jsonschema:"description=Filter contact points by name"`
 }
 
@@ -78,12 +78,66 @@ func listContactPoints(ctx context.Context, args ListContactPointsParams) ([]con
 		return nil, fmt.Errorf("list contact points: %w", explainForbidden(err, contactPointsReadPermissions))
 	}
 
-	filteredContactPoints, err := applyLimitToContactPoints(response.Payload, args.Limit)
-	if err != nil {
-		return nil, fmt.Errorf("list contact points: %w", err)
+	summaries := summarizeContactPoints(response.Payload)
+	// The receivers API only adds to the list, so if it fails, keep what provisioning returned.
+	if withReceivers, err := appendReceiversProvisioningOmits(ctx, summaries, args.Name); err == nil {
+		summaries = withReceivers
 	}
+	return limitContactPoints(summaries, args.Limit), nil
+}
 
-	return summarizeContactPoints(filteredContactPoints), nil
+// appendReceiversProvisioningOmits adds the receivers and integrations the
+// provisioning API skips: receivers without integrations, and integrations
+// that are not v1, such as ones imported from Mimir or Alertmanager.
+func appendReceiversProvisioningOmits(ctx context.Context, summaries []contactPointSummary, name *string) ([]contactPointSummary, error) {
+	seenUIDs := make(map[string]struct{}, len(summaries))
+	seenNames := make(map[string]struct{}, len(summaries))
+	for _, cp := range summaries {
+		seenUIDs[cp.UID] = struct{}{}
+		seenNames[cp.Name] = struct{}{}
+	}
+	err := eachReceiver(ctx, func(r *receiverObject) bool {
+		title := r.Spec.Title
+		if name != nil && *name != "" && title != *name {
+			return true
+		}
+		if len(r.Spec.Integrations) == 0 {
+			if _, ok := seenNames[title]; !ok {
+				summaries = append(summaries, contactPointSummary{UID: r.Metadata.Name, Name: title})
+			}
+			return true
+		}
+		for _, in := range r.Spec.Integrations {
+			if _, ok := seenUIDs[in.UID]; ok {
+				continue
+			}
+			integrationType := in.Type
+			summaries = append(summaries, contactPointSummary{UID: in.UID, Name: title, Type: &integrationType})
+		}
+		return true
+	})
+	return summaries, err
+}
+
+// limitContactPoints keeps the first limit contact points with all of their
+// integrations. Entries are integrations, so cutting by entry count could
+// return part of a contact point.
+func limitContactPoints(summaries []contactPointSummary, limit int) []contactPointSummary {
+	if limit == 0 {
+		limit = DefaultListContactPointsLimit
+	}
+	kept := make(map[string]struct{}, limit)
+	result := make([]contactPointSummary, 0, len(summaries))
+	for _, cp := range summaries {
+		if _, ok := kept[cp.Name]; !ok {
+			if len(kept) == limit {
+				continue
+			}
+			kept[cp.Name] = struct{}{}
+		}
+		result = append(result, cp)
+	}
+	return result
 }
 
 func summarizeContactPoints(contactPoints []*models.EmbeddedContactPoint) []contactPointSummary {
@@ -96,18 +150,6 @@ func summarizeContactPoints(contactPoints []*models.EmbeddedContactPoint) []cont
 		})
 	}
 	return result
-}
-
-func applyLimitToContactPoints(items []*models.EmbeddedContactPoint, limit int) ([]*models.EmbeddedContactPoint, error) {
-	if limit == 0 {
-		limit = DefaultListContactPointsLimit
-	}
-
-	if limit > len(items) {
-		return items, nil
-	}
-
-	return items[:limit], nil
 }
 
 func listAlertmanagerReceivers(ctx context.Context, args ListContactPointsParams) ([]contactPointSummary, error) {

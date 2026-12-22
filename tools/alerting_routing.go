@@ -35,7 +35,7 @@ type ManageRoutingParams struct {
 	Name              *string `json:"name,omitempty" jsonschema:"description=Filter contact points by name (exact match). Only used with get_contact_points."`
 	ContactPointTitle *string `json:"contact_point_title,omitempty" jsonschema:"description=Title of the contact point to retrieve (required for get_contact_point operation)"`
 	TimeIntervalName  *string `json:"time_interval_name,omitempty" jsonschema:"description=Name of the time interval to retrieve (required for get_time_interval operation)"`
-	Limit             int     `json:"limit,omitempty" jsonschema:"description=The maximum number of results to return. Default is 100. Only used with get_contact_points."`
+	Limit             int     `json:"limit,omitempty" jsonschema:"description=The maximum number of contact points to return\, each with all of its integrations. Default is 100. Only used with get_contact_points."`
 }
 
 func (p ManageRoutingParams) validate() error {

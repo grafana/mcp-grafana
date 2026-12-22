@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -125,4 +126,112 @@ func TestPreferredReceiversVersion(t *testing.T) {
 	require.Equal(t, "v0alpha1", preferredReceiversVersion([]string{"v0alpha1"}))
 	require.Equal(t, "v2", preferredReceiversVersion([]string{"v2"}))
 	require.Empty(t, preferredReceiversVersion([]string{}))
+}
+
+// contactPointsServer serves the given provisioning entries and receivers.
+// A non-zero receiversStatus makes the receivers list fail with that status.
+func contactPointsServer(t *testing.T, provisioning []map[string]any, receivers []map[string]any, receiversStatus int) *httptest.Server {
+	t.Helper()
+	isolateFrontendSettings(t)
+	server := httptest.NewServer(withFrontendSettings("stacks-1", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/provisioning/contact-points":
+			_ = json.NewEncoder(w).Encode(provisioning)
+		case "/apis/" + receiversAPIGroup:
+			_, _ = w.Write([]byte(`{"versions":[{"version":"v1beta1"}]}`))
+		case "/apis/" + receiversAPIGroup + "/v1beta1/namespaces/stacks-1/receivers":
+			if receiversStatus != 0 {
+				w.WriteHeader(receiversStatus)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"items": receivers, "metadata": map[string]any{}})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func receiver(uid, title string, integrations ...map[string]any) map[string]any {
+	list := make([]any, 0, len(integrations))
+	for _, in := range integrations {
+		list = append(list, in)
+	}
+	return map[string]any{"metadata": map[string]any{"name": uid}, "spec": map[string]any{"title": title, "integrations": list}}
+}
+
+func integration(uid, typ, version string) map[string]any {
+	return map[string]any{"uid": uid, "type": typ, "version": version, "settings": map[string]any{}}
+}
+
+func listContactPointsFor(t *testing.T, ctx context.Context, name *string, limit int) []contactPointSummary {
+	t.Helper()
+	out, err := manageRouting(ctx, ManageRoutingParams{Operation: "get_contact_points", Name: name, Limit: limit})
+	require.NoError(t, err)
+	return out.([]contactPointSummary)
+}
+
+func entryUIDs(list []contactPointSummary) []string {
+	uids := make([]string, 0, len(list))
+	for _, cp := range list {
+		uids = append(uids, cp.Name+"/"+cp.UID)
+	}
+	return uids
+}
+
+func TestListContactPoints_AddsReceiversProvisioningOmits(t *testing.T) {
+	provisioning := []map[string]any{
+		{"uid": "e1", "name": "email", "type": "email", "settings": map[string]any{}},
+		{"uid": "m1", "name": "mixed", "type": "slack", "settings": map[string]any{}},
+	}
+	receivers := []map[string]any{
+		receiver("email-uid", "email", integration("e1", "email", "v1")),
+		receiver("empty-uid", "empty"),
+		receiver("pager-uid", "pager", integration("p1", "webhook", "v0mimir1")),
+		receiver("mixed-uid", "mixed", integration("m1", "slack", "v1"), integration("m2", "webhook", "v0mimir1")),
+	}
+	server := contactPointsServer(t, provisioning, receivers, 0)
+
+	list := listContactPointsFor(t, receiversContext(t, server, true), nil, 0)
+	require.Equal(t, []string{"email/e1", "mixed/m1", "empty/empty-uid", "pager/p1", "mixed/m2"}, entryUIDs(list))
+	require.Nil(t, list[2].Type)
+	require.Equal(t, "webhook", *list[3].Type)
+}
+
+func TestListContactPoints_NameFilterAppliesToReceivers(t *testing.T) {
+	receivers := []map[string]any{
+		receiver("empty-uid", "empty"),
+		receiver("pager-uid", "pager", integration("p1", "webhook", "v0mimir1")),
+	}
+	server := contactPointsServer(t, []map[string]any{}, receivers, 0)
+
+	name := "pager"
+	list := listContactPointsFor(t, receiversContext(t, server, true), &name, 0)
+	require.Equal(t, []string{"pager/p1"}, entryUIDs(list))
+}
+
+func TestListContactPoints_ReceiversAPIErrorKeepsProvisioningList(t *testing.T) {
+	provisioning := []map[string]any{{"uid": "e1", "name": "email", "type": "email", "settings": map[string]any{}}}
+	server := contactPointsServer(t, provisioning, nil, http.StatusForbidden)
+
+	list := listContactPointsFor(t, receiversContext(t, server, true), nil, 0)
+	require.Equal(t, []string{"email/e1"}, entryUIDs(list))
+}
+
+func TestListContactPoints_LimitCountsContactPoints(t *testing.T) {
+	var provisioning []map[string]any
+	for cp := 0; cp < 34; cp++ {
+		for i := 0; i < 3; i++ {
+			provisioning = append(provisioning, map[string]any{"uid": fmt.Sprintf("cp%02d-%d", cp, i), "name": fmt.Sprintf("cp%02d", cp), "type": "webhook", "settings": map[string]any{}})
+		}
+	}
+	server := contactPointsServer(t, provisioning, nil, 0)
+	ctx := receiversContext(t, server, false)
+
+	require.Len(t, listContactPointsFor(t, ctx, nil, 0), 102, "the default limit of 100 counts contact points, so all 34 are kept whole")
+
+	list := listContactPointsFor(t, ctx, nil, 2)
+	require.Equal(t, []string{"cp00/cp00-0", "cp00/cp00-1", "cp00/cp00-2", "cp01/cp01-0", "cp01/cp01-1", "cp01/cp01-2"}, entryUIDs(list))
 }
