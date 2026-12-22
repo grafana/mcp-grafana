@@ -3,9 +3,9 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"path"
 	"strconv"
 	"strings"
@@ -107,6 +107,16 @@ func (b *openSearchBackend) acceptsIndex(index string) bool {
 	return indexMatchesPattern(pattern, index)
 }
 
+// checkIndex validates the requested index against the datasource's configured
+// index pattern. Searches always run on the configured index, so requests for
+// incompatible indices would silently return no results.
+func (b *openSearchBackend) checkIndex(index string) error {
+	if !b.acceptsIndex(index) {
+		return fmt.Errorf("the requested index %q is not compatible with this datasource's configured index pattern %q; use an index that matches the pattern or choose a different datasource", index, b.configuredIndex)
+	}
+	return nil
+}
+
 // timeIndexGlob turns a time-based index pattern into a glob, as the plugin's
 // GetPPLIndex does: "[logstash-]YYYY.MM.DD" -> "logstash-*", "YYYY.MM[-app]" -> "*-app".
 // Bracketed parts are literal; each run of date tokens becomes "*".
@@ -135,11 +145,8 @@ func timeIndexGlob(pattern string) string {
 // Search executes a search query against an OpenSearch datasource using
 // the Grafana /api/ds/query endpoint with the OpenSearch plugin's query model.
 func (b *openSearchBackend) Search(ctx context.Context, index, query string, startTime, endTime time.Time, limit int) ([]ElasticsearchDocument, error) {
-	// Validate the requested index against the datasource's configured index pattern.
-	// The OpenSearch plugin always searches within the configured index, so requests
-	// for incompatible indices would silently return no results.
-	if !b.acceptsIndex(index) {
-		return nil, fmt.Errorf("the requested index %q is not compatible with this datasource's configured index pattern %q; use an index that matches the pattern or choose a different datasource", index, b.configuredIndex)
+	if err := b.checkIndex(index); err != nil {
+		return nil, err
 	}
 
 	if isQueryDSL(query) {
@@ -217,15 +224,8 @@ func (b *openSearchBackend) Search(ctx context.Context, index, query string, sta
 // search is pinned to the configured index, as on /api/ds/query. The time
 // range and sort follow the plugin's own requests.
 func (b *openSearchBackend) searchViaResource(ctx context.Context, query string, startTime, endTime time.Time, limit int) ([]ElasticsearchDocument, error) {
-	// The plugin expands a time-based pattern such as [logstash-]YYYY.MM.DD
-	// into the indices of the time range, which _msearch can't do.
-	if b.interval != "" {
-		return nil, fmt.Errorf("query DSL is not supported for a datasource with a time-based index pattern (%s, %q); use Lucene query syntax", b.interval, b.configuredIndex)
-	}
-	// With no configured index there is nothing to pin the search to, and the
-	// caller's index would reach whatever the datasource credentials can read.
-	if b.configuredIndex == "" {
-		return nil, fmt.Errorf("query DSL is not supported for a datasource with no configured index; use Lucene query syntax")
+	if err := b.checkResourceSearch(); err != nil {
+		return nil, fmt.Errorf("query DSL is not supported for %w; use Lucene query syntax", err)
 	}
 
 	body := esSearchQuery{
@@ -238,17 +238,52 @@ func (b *openSearchBackend) searchViaResource(ctx context.Context, query string,
 		rangeEpochMillis: true,
 	}.build()
 	// Results hold whole documents, so the limit is that of /api/ds/query.
-	docs, err := executeMSearchWithLimit(ctx, b.httpClient, b.baseURL+"/api/datasources/uid/"+url.PathEscape(b.datasourceUID)+"/resources/_msearch", b.configuredIndex, body, b.timeField, rawDocumentResponseLimit)
+	docs, err := executeMSearchWithLimit(ctx, b.httpClient, msearchResourceURL(b.baseURL, b.datasourceUID), b.configuredIndex, body, b.timeField, rawDocumentResponseLimit)
 	if err != nil {
 		return nil, fmt.Errorf("querying OpenSearch: %w", err)
 	}
-	for i := range docs {
-		if docs[i].Timestamp == "" {
-			// The time field is a nested path or holds an array of values.
-			docs[i].Timestamp = sourceTimestamp(docs[i].Source, b.timeField)
-		}
-	}
+	fillTimestamps(docs, b.timeField)
 	return docs, nil
+}
+
+// checkResourceSearch returns an error naming the kind of datasource whose
+// configured index the _msearch resource handler can't be pinned to.
+func (b *openSearchBackend) checkResourceSearch() error {
+	// The plugin expands a time-based pattern such as [logstash-]YYYY.MM.DD
+	// into the indices of the time range, which _msearch can't do.
+	if b.interval != "" {
+		return fmt.Errorf("a datasource with a time-based index pattern (%s, %q)", b.interval, b.configuredIndex)
+	}
+	// With no configured index there is nothing to pin the search to, and the
+	// caller's index would reach whatever the datasource credentials can read.
+	if b.configuredIndex == "" {
+		return errors.New("a datasource with no configured index")
+	}
+	return nil
+}
+
+// Aggregate runs aggregations through the plugin's _msearch resource handler,
+// pinned to the configured index as in searchViaResource.
+func (b *openSearchBackend) Aggregate(ctx context.Context, index, query string, aggs map[string]any, startTime, endTime time.Time, limit int) (*ElasticsearchAggregationResult, error) {
+	if err := b.checkIndex(index); err != nil {
+		return nil, err
+	}
+	if err := b.checkResourceSearch(); err != nil {
+		return nil, fmt.Errorf("aggregations are not supported for %w", err)
+	}
+
+	result, err := aggregateViaResource(ctx, b.httpClient, msearchResourceURL(b.baseURL, b.datasourceUID), b.configuredIndex, esSearchQuery{
+		query:     query,
+		aggs:      aggs,
+		startTime: startTime,
+		endTime:   endTime,
+		size:      limit,
+		timeField: b.timeField,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("querying OpenSearch: %w", err)
+	}
+	return result, nil
 }
 
 // rawDocumentResponseLimit caps /api/ds/query responses holding raw_document

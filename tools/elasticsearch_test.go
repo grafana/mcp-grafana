@@ -3,6 +3,7 @@
 package tools
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -481,4 +482,61 @@ func TestOpenSearchViaElasticsearchTools(t *testing.T) {
 			assert.Contains(t, doc.Source, "message")
 		}
 	})
+}
+
+func TestElasticsearchAggregations(t *testing.T) {
+	for _, uid := range []string{"elasticsearch", "opensearch"} {
+		for name, query := range map[string]string{
+			"lucene": "level:(info OR error)",
+			"dsl":    `{"terms":{"level":["info","error"]}}`,
+		} {
+			t.Run(uid+" "+name, func(t *testing.T) {
+				result, err := aggregateElasticsearch(newTestContext(), QueryElasticsearchParams{
+					DatasourceUID: uid,
+					Index:         "test-logs-*",
+					Query:         query,
+					StartTime:     "now-24h",
+					EndTime:       "now+24h",
+					Limit:         1,
+					// Sibling aggregations, one of which (range) the plugin's
+					// own query model doesn't know.
+					Aggs: map[string]any{
+						"by_level": map[string]any{
+							"terms": map[string]any{"field": "level"},
+							"aggs":  map[string]any{"slowest": map[string]any{"max": map[string]any{"field": "duration_ms"}}},
+						},
+						"by_status": map[string]any{
+							"range": map[string]any{"field": "status_code", "ranges": []any{map[string]any{"to": 400}, map[string]any{"from": 400}}},
+						},
+					},
+				})
+				require.NoError(t, err)
+				assert.Empty(t, result.Warnings)
+				assert.Len(t, result.Documents, 1)
+
+				type buckets struct {
+					Buckets []struct {
+						Key      string `json:"key"`
+						DocCount int    `json:"doc_count"`
+						Slowest  struct {
+							Value float64 `json:"value"`
+						} `json:"slowest"`
+					} `json:"buckets"`
+				}
+				var aggs struct {
+					ByLevel  buckets `json:"by_level"`
+					ByStatus buckets `json:"by_status"`
+				}
+				require.NoError(t, json.Unmarshal(result.Aggregations, &aggs))
+				require.Len(t, aggs.ByLevel.Buckets, 2)
+				assert.Equal(t, "info", aggs.ByLevel.Buckets[0].Key)
+				assert.Equal(t, 5, aggs.ByLevel.Buckets[0].DocCount)
+				assert.Equal(t, "error", aggs.ByLevel.Buckets[1].Key)
+				assert.Equal(t, 2, aggs.ByLevel.Buckets[1].DocCount)
+				assert.InDelta(t, 30000, aggs.ByLevel.Buckets[1].Slowest.Value, 0.1)
+				require.Len(t, aggs.ByStatus.Buckets, 2)
+				assert.Equal(t, 7, aggs.ByStatus.Buckets[0].DocCount+aggs.ByStatus.Buckets[1].DocCount)
+			})
+		}
+	}
 }
