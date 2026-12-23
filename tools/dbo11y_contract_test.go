@@ -389,6 +389,12 @@ func TestDbo11yTimeParsing(t *testing.T) {
 		assert.Equal(t, "1755594600123", to)
 	})
 
+	t.Run("Unix nanoseconds are scaled to the milliseconds the API reads", func(t *testing.T) {
+		from, to := sent(t, "1755594300000000000", "1755594600123456789")
+		assert.Equal(t, "1755594300000", from)
+		assert.Equal(t, "1755594600123", to)
+	})
+
 	t.Run("a date alone is the start of the day for from and the end of it for to", func(t *testing.T) {
 		from, to := sent(t, "2026-08-19", "2026-08-19")
 		day := time.Date(2026, 8, 19, 0, 0, 0, 0, time.UTC)

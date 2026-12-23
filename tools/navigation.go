@@ -535,13 +535,23 @@ func exploreTimeRange(tr *TimeRange) map[string]string {
 // (with milliseconds, e.g. "2026-04-28T12:45:00.000Z"). Shorter ISO 8601
 // strings like "2026-04-28T12:45:00Z" (20 chars) are silently ignored.
 // This function converts RFC 3339 timestamps to epoch milliseconds, which
-// is universally supported. Relative strings and epoch values pass through.
+// is universally supported. Relative strings and epoch milliseconds pass
+// through.
+//
+// Epoch nanoseconds, as query_loki_logs returns them, are converted too. An end
+// rounds up, so that the range does not stop short of the given instant.
 //
 // Date-only ("2026-04-28") and naive ("2026-04-28T12:45:00") values are
 // converted too: Grafana would otherwise fall back to parseInt and read them
 // as epoch 2026ms. Naive values are taken as UTC, like the server's other
 // time parameters, and a date-only end resolves to the end of that day.
 func toGrafanaTimeParam(value string, end bool) string {
+	if t, ok := parseUnixNanoBound(value); ok {
+		if end {
+			t = ceilMillis(t)
+		}
+		return strconv.FormatInt(t.UnixMilli(), 10)
+	}
 	if _, err := strconv.ParseInt(value, 10, 64); err == nil {
 		return value
 	}
