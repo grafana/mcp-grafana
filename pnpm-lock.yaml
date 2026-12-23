@@ -185,7 +185,7 @@ overrides:
   cross-spawn: 7.1.1
   minimatch: 11.0.10
   dompurify: 3.5.0
-  i18next-pseudo>i18next: 26.7.2
+  i18next-pseudo>i18next: 27.2.16
   '@grafana/ui>react-router-dom-v5-compat': npm:react-router-dom@7.18.7
 
 importers:
@@ -2092,6 +2092,15 @@ packages:
 
   i18next@26.7.2:
     resolution: {integrity: sha512-RsOY3BeaCDdkk52NeJSFAXELQ2rQXBO/tOub6L8ue2ICPfR/FRDWDOfEDg4xMPd1SqO5goVYQ6i72qWEUB/PPw==}
+    peerDependencies:
+      typescript: ^5 || ^6 || ^7
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
+  i18next@27.2.16:
+    resolution: {integrity: sha512-eSnnyDZknNWxoqasLCZxf6VsDFwIjLKgLExelNWn74t6rR/EgSE1IJB+KulmXCp2x9AGjGhCBEGUXVfg2HkJYw==}
+    engines: {node: '>=22'}
     peerDependencies:
       typescript: ^5 || ^6 || ^7
     peerDependenciesMeta:
@@ -5424,11 +5433,15 @@ snapshots:
 
   i18next-pseudo@2.2.1(typescript@7.0.2):
     dependencies:
-      i18next: 26.7.2(typescript@7.0.2)
+      i18next: 27.2.16(typescript@7.0.2)
     transitivePeerDependencies:
       - typescript
 
   i18next@26.7.2(typescript@7.0.2):
+    optionalDependencies:
+      typescript: 7.0.2
+
+  i18next@27.2.16(typescript@7.0.2):
     optionalDependencies:
       typescript: 7.0.2
 
