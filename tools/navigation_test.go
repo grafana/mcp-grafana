@@ -787,6 +787,11 @@ func TestToGrafanaTimeParam(t *testing.T) {
 		{"relative now-1h", "now-1h", "now-1h", false},
 		{"relative now", "now", "now", false},
 		{"epoch milliseconds", "1777380300000", "1777380300000", false},
+		{"epoch nanoseconds start rounds down", "1777380300123456789", "1777380300123", false},
+		{"epoch nanoseconds end rounds up", "1777380300123456789", "1777380300124", true},
+		{"epoch nanoseconds end on a whole millisecond", "1777380300123000000", "1777380300123", true},
+		{"epoch nanoseconds before 1970", "-100000000000000000", "-100000000000", false},
+		{"below nanosecond cutoff stays milliseconds", "99999999999999999", "99999999999999999", true},
 		{"ISO 8601 UTC", "2026-04-28T12:45:00Z", "1777380300000", false},
 		{"ISO 8601 with offset", "2026-04-28T13:45:00+01:00", "1777380300000", false},
 		{"ISO 8601 with ms", "2026-04-28T12:45:00.000Z", "1777380300000", false},
@@ -847,6 +852,30 @@ func TestGenerateDeeplink_ExploreISO8601TimeRange(t *testing.T) {
 	assert.Contains(t, result, "1777380300000")
 	assert.Contains(t, result, "1777382100000")
 	assert.NotContains(t, result, "2026-04-28")
+}
+
+func TestGenerateDeeplink_ExploreUnixNanoTimeRange(t *testing.T) {
+	grafanaCfg := mcpgrafana.GrafanaConfig{
+		URL: "http://localhost:3000",
+	}
+	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), grafanaCfg)
+
+	// Timestamps as query_loki_logs returns them.
+	params := GenerateDeeplinkParams{
+		ResourceType:  "explore",
+		DatasourceUID: stringPtr("loki-uid"),
+		TimeRange: &TimeRange{
+			From: "1777380300123456789",
+			To:   "1777382100123456789",
+		},
+	}
+
+	result, err := generateDeeplink(ctx, params)
+	require.NoError(t, err)
+	decoded, err := url.QueryUnescape(result)
+	require.NoError(t, err)
+	assert.Contains(t, decoded, `"from":"1777380300123"`)
+	assert.Contains(t, decoded, `"to":"1777382100124"`)
 }
 
 func TestSupportsExplorePanes(t *testing.T) {

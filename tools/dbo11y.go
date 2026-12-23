@@ -89,7 +89,8 @@ func setDbo11yParam(q url.Values, key, value string) {
 // date is resolved here, with the repo's own parsers, and sent as milliseconds.
 // An RFC3339 time or an all-digit value of milliseconds is already in a form
 // the API reads and is sent as given. A short all-digit value is Unix seconds,
-// which the API would read as milliseconds, so it is scaled.
+// which the API would read as milliseconds, so it is scaled. So is a value of
+// Unix nanoseconds, as query_loki_logs returns.
 func setDbo11yTimeRange(q url.Values, from, to string) error {
 	fromValue, err := dbo11yTimeParam(from, parseStartTime)
 	if err != nil {
@@ -111,6 +112,9 @@ func dbo11yTimeParam(value string, parse func(string) (time.Time, error)) (strin
 	}
 	if _, err := time.Parse(time.RFC3339Nano, value); err == nil {
 		return value, nil
+	}
+	if t, ok := parseUnixNanoBound(value); ok {
+		return strconv.FormatInt(t.UnixMilli(), 10), nil
 	}
 	if strings.Trim(value, "0123456789") == "" {
 		if len(value) <= maxDbo11yUnixSecondsDigits {
