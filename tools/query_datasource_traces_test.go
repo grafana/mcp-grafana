@@ -230,3 +230,60 @@ func TestDirectDatasourceReturnsTempoTraceTree(t *testing.T) {
 	assert.Equal(t, 1, out.Traces[0].ErrorSpans, "a span with an exception event failed")
 	assert.True(t, strings.HasPrefix(out.Traces[0].Tree, "checkout POST /checkout +0ms 125ms ERROR"), out.Traces[0].Tree)
 }
+
+func TestTraceTreeBudgetCoversOmittedSpans(t *testing.T) {
+	var spans []tempoTraceSpan
+	spans = append(spans, tempoTraceSpan{SpanID: "root", Name: "GET /orders", DurationMs: 900})
+	for i := 0; i < 400; i++ {
+		spans = append(spans, tempoTraceSpan{SpanID: fmt.Sprintf("s%d", i), ParentSpanID: "root",
+			Name: fmt.Sprintf("SELECT orders shard %d", i), StartTimeMs: float64(i), DurationMs: float64(i%37 + 1)})
+	}
+	truncated := 0
+	for budget := traceMinTreeBytes; budget < 12_000; budget += 37 {
+		trace := newDSTraceResult("A", &tempoTrace{TraceID: "x", Services: []tempoTraceService{{ServiceName: "db", Spans: spans}}})
+		if !trace.render(budget) || trace.OmittedSpans == 0 {
+			continue
+		}
+		truncated++
+		size := jsonStringSize(trace.Tree) + omittedSpansFieldSize(trace.OmittedSpans)
+		assert.LessOrEqual(t, size, budget, "budget %d", budget)
+	}
+	assert.Positive(t, truncated, "some budgets truncate the tree")
+}
+
+func TestTraceTreeKeepsLaterFailuresThatFit(t *testing.T) {
+	// The first failed span sits at the end of a long chain that cannot fit; a later, shallow failure can.
+	spans := []tempoTraceSpan{{SpanID: "root", Name: "GET /checkout", DurationMs: 1000}}
+	parent := "root"
+	for i := 0; i < 60; i++ {
+		id := fmt.Sprintf("deep%d", i)
+		span := tempoTraceSpan{SpanID: id, ParentSpanID: parent, Name: fmt.Sprintf("middleware layer number %d", i), StartTimeMs: 1, DurationMs: 900}
+		if i == 59 {
+			span.Status, span.StatusMessage = "error", "deep failure"
+		}
+		spans = append(spans, span)
+		parent = id
+	}
+	spans = append(spans, tempoTraceSpan{SpanID: "late", ParentSpanID: "root", Name: "Charge", StartTimeMs: 950, DurationMs: 20,
+		Status: "error", StatusMessage: "card declined"})
+	trace := newDSTraceResult("A", &tempoTrace{TraceID: "x", Services: []tempoTraceService{{ServiceName: "svc", Spans: spans}}})
+	require.True(t, trace.render(traceMinTreeBytes))
+	assert.Positive(t, trace.OmittedSpans)
+	assert.Contains(t, trace.Tree, "svc Charge +950ms 20ms ERROR: card declined")
+}
+
+func TestTraceTreeGroupsKeepHTTPStatus(t *testing.T) {
+	spans := []tempoTraceSpan{{SpanID: "root", Name: "GET /search", DurationMs: 100}}
+	for i := 0; i < 6; i++ {
+		status := 200
+		if i%2 == 1 {
+			status = 503
+		}
+		spans = append(spans, tempoTraceSpan{SpanID: fmt.Sprintf("c%d", i), ParentSpanID: "root", Name: "GET /backend",
+			StartTimeMs: float64(i), DurationMs: 5, Attributes: map[string]any{"http.status_code": status}})
+	}
+	trace := newDSTraceResult("A", &tempoTrace{TraceID: "x", Services: []tempoTraceService{{ServiceName: "svc", Spans: spans}}})
+	require.True(t, trace.render(directResultBytes))
+	assert.Contains(t, trace.Tree, "svc GET /backend (3 spans) +0ms total 15ms, max 5.0ms http=200")
+	assert.Contains(t, trace.Tree, "svc GET /backend (3 spans) +1.0ms total 15ms, max 5.0ms http=503")
+}

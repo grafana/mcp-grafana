@@ -53,7 +53,7 @@ type dsTraceResult struct {
 // dsTraceTreeFormat says how to read a tree. It is sent once per result, not once per trace.
 const dsTraceTreeFormat = "One line per span: service, operation, start offset from the trace start, duration, " +
 	"then http=<status> and ERROR with its message where present. Children are indented by two spaces. " +
-	"\"(N spans)\" is N sibling spans with the same service and operation, with their total and longest duration. " +
+	"\"(N spans)\" is N sibling spans with the same service, operation and HTTP status, with their total and longest duration. " +
 	"\"... N more spans\" stands for spans left out to fit the size limit: query fewer traces at once to see more."
 
 // traceNode is a span, or a group of collapsed leaf siblings, in the tree.
@@ -269,23 +269,24 @@ func traceSelfTime(n *traceNode) float64 {
 	return math.Max(0, n.durMs-covered)
 }
 
-// collapseTraceSiblings replaces leaf siblings with the same service and operation, none of them failed, by one group
-// at the place of the first.
+// collapseTraceSiblings replaces leaf siblings with the same service, operation and HTTP status, none of them failed, by
+// one group at the place of the first. The status is part of the key so that a group never hides a 5xx response that
+// no tag marks as failed.
 func collapseTraceSiblings(children []*traceNode) []*traceNode {
 	if len(children) < traceCollapseMin {
 		return children
 	}
-	type key struct{ service, operation string }
+	type key struct{ service, operation, httpStatus string }
 	members := map[key][]*traceNode{}
 	for _, c := range children {
 		if len(c.children) == 0 && !c.failed {
-			k := key{c.service, c.operation}
+			k := key{c.service, c.operation, c.httpStatus}
 			members[k] = append(members[k], c)
 		}
 	}
 	out := make([]*traceNode, 0, len(children))
 	for _, c := range children {
-		k := key{c.service, c.operation}
+		k := key{c.service, c.operation, c.httpStatus}
 		group := members[k]
 		if len(group) < traceCollapseMin || len(c.children) > 0 || c.failed {
 			out = append(out, c)
@@ -294,7 +295,7 @@ func collapseTraceSiblings(children []*traceNode) []*traceNode {
 		if group[0] != c {
 			continue
 		}
-		g := &traceNode{service: c.service, operation: c.operation, startMs: c.startMs, count: len(group)}
+		g := &traceNode{service: c.service, operation: c.operation, httpStatus: c.httpStatus, startMs: c.startMs, count: len(group)}
 		for _, m := range group {
 			g.durMs += m.durMs
 			g.maxMs = math.Max(g.maxMs, m.durMs)
@@ -373,6 +374,10 @@ func (n *traceNode) line() string {
 	b.WriteString(n.operation)
 	if n.count > 1 {
 		fmt.Fprintf(&b, " (%d spans) +%s total %s, max %s", n.count, formatTraceMs(n.startMs), formatTraceMs(n.durMs), formatTraceMs(n.maxMs))
+		if n.httpStatus != "" {
+			b.WriteString(" http=")
+			b.WriteString(n.httpStatus)
+		}
 		return b.String()
 	}
 	fmt.Fprintf(&b, " +%s %s", formatTraceMs(n.startMs), formatTraceMs(n.durMs))
@@ -403,9 +408,10 @@ func formatTraceMs(ms float64) string {
 
 func roundMs(ms float64) float64 { return math.Round(ms*10) / 10 }
 
-// render writes the tree of the trace in at most budget bytes of JSON string, and sets Tree and OmittedSpans. With a
-// tree too large for the budget, it keeps the roots, the failed spans and the spans that lead to them, the slowest
-// path from each root, and then the longest spans, in that order, and counts the rest under their parents.
+// render writes the tree of the trace in at most budget bytes, and sets Tree and OmittedSpans. The budget covers the
+// tree as a JSON string and, when spans are left out, the omittedSpans field. With a tree too large for the budget, it
+// keeps the roots, the failed spans and the spans that lead to them, the slowest path from each root, and then the
+// longest spans, in that order, skipping any that do not fit, and counts the rest under their parents.
 func (t *dsTraceResult) render(budget int) bool {
 	all := t.renderKept(func(*traceNode) bool { return true })
 	if jsonStringSize(all.tree) <= budget {
@@ -430,7 +436,8 @@ func (t *dsTraceResult) render(budget int) bool {
 				add += 2*(d-1) + len(p.line()) + 2
 			}
 			if cost+add > target {
-				break
+				// A smaller span later in the order may still fit.
+				continue
 			}
 			cost += add
 			for p := n; p != nil && !p.keep; p = p.parent {
@@ -438,7 +445,7 @@ func (t *dsTraceResult) render(budget int) bool {
 			}
 		}
 		kept := t.renderKept(func(n *traceNode) bool { return n.keep })
-		if kept.lines > 0 && jsonStringSize(kept.tree) <= budget {
+		if kept.lines > 0 && jsonStringSize(kept.tree)+omittedSpansFieldSize(kept.omitted) <= budget {
 			t.Tree, t.OmittedSpans = kept.tree, kept.omitted
 			return true
 		}
@@ -529,6 +536,14 @@ func traceSpanCount(n *traceNode) int {
 		count += traceSpanCount(c)
 	}
 	return count
+}
+
+// omittedSpansFieldSize is the size of the omittedSpans field of a result that leaves out n spans.
+func omittedSpansFieldSize(n int) int {
+	if n == 0 {
+		return 0
+	}
+	return len(`,"omittedSpans":`) + len(strconv.Itoa(n))
 }
 
 // jsonStringSize is the size of s as a JSON string, quotes included.
