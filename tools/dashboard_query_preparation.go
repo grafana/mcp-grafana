@@ -53,6 +53,9 @@ func preparePanelQueries(db map[string]interface{}, args DashboardPanelQueriesPa
 		if len(query.Warnings) > 0 {
 			continue
 		}
+		// Without the datasource's jsonData.version, an InfluxDB panel's dialect
+		// comes from its queryType alone: a Flux panel saved without one is
+		// formatted as InfluxQL here, though run_panel_query formats it as Flux.
 		query.ProcessedQuery, err = substituteBackendMacros(preparePanelExpression(interp, query.Query, query.Datasource.Type, influxDBPanelDialect(query.rawTarget, nil), from, to, options), query.Datasource.Type, from, to)
 		if err != nil {
 			return nil, err

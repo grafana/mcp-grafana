@@ -17,11 +17,13 @@ import (
 // Flux datasource runs the query through templateSrv.replace with no format, so
 // an unformatted multi-value reference falls back to glob ({a,b} for several
 // values, the bare value otherwise), while InfluxQL and SQL use the (a|b) group.
+// The plugin's backend also runs the query in the datasource's language, so the
+// dialect sent is the one the text was formatted for (wantSent; empty skips).
 func TestRunSinglePanelQuery_InfluxDBMultiValueByDialect(t *testing.T) {
 	tests := []struct {
 		name, version, queryType string
 		values                   []interface{}
-		want                     string
+		want, wantSent           string
 	}{
 		{name: "flux one value", version: "Flux", values: []interface{}{"a"}, want: `r.host == "a"`},
 		{name: "flux two values", version: "Flux", values: []interface{}{"a", "b"}, want: `r.host == "{a,b}"`},
@@ -31,12 +33,13 @@ func TestRunSinglePanelQuery_InfluxDBMultiValueByDialect(t *testing.T) {
 		{name: "no version defaults to influxql", values: []interface{}{"a"}, want: `r.host == "(a)"`},
 		// The plugin reads the datasource's version; the panel's queryType only
 		// decides when the datasource doesn't say.
-		{name: "datasource version wins", version: "InfluxQL", queryType: "flux", values: []interface{}{"a"}, want: `r.host == "(a)"`},
-		{name: "panel queryType without version", queryType: "flux", values: []interface{}{"a"}, want: `r.host == "a"`},
+		{name: "datasource version wins", version: "InfluxQL", queryType: "flux", values: []interface{}{"a"}, want: `r.host == "(a)"`, wantSent: "influxql"},
+		{name: "flux datasource wins over influxql queryType", version: "Flux", queryType: "influxql", values: []interface{}{"a", "b"}, want: `r.host == "{a,b}"`, wantSent: "flux"},
+		{name: "panel queryType without version", queryType: "flux", values: []interface{}{"a"}, want: `r.host == "a"`, wantSent: "flux"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var sent string
+			var sent, sentDialect string
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
 				switch r.URL.Path {
@@ -52,6 +55,7 @@ func TestRunSinglePanelQuery_InfluxDBMultiValueByDialect(t *testing.T) {
 					}
 					require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
 					sent = safeString(payload.Queries[0], "query")
+					sentDialect = safeString(payload.Queries[0], "queryType")
 					_ = json.NewEncoder(w).Encode(backend.QueryDataResponse{Responses: backend.Responses{"A": {}}})
 				default:
 					http.NotFound(w, r)
@@ -76,6 +80,9 @@ func TestRunSinglePanelQuery_InfluxDBMultiValueByDialect(t *testing.T) {
 			}
 			_, _ = runSinglePanelQuery(enforceTestCtx(server, false), singlePanelQueryParams{DB: db, PanelID: 1, Start: "2024-01-15T10:00:00Z", End: "2024-01-15T11:00:00Z"})
 			assert.Contains(t, sent, tt.want)
+			if tt.wantSent != "" {
+				assert.Equal(t, tt.wantSent, sentDialect)
+			}
 		})
 	}
 }
