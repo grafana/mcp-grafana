@@ -287,7 +287,7 @@ func formatClickHouse(values []string, list bool) string {
 }
 
 // formatInfluxDB formats an unformatted reference as the InfluxDB plugin's
-// interpolateQueryExpr does for InfluxQL and SQL. A multi-value selection,
+// interpolateQueryExpr does for InfluxQL. A multi-value selection,
 // which Grafana passes as an array even with one value, becomes a regex
 // group, (a|b), each value regex-escaped, wherever it appears in the query.
 // Any other value is inserted raw; the plugin escapes it inside a regex
@@ -310,6 +310,21 @@ func formatInfluxDBFlux(values []string, _ bool) string {
 	return formatTemplateVariable(values, "glob")
 }
 
+// formatInfluxDBSQL formats an unformatted reference in an InfluxDB SQL query
+// as the plugin does: SQL has no regex literals, so a multi-value selection
+// becomes a quoted list, 'a', 'b', with embedded quotes doubled. Any other
+// value is inserted raw, as for InfluxQL.
+func formatInfluxDBSQL(values []string, list bool) string {
+	if !list {
+		return firstTemplateVariableValue(values)
+	}
+	quoted := make([]string, len(values))
+	for i, value := range values {
+		quoted[i] = "'" + strings.ReplaceAll(value, "'", "''") + "'"
+	}
+	return strings.Join(quoted, ", ")
+}
+
 // influxDBPanelDialect is the query language the InfluxDB plugin formats a
 // panel's variables for: the datasource's jsonData.version, which is what the
 // plugin reads, else the panel's queryType, else InfluxQL.
@@ -324,11 +339,20 @@ func influxDBPanelDialect(target map[string]interface{}, jsonData interface{}) s
 	return InfluxDBDialectInfluxQL
 }
 
+// influxDBDialectSQL is the jsonData.version of an InfluxDB 3 SQL datasource,
+// lowercased. queryInfluxDB doesn't run it as a dialect of its own.
+const influxDBDialectSQL = "sql"
+
 // formatForPanel is formatForDatasource with the InfluxDB dialect applied.
 func formatForPanel(datasourceType, influxDBDialect string) datasourceFormat {
 	f := formatForDatasource(datasourceType)
-	if strings.EqualFold(datasourceType, InfluxDBDatasourceType) && influxDBDialect == InfluxDBDialectFlux {
-		f.unformatted = formatInfluxDBFlux
+	if strings.EqualFold(datasourceType, InfluxDBDatasourceType) {
+		switch influxDBDialect {
+		case InfluxDBDialectFlux:
+			f.unformatted = formatInfluxDBFlux
+		case influxDBDialectSQL:
+			f.unformatted = formatInfluxDBSQL
+		}
 	}
 	return f
 }

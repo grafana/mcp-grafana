@@ -16,7 +16,8 @@ import (
 // The InfluxDB plugin formats variables by the datasource's query language: a
 // Flux datasource runs the query through templateSrv.replace with no format, so
 // an unformatted multi-value reference falls back to glob ({a,b} for several
-// values, the bare value otherwise), while InfluxQL and SQL use the (a|b) group.
+// values, the bare value otherwise), InfluxQL uses the (a|b) group and SQL a
+// quoted list.
 // The plugin's backend also runs the query in the datasource's language, so the
 // dialect sent is the one the text was formatted for (wantSent; empty skips).
 func TestRunSinglePanelQuery_InfluxDBMultiValueByDialect(t *testing.T) {
@@ -29,7 +30,8 @@ func TestRunSinglePanelQuery_InfluxDBMultiValueByDialect(t *testing.T) {
 		{name: "flux two values", version: "Flux", values: []interface{}{"a", "b"}, want: `r.host == "{a,b}"`},
 		{name: "flux no value", version: "Flux", values: []interface{}{}, want: `r.host == ""`},
 		{name: "influxql two values", version: "InfluxQL", values: []interface{}{"a", "b"}, want: `r.host == "(a|b)"`},
-		{name: "sql two values", version: "SQL", values: []interface{}{"a", "b"}, want: `r.host == "(a|b)"`},
+		{name: "sql two values", version: "SQL", values: []interface{}{"a", "O'Brien"}, want: `r.host == "'a', 'O''Brien'"`},
+		{name: "sql one value", version: "SQL", values: []interface{}{"a.b"}, want: `r.host == "'a.b'"`},
 		{name: "no version defaults to influxql", values: []interface{}{"a"}, want: `r.host == "(a)"`},
 		// The plugin reads the datasource's version; the panel's queryType only
 		// decides when the datasource doesn't say.
