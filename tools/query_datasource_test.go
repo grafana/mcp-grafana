@@ -555,10 +555,16 @@ func TestDirectDatasourcePreservesHTMLCharacters(t *testing.T) {
 }
 
 func TestDirectDatasourceResultLimit(t *testing.T) {
-	result, _, err := runDatasourceTool(t, queryDatasourceValues, `{"datasourceUid":"prom","queries":[{"refId":"A","expr":"up"}]}`, strings.Repeat(" ", directResultBytes)+dsQueryResponse)
-	require.NoError(t, err)
-	require.True(t, result.IsError)
-	require.Contains(t, result.Content[0].(*mcp.TextContent).Text, "32768")
+	// Grafana's response may be up to 1 MB, so that trace frames can be turned into span trees, but any other result
+	// must still fit in 32 KB.
+	for _, size := range []int{directResultBytes, maxDSResultBytes} {
+		value := strings.Repeat("x", size)
+		response := `{"results":{"A":{"frames":[{"data":{"values":[["` + value + `"]]}}]}}}`
+		result, _, err := runDatasourceTool(t, queryDatasourceValues, `{"datasourceUid":"prom","queries":[{"refId":"A","expr":"up"}]}`, response)
+		require.NoError(t, err)
+		require.True(t, result.IsError, size)
+		require.Contains(t, result.Content[0].(*mcp.TextContent).Text, "too-large", size)
+	}
 }
 
 func TestDatasourceMatcherPolicyRefusesUnverifiedQueries(t *testing.T) {

@@ -455,9 +455,9 @@ func tempoTraceFromFrames(traceID string, frames data.Frames) (*tempoTrace, []Tr
 		}
 		code := tracepb.Status_StatusCode(num("statusCode", row))
 		if fields["statusCode"] == nil {
-			// Before Grafana 10.1 the status was only carried in the span tags.
-			c, _ := toFloat(attributes["otel.status_code"])
-			code = tracepb.Status_StatusCode(c)
+			// Before Grafana 10.1 the status was only carried in the span tags, and the frames of other tracing data
+			// sources, such as Jaeger, still carry it there.
+			code = traceStatusFromTags(attributes)
 			span.StatusMessage, _ = attributes["otel.status_description"].(string)
 		}
 		switch code {
@@ -545,6 +545,34 @@ func tempoTraceFromFrames(traceID string, frames data.Frames) (*tempoTrace, []Tr
 		display = nil
 	}
 	return result, display, nil
+}
+
+// traceStatusFromTags reads the status of a span from its tags. otel.status_code is a number, or the name of the code
+// ("ERROR" or "STATUS_CODE_ERROR"), as Jaeger stores it. Without it, an error tag of true, as OpenTracing
+// instrumentation and Jaeger set it, is an error.
+func traceStatusFromTags(attributes map[string]any) tracepb.Status_StatusCode {
+	switch v := attributes["otel.status_code"].(type) {
+	case string:
+		name := strings.ToUpper(strings.TrimSpace(v))
+		if code, ok := tracepb.Status_StatusCode_value[name]; ok {
+			return tracepb.Status_StatusCode(code)
+		}
+		if code, ok := tracepb.Status_StatusCode_value["STATUS_CODE_"+name]; ok {
+			return tracepb.Status_StatusCode(code)
+		}
+		if n, err := strconv.Atoi(name); err == nil {
+			return tracepb.Status_StatusCode(n)
+		}
+	case nil:
+	default:
+		if c, ok := toFloat(v); ok {
+			return tracepb.Status_StatusCode(c)
+		}
+	}
+	if v := attributes["error"]; v == true || v == "true" {
+		return tracepb.Status_STATUS_CODE_ERROR
+	}
+	return tracepb.Status_STATUS_CODE_UNSET
 }
 
 // tempoKeyValues decodes a frame's [{"key": ..., "value": ...}] list.
