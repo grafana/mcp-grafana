@@ -4,9 +4,12 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 type mssqlDialect struct{}
@@ -66,44 +69,320 @@ func (d *mssqlDialect) SubstituteMacros(query string, from, to time.Time) string
 	return query
 }
 
+// EnforceLimit limits the first query of a batch that returns rows. T-SQL has no
+// LIMIT: a SELECT is limited by TOP, and a query with an OFFSET by FETCH, because
+// the two cannot be combined. Like EnforceSQLLimit, it leaves subqueries, comments
+// and quoted text alone. A row count that isn't a literal is left alone as well.
 func (d *mssqlDialect) EnforceLimit(query string, limit int) string {
-	effectiveLimit := limit
-	if effectiveLimit <= 0 {
-		effectiveLimit = DefaultSQLLimit
+	if limit <= 0 {
+		limit = DefaultSQLLimit
 	}
-	if effectiveLimit > MaxSQLLimit {
-		effectiveLimit = MaxSQLLimit
+	limit = min(limit, MaxSQLLimit)
+
+	tokens := mssqlTopLevelTokens(query)
+	start, end := tokens.nextQuery(0)
+	q := tokens.clauses(start, end)
+	for q.into {
+		start, end = tokens.nextQuery(end)
+		q = tokens.clauses(start, end)
 	}
 
-	topRe := regexp.MustCompile(`(?i)\bSELECT(\s+DISTINCT)?\s+TOP\s+\(?(\d+)\)?`)
-	if topRe.MatchString(query) {
-		return topRe.ReplaceAllStringFunc(query, func(match string) string {
-			submatch := topRe.FindStringSubmatch(match)
-			existing, _ := strconv.Atoi(submatch[2])
-			if existing > MaxSQLLimit {
-				distinct := submatch[1]
-				if distinct == "" {
-					return fmt.Sprintf("SELECT TOP %d", MaxSQLLimit)
-				}
-				return fmt.Sprintf("SELECT%s TOP %d", distinct, MaxSQLLimit)
+	var edits []mssqlEdit
+	capCount := func(i int) {
+		t := tokens.at(i)
+		if m := mssqlRowCountRe.FindStringSubmatchIndex(t.text); m != nil {
+			if n, err := strconv.Atoi(t.text[m[2]:m[3]]); err != nil || n > MaxSQLLimit {
+				edits = append(edits, mssqlEdit{t.start + m[2], t.start + m[3], strconv.Itoa(MaxSQLLimit)})
 			}
-			return match
-		})
+		}
+	}
+	insertAfter := func(i int, text string) {
+		at := tokens[i].end
+		if at < len(query) && !strings.ContainsRune(" \t\r\n;)", rune(query[at])) {
+			text += " "
+		}
+		edits = append(edits, mssqlEdit{at, at, text})
 	}
 
-	query = strings.TrimSpace(query)
-	query = strings.TrimSuffix(query, ";")
-
-	upper := strings.ToUpper(query)
-	if strings.Contains(upper, "OFFSET") && strings.Contains(upper, "FETCH") {
-		return query
+	// Each operand of a UNION ALL gets its own limit, which needs no sort. Any
+	// other combination has to be limited as a whole: a TOP on the operands of an
+	// EXCEPT, or on those of a sorted UNION ALL, changes which rows come out.
+	combined := q.distinct || q.unionAll && q.ordered
+	allTop := true
+	for i := range tokens {
+		if !tokens.is(i, "SELECT") {
+			continue
+		}
+		last := i
+		if tokens.is(i+1, "ALL", "DISTINCT") {
+			last++
+		}
+		inQuery := i >= start && i < end
+		switch top := tokens.is(last+1, "TOP"); {
+		case inQuery && combined:
+			allTop = allTop && top
+		case top:
+			capCount(last + 2)
+		case inQuery && q.offsetRows < 0:
+			insertAfter(last, fmt.Sprintf(" TOP %d", limit))
+		}
 	}
 
-	selectRe := regexp.MustCompile(`(?i)^SELECT(\s+DISTINCT)?\s+`)
-	return selectRe.ReplaceAllStringFunc(query, func(match string) string {
-		trimmed := strings.TrimRight(match, " \t")
-		return fmt.Sprintf("%s TOP %d ", trimmed, effectiveLimit)
+	if combined && allTop {
+		// The query already limits its rows, so only the maximum applies.
+		limit = MaxSQLLimit
+	}
+	switch {
+	case q.offsetRows >= 0 && tokens.is(q.offsetRows+1, "FETCH"):
+		if tokens.is(q.offsetRows+4, "ROW", "ROWS") {
+			capCount(q.offsetRows + 3)
+		}
+	case q.offsetRows >= 0:
+		insertAfter(q.offsetRows, fmt.Sprintf(" FETCH NEXT %d ROWS ONLY", limit))
+	case combined:
+		text := fmt.Sprintf(" OFFSET 0 ROWS FETCH NEXT %d ROWS ONLY", limit)
+		if !q.ordered {
+			// OFFSET needs an ORDER BY. The first column can be sorted, since
+			// UNION, EXCEPT and INTERSECT already compare it.
+			text = " ORDER BY 1" + text
+		}
+		insertAfter(q.last, text)
+	}
+
+	query = applyMSSQLEdits(query, edits)
+	if start < end && end >= len(tokens)-1 {
+		query = strings.TrimSuffix(strings.TrimSpace(query), ";")
+	}
+	return query
+}
+
+// mssqlEdit replaces query[start:end] with text.
+type mssqlEdit struct {
+	start, end int
+	text       string
+}
+
+func applyMSSQLEdits(query string, edits []mssqlEdit) string {
+	slices.SortFunc(edits, func(a, b mssqlEdit) int { return a.start - b.start })
+	var out strings.Builder
+	done := 0
+	for _, e := range edits {
+		out.WriteString(query[done:e.start])
+		out.WriteString(e.text)
+		done = e.end
+	}
+	out.WriteString(query[done:])
+	return out.String()
+}
+
+// mssqlRowCountRe matches a literal row count: 10 or (10).
+var mssqlRowCountRe = regexp.MustCompile(`^\(?\s*(\d+)\s*\)?$`)
+
+// mssqlToken is a word, a number, a quoted name or string, a parenthesized group
+// or a single punctuation character.
+type mssqlToken struct {
+	text       string
+	start, end int
+}
+
+type mssqlTokens []mssqlToken
+
+func (t mssqlTokens) at(i int) mssqlToken {
+	if i < 0 || i >= len(t) {
+		return mssqlToken{}
+	}
+	return t[i]
+}
+
+func (t mssqlTokens) is(i int, words ...string) bool {
+	return slices.ContainsFunc(words, func(word string) bool {
+		return strings.EqualFold(t.at(i).text, word)
 	})
+}
+
+// startsOperand reports whether a SELECT at i would be the operand of a set
+// operator.
+func (t mssqlTokens) startsOperand(i int) bool {
+	for t.is(i-1, "(") {
+		i--
+	}
+	return t.is(i-1, "UNION", "EXCEPT", "INTERSECT") || t.is(i-1, "ALL") && t.is(i-2, "UNION")
+}
+
+// nextQuery returns the range of the query that starts at from, beginning with its
+// first SELECT after any CTEs. The range is empty if another kind of statement
+// starts there.
+func (t mssqlTokens) nextQuery(from int) (start, end int) {
+	start = from
+	for t.is(start, ";", "(") {
+		start++
+	}
+	if t.is(start, "WITH") {
+		for start < len(t) && !t.is(start, "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE") {
+			start++
+		}
+	}
+	if !t.is(start, "SELECT") {
+		return from, from
+	}
+	// T-SQL doesn't require a semicolon between statements.
+	for end = start + 1; end < len(t); end++ {
+		if t.is(end, "SELECT") && !t.startsOperand(end) ||
+			t.is(end, ";", "ALTER", "BEGIN", "COMMIT", "CREATE", "DECLARE", "DELETE", "DROP", "EXEC", "EXECUTE",
+				"IF", "INSERT", "PRINT", "RETURN", "ROLLBACK", "SET", "TRUNCATE", "UPDATE", "USE", "WAITFOR", "WHILE") {
+			break
+		}
+	}
+	return start, end
+}
+
+type mssqlClauses struct {
+	unionAll   bool
+	distinct   bool // has a UNION, EXCEPT or INTERSECT, which remove duplicates
+	into       bool // creates a table instead of returning rows
+	ordered    bool
+	offsetRows int // the ROWS of the OFFSET clause, or -1
+	last       int // the last token before a trailing OPTION or FOR clause
+}
+
+func (t mssqlTokens) clauses(start, end int) mssqlClauses {
+	c := mssqlClauses{offsetRows: -1}
+	for i := start; i < end; i++ {
+		switch {
+		case t.is(i, "OPTION"), t.is(i, "FOR") && t.is(i+1, "BROWSE", "JSON", "XML"):
+			return c
+		case t.is(i, "UNION") && t.is(i+1, "ALL"):
+			c.unionAll = true
+		case t.is(i, "UNION", "EXCEPT", "INTERSECT"):
+			c.distinct = true
+		case t.is(i, "INTO"):
+			c.into = true
+		case t.is(i, "ORDER"):
+			c.ordered = true
+		case c.ordered && t.is(i, "OFFSET") && !t.is(i-1, "BY", ",", "."):
+			// OFFSET, ROW and ROWS can also be column names.
+			for j := i + 1; j < end && !t.is(j, ","); j++ {
+				if t.is(j, "ROW", "ROWS") {
+					c.offsetRows = j
+					break
+				}
+			}
+		}
+		c.last = i
+	}
+	return c
+}
+
+// mssqlTopLevelTokens splits a query into tokens, leaving out comments. It keeps
+// a parenthesized group whole, unless the parentheses enclose the outer query or
+// an operand of it.
+func mssqlTopLevelTokens(query string) mssqlTokens {
+	var tokens mssqlTokens
+	depth, group := 0, 0
+	for i := 0; i < len(query); {
+		start := i
+		r, size := utf8.DecodeRuneInString(query[i:])
+		switch {
+		case strings.HasPrefix(query[i:], "--"):
+			i = indexAfterAny(query, i, "\r\n")
+			continue
+		case strings.HasPrefix(query[i:], "/*"):
+			i = skipMSSQLBlockComment(query, i)
+			continue
+		case unicode.IsSpace(r):
+			i += size
+			continue
+		case r == '\'' || r == '"' || r == '[':
+			i = skipMSSQLQuoted(query, i)
+		case r >= '0' && r <= '9':
+			for i < len(query) && query[i] >= '0' && query[i] <= '9' {
+				i++
+			}
+		case isMSSQLWordRune(r):
+			for i < len(query) && isMSSQLWordRune(r) {
+				i += size
+				r, size = utf8.DecodeRuneInString(query[i:])
+			}
+		case r == '(' && (depth > 0 || !tokens.enclosesQuery()):
+			if depth == 0 {
+				group = i
+			}
+			depth++
+			i++
+			continue
+		case r == ')' && depth > 0:
+			depth--
+			start = group
+			i++
+		default:
+			i += size
+		}
+		if depth == 0 {
+			tokens = append(tokens, mssqlToken{query[start:i], start, i})
+		}
+	}
+	return tokens
+}
+
+// enclosesQuery reports whether a parenthesis after these tokens encloses the
+// outer query or an operand of it, rather than a subquery or an expression.
+func (t mssqlTokens) enclosesQuery() bool {
+	last := len(t) - 1
+	if last < 0 || t.is(last, "(", ";") || t.startsOperand(last+1) {
+		return true
+	}
+	// WITH c AS (...) (SELECT ...)
+	return t[last].text[0] == '(' && !slices.ContainsFunc(t, func(token mssqlToken) bool {
+		return strings.EqualFold(token.text, "SELECT")
+	})
+}
+
+// indexAfterAny returns the offset after the first of chars in s[from:], or the
+// end of s.
+func indexAfterAny(s string, from int, chars string) int {
+	if i := strings.IndexAny(s[from:], chars); i >= 0 {
+		return from + i + 1
+	}
+	return len(s)
+}
+
+// skipMSSQLBlockComment returns the end of the comment at i. Unlike in most
+// dialects, block comments nest.
+func skipMSSQLBlockComment(query string, i int) int {
+	i += len("/*")
+	for depth := 1; depth > 0 && i < len(query); {
+		switch {
+		case strings.HasPrefix(query[i:], "/*"):
+			depth++
+			i += 2
+		case strings.HasPrefix(query[i:], "*/"):
+			depth--
+			i += 2
+		default:
+			i++
+		}
+	}
+	return i
+}
+
+// skipMSSQLQuoted returns the end of the string or quoted name at i. Doubling
+// the closing quote escapes it; a backslash does not.
+func skipMSSQLQuoted(query string, i int) int {
+	closing := string(query[i])
+	if closing == "[" {
+		closing = "]"
+	}
+	i = indexAfterAny(query, i+1, closing)
+	for i < len(query) && query[i:i+1] == closing {
+		i = indexAfterAny(query, i+1, closing)
+	}
+	return i
+}
+
+// isMSSQLWordRune reports whether r can be part of a keyword, a name, a variable
+// (@v) or a temp table (#t).
+func isMSSQLWordRune(r rune) bool {
+	return r == '@' || r == '#' || r >= utf8.RuneSelf && !unicode.IsSpace(r) || r < utf8.RuneSelf && isSQLWordByte(byte(r))
 }
 
 func (d *mssqlDialect) ListDatabases(ctx context.Context, qr QueryRunner, dsType string, params ListSQLDatabasesParams) (*ListSQLDatabasesResult, error) {
