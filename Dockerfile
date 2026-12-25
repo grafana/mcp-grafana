@@ -21,17 +21,12 @@ ARG TARGETARCH
 ARG VERSION=""
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -ldflags="-s -w -X github.com/grafana/mcp-grafana/v2.version=${VERSION}" -o mcp-grafana ./cmd/mcp-grafana
 
-# Final stage
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+# Final stage. The binary is static, so it needs no shell, package manager or libc.
+# The base image provides CA certificates and time zone data. Use Dockerfile.alpine
+# for an image with a shell.
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
 LABEL io.modelcontextprotocol.server.name="io.github.grafana/mcp-grafana"
-
-# Install ca-certificates for HTTPS requests and upgrade existing packages
-# to pick up security fixes (e.g. OpenSSL) newer than the base image snapshot
-RUN apt-get update && apt-get upgrade -y && apt-get install -y ca-certificates && rm -rf /var/lib/apt/lists/*
-
-# Create a non-root user
-RUN useradd -r -u 1000 -m mcp-grafana
 
 # Set the working directory
 WORKDIR /app
@@ -39,8 +34,8 @@ WORKDIR /app
 # Copy the binary from the builder stage
 COPY --from=builder --chown=1000:1000 /app/mcp-grafana /app/
 
-# Use the non-root user
-USER mcp-grafana
+# Use the same non-root UID as earlier releases and the Alpine image
+USER 1000:1000
 
 # Expose the port the app runs on
 EXPOSE 8000
