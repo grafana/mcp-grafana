@@ -228,6 +228,7 @@ func (t mssqlTokens) nextQuery(from int) (start, end int) {
 	// T-SQL doesn't require a semicolon between statements.
 	for end = start + 1; end < len(t); end++ {
 		if t.is(end, "SELECT") && !t.startsOperand(end) ||
+			t.is(end, "MERGE") && !t.is(end+1, "JOIN") ||
 			t.is(end, ";", "ALTER", "BEGIN", "COMMIT", "CREATE", "DECLARE", "DELETE", "DROP", "EXEC", "EXECUTE",
 				"IF", "INSERT", "PRINT", "RETURN", "ROLLBACK", "SET", "TRUNCATE", "UPDATE", "USE", "WAITFOR", "WHILE") {
 			break
