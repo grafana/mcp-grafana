@@ -198,7 +198,7 @@ services:
     entrypoint: ["sh", "/seed.sh"]
 
   opensearch:
-    image: opensearchproject/opensearch:3.10.1@sha256:02358b2be62b268a404a54581184d027ac0dfa8f875be15fe4c4fa3f8884f464
+    image: opensearchproject/opensearch:3.10.1@sha256:e4376b22e50c281676aba06a35eefcb28c6481d956ac751c71f2a4551eb4a108
     environment:
       - discovery.type=single-node
       - DISABLE_SECURITY_PLUGIN=true
@@ -257,7 +257,7 @@ services:
       retries: 5
 
   influxdb:
-    image: influxdb:2.10@sha256:94e98bf5a07587c91bac4f6059aa2ddc172cd246bbd296852a30654192a38a03
+    image: influxdb:2.10@sha256:31744e294887be53884d2f1dc4b933d652c6be0517f3334171ca3be2d945b065
     ports:
       - "${INFLUXDB_HOST_PORT:-8086}:8086"
     # No DOCKER_INFLUXDB_INIT_* here. On a busy host the 2.10 image setup can
@@ -293,7 +293,7 @@ services:
       retries: 5
 
   mysql:
-    image: mysql:26.10@sha256:144d9b5b956be348519c6f034d80eb62757c737a5b8991fb4e49bb941b28939d
+    image: mysql:26.10@sha256:fc2e8fbc84d4faa389a761fa6033df1b4a40b21b4dc50b69eb5c2a8b0ac8adc3
     environment:
       MYSQL_ROOT_PASSWORD: rootroot
       MYSQL_DATABASE: test
@@ -308,7 +308,7 @@ services:
       retries: 10
 
   postgres:
-    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    image: postgres:19@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8
     environment:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: test
