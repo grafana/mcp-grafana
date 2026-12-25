@@ -1,4 +1,4 @@
-FROM httpd:2.4-alpine@sha256:32bd0639bcc4917ef1fd9363a1d9dd2dd9c498565118b062a10d51e43a5c3a24
+FROM httpd:2.4-alpine@sha256:5f1037c652aeef1cba075073b478cccb3427c3926acf939f838f3eba33425b34
 
 # git-http-backend ships in the git-daemon subpackage, not git itself.
 RUN apk add --no-cache git git-daemon
