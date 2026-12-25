@@ -245,8 +245,9 @@ var genericFormat = datasourceFormat{explicit: formatTemplateVariable}
 // case-insensitively. BigQuery has its own sqlstring quoting; Prometheus, Loki
 // and the SQL datasources format multi-value variables, and Prometheus and the
 // SQL datasources escape single-value ones. Elasticsearch formats every
-// variable in the lucene format, as its interpolateLuceneQuery does, and
-// ClickHouse quotes multi-value variables as its format function does.
+// variable in the lucene format, as its interpolateLuceneQuery does,
+// ClickHouse quotes multi-value variables as its format function does, and
+// InfluxDB writes them as a regex group.
 func formatForDatasource(datasourceType string) datasourceFormat {
 	lower := strings.ToLower(datasourceType)
 	f := genericFormat
@@ -268,6 +269,8 @@ func formatForDatasource(datasourceType string) datasourceFormat {
 		f.unformatted = formatLucene
 	case "grafana-clickhouse-datasource":
 		f.unformatted = formatClickHouse
+	case "influxdb":
+		f.unformatted = formatInfluxDB
 	}
 	return f
 }
@@ -281,6 +284,77 @@ func formatClickHouse(values []string, list bool) string {
 		return firstTemplateVariableValue(values)
 	}
 	return "'" + strings.Join(values, "','") + "'"
+}
+
+// formatInfluxDB formats an unformatted reference as the InfluxDB plugin's
+// interpolateQueryExpr does for InfluxQL. A multi-value selection,
+// which Grafana passes as an array even with one value, becomes a regex
+// group, (a|b), each value regex-escaped, wherever it appears in the query.
+// Any other value is inserted raw; the plugin escapes it inside a regex
+// literal, which, as before, is not done here.
+func formatInfluxDB(values []string, list bool) string {
+	if !list {
+		return firstTemplateVariableValue(values)
+	}
+	escaped := make([]string, len(values))
+	for i, value := range values {
+		escaped[i] = grafanaRegexMetacharacters.ReplaceAllString(value, `\${0}`)
+	}
+	return "(" + strings.Join(escaped, "|") + ")"
+}
+
+// formatInfluxDBFlux formats an unformatted reference in a Flux query. The
+// plugin replaces Flux variables with no format function, so Grafana's glob
+// fallback applies: {a,b} for several values, the bare value otherwise.
+func formatInfluxDBFlux(values []string, _ bool) string {
+	return formatTemplateVariable(values, "glob")
+}
+
+// formatInfluxDBSQL formats an unformatted reference in an InfluxDB SQL query
+// as the plugin does: SQL has no regex literals, so a multi-value selection
+// becomes a quoted list, 'a', 'b', with embedded quotes doubled. Any other
+// value is inserted raw, as for InfluxQL.
+func formatInfluxDBSQL(values []string, list bool) string {
+	if !list {
+		return firstTemplateVariableValue(values)
+	}
+	quoted := make([]string, len(values))
+	for i, value := range values {
+		quoted[i] = "'" + strings.ReplaceAll(value, "'", "''") + "'"
+	}
+	return strings.Join(quoted, ", ")
+}
+
+// influxDBPanelDialect is the query language the InfluxDB plugin formats a
+// panel's variables for: the datasource's jsonData.version, which is what the
+// plugin reads, else the panel's queryType, else InfluxQL.
+func influxDBPanelDialect(target map[string]interface{}, jsonData interface{}) string {
+	settings, _ := jsonData.(map[string]interface{})
+	if version := safeString(settings, "version"); version != "" {
+		return strings.ToLower(version)
+	}
+	if queryType := safeString(target, "queryType"); queryType != "" {
+		return strings.ToLower(queryType)
+	}
+	return InfluxDBDialectInfluxQL
+}
+
+// influxDBDialectSQL is the jsonData.version of an InfluxDB 3 SQL datasource,
+// lowercased. queryInfluxDB doesn't run it as a dialect of its own.
+const influxDBDialectSQL = "sql"
+
+// formatForPanel is formatForDatasource with the InfluxDB dialect applied.
+func formatForPanel(datasourceType, influxDBDialect string) datasourceFormat {
+	f := formatForDatasource(datasourceType)
+	if strings.EqualFold(datasourceType, InfluxDBDatasourceType) {
+		switch influxDBDialect {
+		case InfluxDBDialectFlux:
+			f.unformatted = formatInfluxDBFlux
+		case influxDBDialectSQL:
+			f.unformatted = formatInfluxDBSQL
+		}
+	}
+	return f
 }
 
 // prometheusRegularEscape is Grafana's classic escaping of a single-value

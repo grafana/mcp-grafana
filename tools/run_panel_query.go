@@ -314,6 +314,13 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 			nativePrometheus = ds.Type == "prometheus"
 		}
 	}
+	if datasourceJSONData == nil && datasourceUID != "" && strings.EqualFold(datasourceType, InfluxDBDatasourceType) &&
+		mcpgrafana.GrafanaClientFromContext(ctx) != nil {
+		// The datasource's query language decides how the plugin formats variables.
+		if ds, err := datasource.ByUID(ctx, datasourceUID); err == nil && ds.Type == InfluxDBDatasourceType {
+			datasourceJSONData = ds.JSONData
+		}
+	}
 	panelData.Interval = panelData.Interval.withLowerLimit(interp, datasourceType, datasourceJSONData)
 	if err := interp.checkAllSelections(references, datasourceType); err != nil {
 		return nil, err
@@ -330,7 +337,8 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 		// get no local substitution.
 		options = options.withExecutionStep(ctx, startTime, endTime)
 	}
-	query := preparePanelExpression(interp, panelData.Query, datasourceType, startTime, endTime, options)
+	influxDBDialect := influxDBPanelDialect(panelData.RawTarget, datasourceJSONData)
+	query := preparePanelExpression(interp, panelData.Query, datasourceType, influxDBDialect, startTime, endTime, options)
 
 	// Route to appropriate datasource and execute query
 	var results interface{}
@@ -368,7 +376,7 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 			query = zabbixQuerySummary(target)
 		}
 	case "influxdb":
-		results, err = executeInfluxDBQuery(ctx, datasourceUID, panelData, query, params.Start, params.End)
+		results, err = executeInfluxDBQuery(ctx, datasourceUID, influxDBDialect, query, params.Start, params.End)
 	case "bigquery":
 		results, err = executeSQLPanelQuery(ctx, datasourceUID, panelData, query, params.Start, params.End, templateVariables, sqldialect.BigQueryDatasourceType)
 	case "mysql":
@@ -896,17 +904,14 @@ func executeElasticsearchPanelQuery(ctx context.Context, datasourceUID string, p
 	return queryStructuredTarget(ctx, datasourceUID, elasticsearchDatasourceType, target, startTime, endTime)
 }
 
-// executeInfluxDBQuery runs an InfluxDB panel query using queryInfluxDB. The
-// panel's queryType field tells us which dialect to use (influxql vs flux);
-// fall back to inference from the datasource if the panel doesn't carry one.
-func executeInfluxDBQuery(ctx context.Context, datasourceUID string, panelData *panelInfo, query, start, end string) (*InfluxDBQueryResult, error) {
-	dialect := ""
-	if panelData != nil && panelData.RawTarget != nil {
-		if qt := safeString(panelData.RawTarget, "queryType"); qt != "" {
-			dialect = qt
-		}
+// executeInfluxDBQuery runs an InfluxDB panel query using queryInfluxDB, in the
+// dialect its variables were formatted for. The plugin's backend runs the
+// datasource's language whatever queryType says, so a dialect queryInfluxDB
+// doesn't take (SQL) is left for it to infer from the datasource.
+func executeInfluxDBQuery(ctx context.Context, datasourceUID, dialect, query, start, end string) (*InfluxDBQueryResult, error) {
+	if dialect != InfluxDBDialectInfluxQL && dialect != InfluxDBDialectFlux {
+		dialect = ""
 	}
-
 	return queryInfluxDB(ctx, InfluxDBQueryParams{
 		DatasourceUID: datasourceUID,
 		Query:         query,

@@ -53,7 +53,10 @@ func preparePanelQueries(db map[string]interface{}, args DashboardPanelQueriesPa
 		if len(query.Warnings) > 0 {
 			continue
 		}
-		query.ProcessedQuery, err = substituteBackendMacros(preparePanelExpression(interp, query.Query, query.Datasource.Type, from, to, options), query.Datasource.Type, from, to)
+		// Without the datasource's jsonData.version, an InfluxDB panel's dialect
+		// comes from its queryType alone: a Flux panel saved without one is
+		// formatted as InfluxQL here, though run_panel_query formats it as Flux.
+		query.ProcessedQuery, err = substituteBackendMacros(preparePanelExpression(interp, query.Query, query.Datasource.Type, influxDBPanelDialect(query.rawTarget, nil), from, to, options), query.Datasource.Type, from, to)
 		if err != nil {
 			return nil, err
 		}
@@ -109,9 +112,11 @@ func isPanelQueryMacro(name, datasourceType string) bool {
 
 // preparePanelExpression expands frontend macros before inserting variable
 // values, so a value is never rescanned, as in Grafana's single-pass replace.
-func preparePanelExpression(interp *variableInterpolator, query, datasourceType string, from, to time.Time, options intervalOptions) string {
+// influxDBDialect only matters for InfluxDB, whose plugin formats Flux
+// variables differently.
+func preparePanelExpression(interp *variableInterpolator, query, datasourceType, influxDBDialect string, from, to time.Time, options intervalOptions) string {
 	query = interp.applyConditionalAll(query, datasourceType)
-	return interp.interpolateQuery(substituteFrontendMacros(query, datasourceType, from, to, options), datasourceType)
+	return interp.substitute(substituteFrontendMacros(query, datasourceType, from, to, options), formatForPanel(datasourceType, influxDBDialect))
 }
 
 const (
