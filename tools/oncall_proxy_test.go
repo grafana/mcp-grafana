@@ -264,6 +264,8 @@ func TestUseOncallProxy(t *testing.T) {
 func TestProxyListAlertGroups(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Contains(t, r.URL.Path, "/api/plugins/grafana-irm-app/resources/alertgroups/")
+		assert.Equal(t, "INT1", r.URL.Query().Get("integration"))
+		assert.NotContains(t, r.URL.Query(), "integration_id")
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(paginatedResult[onCallAlertGroupInternal]{
 			Results: []onCallAlertGroupInternal{
@@ -288,7 +290,7 @@ func TestProxyListAlertGroups(t *testing.T) {
 		IDToken:     "test-id",
 	})
 
-	result, err := proxyListAlertGroups(ctx, ListAlertGroupsParams{})
+	result, err := proxyListAlertGroups(ctx, ListAlertGroupsParams{IntegrationID: "INT1"})
 	require.NoError(t, err)
 	require.Len(t, result, 1)
 	assert.Equal(t, "AG1", result[0].ID)
