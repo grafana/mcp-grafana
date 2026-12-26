@@ -16,14 +16,14 @@ min_version = "2026.9.5"
 # advertise ML-DSA in signature_algorithms_cert, which F5 BIG-IP and Palo Alto
 # Prisma Access TLS terminators reject (golang/go#81199).
 go = "1.27.5"
-golangci-lint = "2.15.0"
-goreleaser = "2.20.4"
+golangci-lint = "2.16.0"
+goreleaser = "2.20.7"
 # Used by goreleaser in release.yml: cosign signs the checksums, syft writes SBOMs.
-cosign = "3.1.6"
-syft = "1.57.2"
-node = "26.14.0"
-pnpm = "12.26.0"
-uv = "0.13.13"
+cosign = "3.1.7"
+syft = "1.58.0"
+node = "26.15.1"
+pnpm = "12.30.1"
+uv = "0.14.0"
 "github:sd2k/mcp-tokens" = "0.2.5"
 
 [vars]
