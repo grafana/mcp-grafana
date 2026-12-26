@@ -234,7 +234,7 @@ func proxyListAlertGroups(ctx context.Context, args ListAlertGroupsParams) ([]*O
 		params.Set("route_id", args.RouteID)
 	}
 	if args.IntegrationID != "" {
-		params.Set("integration_id", args.IntegrationID)
+		params.Set("integration", args.IntegrationID)
 	}
 	if args.State != "" {
 		v, ok := stateToStatus[args.State]
