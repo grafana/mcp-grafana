@@ -63,7 +63,7 @@ jobs:
       - uses: actions/checkout@0c366fd6a839edf440554fa01a7085ccba70ac98
 
       - name: Build and Push to GAR (mirrored to Docker Hub)
-        uses: grafana/shared-workflows/actions/docker-build-push-image@317d86931c8deacf670ceed195a81acebce14033 # docker-build-push-image/v1.0
+        uses: grafana/shared-workflows/actions/docker-build-push-image@0f0971f0ea6eaa0bda5e673a57d205cfefbbb79d # docker-build-push-image/v1.2
         id: build
         with:
           context: .
@@ -102,7 +102,7 @@ jobs:
       - uses: actions/checkout@0c366fd6a839edf440554fa01a7085ccba70ac98
 
       - name: Build and Push Alpine to GAR (mirrored to Docker Hub)
-        uses: grafana/shared-workflows/actions/docker-build-push-image@317d86931c8deacf670ceed195a81acebce14033 # docker-build-push-image/v1.0
+        uses: grafana/shared-workflows/actions/docker-build-push-image@0f0971f0ea6eaa0bda5e673a57d205cfefbbb79d # docker-build-push-image/v1.2
         id: build
         with:
           context: .
