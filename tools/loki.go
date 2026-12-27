@@ -334,8 +334,8 @@ var ListLokiLabelValues = mcpgrafana.MustTool(
 
 // MetricValue represents a single metric data point with timestamp and value
 type MetricValue struct {
-	Timestamp string  `json:"timestamp"`
-	Value     float64 `json:"value"`
+	Timestamp string    `json:"timestamp"`
+	Value     jsonFloat `json:"value"`
 }
 
 // addTimeRangeParams adds start and end time parameters to the URL values
@@ -474,7 +474,7 @@ type CompactLine struct {
 type LogEntry struct {
 	Timestamp          string            `json:"timestamp,omitempty"`
 	Line               string            `json:"line,omitempty"`               // For log queries
-	Value              *float64          `json:"value,omitempty"`              // For instant metric queries
+	Value              *jsonFloat        `json:"value,omitempty"`              // For instant metric queries
 	Values             []MetricValue     `json:"values,omitempty"`             // For range metric queries
 	Labels             map[string]string `json:"labels"`                       // Stream / index labels
 	StructuredMetadata map[string]string `json:"structuredMetadata,omitempty"` // Structured metadata labels (Loki >= 3.0)
@@ -757,7 +757,7 @@ func newLokiNativeData(resultType string, entries []LogEntry) (lokiNativeData, e
 			if err != nil {
 				return lokiNativeData{}, err
 			}
-			value := []any{ts, strconv.FormatFloat(*e.Value, 'f', -1, 64)}
+			value := []any{ts, strconv.FormatFloat(float64(*e.Value), 'f', -1, 64)}
 			result = append(result, &lokiNativeSeries{Metric: metric, Value: value})
 		default:
 			series := &lokiNativeSeries{Metric: metric}
@@ -766,7 +766,7 @@ func newLokiNativeData(resultType string, entries []LogEntry) (lokiNativeData, e
 				if err != nil {
 					return lokiNativeData{}, err
 				}
-				series.Values = append(series.Values, [2]any{ts, strconv.FormatFloat(v.Value, 'f', -1, 64)})
+				series.Values = append(series.Values, [2]any{ts, strconv.FormatFloat(float64(v.Value), 'f', -1, 64)})
 			}
 			result = append(result, series)
 		}

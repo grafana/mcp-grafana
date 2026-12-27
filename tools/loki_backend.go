@@ -356,7 +356,7 @@ func lokiFramesToResult(resp *backend.QueryDataResponse, queryType string) (*lok
 			if !tsOk || !valOk {
 				continue
 			}
-			values = append(values, MetricValue{Timestamp: fmt.Sprintf("%.3f", float64(ts)/1000), Value: val})
+			values = append(values, MetricValue{Timestamp: fmt.Sprintf("%.3f", float64(ts)/1000), Value: jsonFloat(val)})
 		}
 		if len(values) == 0 {
 			continue
