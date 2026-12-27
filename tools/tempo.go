@@ -555,11 +555,7 @@ func getTempoTrace(ctx context.Context, args GetTempoTraceParams) (*mcp.CallTool
 	// Zero bounds make Tempo look the trace up across all time.
 	from, to := time.UnixMilli(0), time.UnixMilli(0)
 	if start != nil {
-		// Tempo's trace-by-ID lookup takes unix seconds and the datasource
-		// floors both bounds; round end up so the range stays inclusive.
-		sec := int64(time.Second)
-		from = time.Unix(*start/sec, 0)
-		to = time.Unix((*end+sec-1)/sec, 0)
+		from, to = time.Unix(*start, 0), time.Unix(*end, 0)
 	}
 	frames, err := backend.dsQuery(ctx, from, to, map[string]any{"queryType": "traceId", "query": args.TraceID})
 	if err != nil {
@@ -653,9 +649,11 @@ func parseOptionalTimeRange(startStr, endStr, startName, endName string) (*int64
 		return nil, nil, fmt.Errorf("invalid %s: %w", endName, err)
 	}
 
-	startNanos := startTS.UnixNano()
-	endNanos := endTS.UnixNano()
-	return &startNanos, &endNanos, nil
+	// Tempo takes trace lookup bounds in unix seconds; round end up so the
+	// range stays inclusive.
+	startSecs := startTS.Unix()
+	endSecs := endTS.Add(time.Second - time.Nanosecond).Unix()
+	return &startSecs, &endSecs, nil
 }
 
 const tempoAttributeNamesSummaryThreshold = 32_000

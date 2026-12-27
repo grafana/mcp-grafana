@@ -757,8 +757,11 @@ func TestTempoTraceDiff_WithTimeRanges(t *testing.T) {
 	require.NoError(t, err)
 
 	base := capturedBody["base"].(map[string]any)
-	assert.Equal(t, float64(1735689600000000000), base["start"])
-	assert.Equal(t, float64(1735693200000000000), base["end"])
+	assert.Equal(t, float64(1735689600), base["start"])
+	assert.Equal(t, float64(1735693200), base["end"])
+	compare := capturedBody["compare"].(map[string]any)
+	assert.Equal(t, float64(1735776000), compare["start"])
+	assert.Equal(t, float64(1735779600), compare["end"])
 }
 
 func TestTempoTraceDiff_MismatchedTimeRange(t *testing.T) {
