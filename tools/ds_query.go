@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/grafana/grafana-plugin-sdk-go/backend"
+	"github.com/grafana/grafana-plugin-sdk-go/data"
 	mcpgrafana "github.com/grafana/mcp-grafana/v2"
 	"github.com/grafana/mcp-grafana/v2/internal/datasource"
 )
@@ -388,6 +390,35 @@ func newDSQueryHTTPClient(ctx context.Context) (*http.Client, string, error) {
 	return &http.Client{Transport: transport, Timeout: cfg.TimeoutOr(mcpgrafana.DefaultGrafanaClientTimeout), CheckRedirect: refuseRedirect}, baseURL, nil
 }
 
+// jsonFloat is a sample value that may be NaN or infinite. JSON numbers can't
+// express those, and encoding one fails the whole tool result, so they are
+// written as strings, as in Prometheus results.
+type jsonFloat float64
+
+func (f jsonFloat) MarshalJSON() ([]byte, error) {
+	v := float64(f)
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return json.Marshal(strconv.FormatFloat(v, 'f', -1, 64))
+	}
+	return json.Marshal(v)
+}
+
+// tabularCell returns row i of field, with a non-finite float as a jsonFloat.
+func tabularCell(field *data.Field, i int) any {
+	v, _ := field.ConcreteAt(i)
+	var f float64
+	switch x := v.(type) {
+	case float64:
+		f = x
+	case float32:
+		f = float64(x)
+	}
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return jsonFloat(f)
+	}
+	return field.At(i)
+}
+
 // framesToTabularRows converts SDK data frames into row-oriented maps — the
 // common format returned by ClickHouse, Snowflake, and Athena tools.
 func framesToTabularRows(resp *backend.QueryDataResponse) ([]string, []map[string]interface{}, error) {
@@ -420,7 +451,7 @@ func framesToTabularRowsWithLimit(resp *backend.QueryDataResponse, maxRows int) 
 			for i := 0; i < rowCount; i++ {
 				row := make(map[string]interface{})
 				for colIdx, colName := range cols {
-					row[colName] = frame.At(colIdx, i)
+					row[colName] = tabularCell(frame.Fields[colIdx], i)
 				}
 				rows = append(rows, row)
 			}

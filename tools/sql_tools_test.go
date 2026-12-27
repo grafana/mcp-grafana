@@ -4,6 +4,7 @@ package tools
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/grafana/grafana-plugin-sdk-go/backend"
 	"github.com/grafana/grafana-plugin-sdk-go/data"
 	"github.com/grafana/mcp-grafana/v2/tools/sql"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -111,6 +113,45 @@ func TestQuerySQLTrinoResultLimit(t *testing.T) {
 			assert.Equal(t, tc.query, result.ProcessedQuery)
 		})
 	}
+}
+
+// ClickHouse answers avg() over no rows with NaN and x/0 with Inf.
+func TestQuerySQLNonFiniteValues(t *testing.T) {
+	nan := math.NaN()
+	frame := data.NewFrame("",
+		data.NewField("avg", nil, []*float64{&nan}),
+		data.NewField("ratio", nil, []float64{math.Inf(1)}),
+		data.NewField("neg", nil, []float32{float32(math.Inf(-1))}),
+		data.NewField("finite", nil, []float64{1.5}),
+		data.NewField("missing", nil, []*float64{nil}),
+	)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/datasources/uid/ch":
+			_ = json.NewEncoder(w).Encode(map[string]string{"uid": "ch", "type": "grafana-clickhouse-datasource"})
+		case "/api/ds/query":
+			_ = json.NewEncoder(w).Encode(backend.QueryDataResponse{Responses: backend.Responses{"A": {Frames: data.Frames{frame}}}})
+		default:
+			t.Errorf("unexpected request: %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(ts.Close)
+
+	result, err := QuerySQL.Handler(enforceTestCtx(ts, false), &mcp.CallToolRequest{
+		Params: &mcp.CallToolParamsRaw{Name: "query_sql", Arguments: json.RawMessage(`{"datasourceUid":"ch","query":"SELECT 1"}`)},
+	})
+	require.NoError(t, err)
+	require.Len(t, result.Content, 1)
+	text := result.Content[0].(*mcp.TextContent).Text
+	require.False(t, result.IsError, text)
+
+	var got struct {
+		Rows []map[string]any `json:"rows"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(text), &got))
+	assert.Equal(t, []map[string]any{{"avg": "NaN", "ratio": "+Inf", "neg": "-Inf", "finite": 1.5, "missing": nil}}, got.Rows)
 }
 
 // An empty datasourceUid gets an error saying it is required, not a failed lookup.

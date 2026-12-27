@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -426,7 +427,7 @@ func TestLokiFramesToResult_Metrics(t *testing.T) {
 	vector, err := lokiFramesToResult(resp, "instant")
 	require.NoError(t, err)
 	assert.Equal(t, "vector", vector.ResultType)
-	four := 4.0
+	four := jsonFloat(4)
 	assert.Equal(t, []LogEntry{{Timestamp: "2.500", Value: &four, Labels: map[string]string{"app": "a"}}}, vector.Entries)
 
 	empty, err := lokiFramesToResult(&backend.QueryDataResponse{Responses: backend.Responses{}}, "range")
@@ -532,6 +533,42 @@ func TestQueryLokiLogsDefaultFormatUnchanged(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.text, callQueryLokiLogs(t, tc.args, tc.frame))
+		})
+	}
+}
+
+// Loki answers x/0 with NaN, which JSON numbers can't express.
+func TestQueryLokiLogsNonFiniteValues(t *testing.T) {
+	frame := data.NewFrame("",
+		data.NewField("Time", nil, []time.Time{time.UnixMilli(1000), time.UnixMilli(2000), time.UnixMilli(3000), time.UnixMilli(4000)}),
+		data.NewField("Value", data.Labels{"app": "a"}, []float64{3, math.Inf(1), math.Inf(-1), math.NaN()}),
+	)
+	for _, tc := range []struct {
+		name, args, data string
+	}{
+		{
+			name: "range",
+			args: `"queryType":"range"`,
+			data: `[{"values":[{"timestamp":"1.000","value":3},{"timestamp":"2.000","value":"+Inf"},{"timestamp":"3.000","value":"-Inf"},{"timestamp":"4.000","value":"NaN"}],"labels":{"app":"a"}}]`,
+		},
+		{
+			name: "instant",
+			args: `"queryType":"instant"`,
+			data: `[{"timestamp":"4.000","value":"NaN","labels":{"app":"a"}}]`,
+		},
+		{
+			name: "loki format",
+			args: `"queryType":"range","format":"loki"`,
+			data: `{"resultType":"matrix","result":[{"metric":{"app":"a"},"values":[[1,"3"],[2,"+Inf"],[3,"-Inf"],[4,"NaN"]]}]}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got struct {
+				Data json.RawMessage `json:"data"`
+			}
+			text := callQueryLokiLogs(t, testLokiRateArgs+","+tc.args+"}", frame)
+			require.NoError(t, json.Unmarshal([]byte(text), &got))
+			assert.JSONEq(t, tc.data, string(got.Data))
 		})
 	}
 }
