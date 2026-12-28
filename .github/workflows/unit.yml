@@ -49,13 +49,13 @@ jobs:
       - name: Set up mise
         uses: ./.github/actions/setup-mise
       - name: Run golangci-lint
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           # Use the golangci-lint that mise installed from mise.toml.
           install-mode: none
       # lokiguard is a separate Go module, so the run above does not see it.
       - name: Run golangci-lint (lokiguard)
-        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           install-mode: none
           working-directory: lokiguard
