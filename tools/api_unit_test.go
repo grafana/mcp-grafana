@@ -436,3 +436,100 @@ func TestAPIRequest_HTTPErrorStatus(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "Not found", data["message"])
 }
+
+func TestAPIRequest_StatusAndJQ(t *testing.T) {
+	const forbidden = `{"accessErrorId":"ACE123","message":"Permissions needed: serviceaccounts:read","title":"Access denied"}`
+	forbiddenData := map[string]any{
+		"accessErrorId": "ACE123",
+		"message":       "Permissions needed: serviceaccounts:read",
+		"title":         "Access denied",
+	}
+	const tokens = `[{"id":1,"name":"ci","role":"Viewer"}]`
+
+	for _, tc := range []struct {
+		name    string
+		status  int
+		body    string
+		jq      string
+		want    any
+		wantErr string
+	}{
+		{
+			name:   "error without jq",
+			status: http.StatusForbidden,
+			body:   forbidden,
+			want:   forbiddenData,
+		},
+		{
+			name:   "error with jq that fails on the error body",
+			status: http.StatusForbidden,
+			body:   forbidden,
+			jq:     "[.[] | {id, name}]",
+			want:   forbiddenData,
+		},
+		{
+			// This expression runs on the error body but would reduce it to null.
+			name:   "error with jq that drops the message",
+			status: http.StatusForbidden,
+			body:   forbidden,
+			jq:     ".id",
+			want:   forbiddenData,
+		},
+		{
+			name:   "server error with jq",
+			status: http.StatusInternalServerError,
+			body:   `{"message":"Internal server error"}`,
+			jq:     ".[0].id",
+			want:   map[string]any{"message": "Internal server error"},
+		},
+		{
+			name:   "success without jq",
+			status: http.StatusOK,
+			body:   tokens,
+			want:   []any{map[string]any{"id": float64(1), "name": "ci", "role": "Viewer"}},
+		},
+		{
+			name:   "success with jq",
+			status: http.StatusOK,
+			body:   tokens,
+			jq:     "[.[] | {id, name}]",
+			want:   []any{map[string]any{"id": float64(1), "name": "ci"}},
+		},
+		{
+			name:   "2xx other than 200 with jq",
+			status: http.StatusCreated,
+			body:   `{"id":7,"name":"ci"}`,
+			jq:     ".id",
+			want:   float64(7),
+		},
+		{
+			name:    "success with jq that does not fit the body",
+			status:  http.StatusOK,
+			body:    tokens,
+			jq:      ".name",
+			wantErr: "apply jq expression",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			t.Cleanup(ts.Close)
+
+			result, err := apiRequest(apiTestContext(t, ts.URL), APIRequestParams{
+				Endpoint: "/api/serviceaccounts/1/tokens",
+				JQ:       tc.jq,
+			})
+
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.status, result.Status)
+			assert.Equal(t, tc.want, result.Data)
+		})
+	}
+}
