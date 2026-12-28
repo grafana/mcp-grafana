@@ -172,7 +172,10 @@ func doAPIRequest(ctx context.Context, endpoint, method, body string, headers ma
 		return result, nil
 	}
 
-	if jqCode != nil {
+	// The expression is written for the successful response. On a non-2xx body it
+	// can fail or drop the error message, so return that body unfiltered.
+	success := resp.StatusCode >= 200 && resp.StatusCode < 300
+	if jqCode != nil && success {
 		filtered, err := applyJQ(ctx, jqCode, parsed)
 		if err != nil {
 			return nil, fmt.Errorf("apply jq expression: %w", err)
