@@ -546,3 +546,33 @@ func TestProxyListAlertGroupsPaginatesByCursor(t *testing.T) {
 		})
 	}
 }
+
+func TestProxyListAlertGroupsFailurePartwayThroughWalk(t *testing.T) {
+	// The second page fails, so page 3 cannot be reached: the call must return
+	// the error and no groups, not an empty list a client would read as the end.
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) > 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"results": []map[string]any{{"pk": "AG1", "status": 0}},
+			"next":    "https://oncall.example/oncall/api/internal/v1/alertgroups/?cursor=c2&status=0",
+		})
+	}))
+	defer server.Close()
+
+	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{
+		URL:         server.URL,
+		AccessToken: "test-access",
+		IDToken:     "test-id",
+	})
+
+	result, err := proxyListAlertGroups(ctx, ListAlertGroupsParams{Page: 3, State: "new"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "503")
+	assert.Nil(t, result)
+	assert.Equal(t, int32(2), requests.Load(), "the walk stops at the failed page")
+}
