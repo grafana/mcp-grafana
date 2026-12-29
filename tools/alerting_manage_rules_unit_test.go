@@ -1751,6 +1751,52 @@ func TestAlertQueryModel_JSONRoundTrip(t *testing.T) {
 	})
 }
 
+func TestManageRulesWriteParams_KeepsConditionFields(t *testing.T) {
+	const condition = `{
+		"evaluator": {"type": "gt", "params": [80]},
+		"unloadEvaluator": {"type": "lt", "params": [60]},
+		"futureField": {"enabled": true}
+	}`
+	var sent map[string]any
+	require.NoError(t, json.Unmarshal([]byte(condition), &sent))
+	params := ManageRulesWriteParams{
+		RuleUID: "rule",
+		Data: []map[string]any{{
+			"refId":         "B",
+			"datasourceUid": "__expr__",
+			"model": map[string]any{
+				"type":       "threshold",
+				"expression": "A",
+				"conditions": []any{sent},
+			},
+		}},
+	}
+
+	requireKept := func(t *testing.T, data []*AlertQuery) {
+		t.Helper()
+		require.Equal(t,
+			&ConditionEvaluator{Type: "lt", Params: []float64{60}},
+			data[0].Model.Conditions[0].UnloadEvaluator)
+
+		queries, err := convertAlertQueries(data)
+		require.NoError(t, err)
+		model := queries[0].Model.(map[string]any)
+		require.Equal(t, []any{sent}, model["conditions"])
+	}
+
+	t.Run("create", func(t *testing.T) {
+		create, err := params.toCreateParams()
+		require.NoError(t, err)
+		requireKept(t, create.Data)
+	})
+
+	t.Run("update", func(t *testing.T) {
+		update, err := params.toUpdateParams()
+		require.NoError(t, err)
+		requireKept(t, update.Data)
+	})
+}
+
 func TestQuoteUnquotedLabelValues(t *testing.T) {
 	tests := []struct {
 		name     string
