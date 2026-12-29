@@ -413,7 +413,7 @@ func TestBuiltInValidationCatchesInvalidData(t *testing.T) {
 		}
 
 		err := params.validate()
-		require.EqualError(t, err, `no_data_state must be one of Alerting, NoData, OK, got "InvalidValue"`)
+		require.EqualError(t, err, `no_data_state must be one of Alerting, NoData, OK, KeepLast, got "InvalidValue"`)
 	})
 
 	t.Run("invalid ExecErrState enum value", func(t *testing.T) {
@@ -430,7 +430,7 @@ func TestBuiltInValidationCatchesInvalidData(t *testing.T) {
 		}
 
 		err := params.validate()
-		require.EqualError(t, err, `exec_err_state must be one of OK, Alerting, Error, got "BadValue"`)
+		require.EqualError(t, err, `exec_err_state must be one of OK, Alerting, Error, KeepLast, got "BadValue"`)
 	})
 
 	t.Run("title too long", func(t *testing.T) {
@@ -1960,6 +1960,21 @@ func TestManageRulesWriteParams_RuleStates(t *testing.T) {
 		}
 	}
 
+	t.Run("preserves KeepLast for create and update", func(t *testing.T) {
+		params := base("keeplast", "KeepLast")
+		cp, err := params.toCreateParams()
+		require.NoError(t, err)
+		require.NoError(t, cp.validate())
+		require.Equal(t, "KeepLast", cp.NoDataState)
+		require.Equal(t, "KeepLast", cp.ExecErrState)
+		params.Operation, params.RuleUID = "update", "r1"
+		up, err := params.toUpdateParams()
+		require.NoError(t, err)
+		require.NoError(t, up.validate())
+		require.Equal(t, "KeepLast", up.NoDataState)
+		require.Equal(t, "KeepLast", up.ExecErrState)
+	})
+
 	t.Run("accepts Error for exec_err_state", func(t *testing.T) {
 		cp, err := base("NoData", "Error").toCreateParams()
 		require.NoError(t, err)
@@ -1981,12 +1996,12 @@ func TestManageRulesWriteParams_RuleStates(t *testing.T) {
 
 	t.Run("rejects NoData for exec_err_state with the accepted values", func(t *testing.T) {
 		err := base("NoData", "NoData").validate()
-		require.EqualError(t, err, `exec_err_state must be one of OK, Alerting, Error, got "NoData"`)
+		require.EqualError(t, err, `exec_err_state must be one of OK, Alerting, Error, KeepLast, got "NoData"`)
 	})
 
 	t.Run("rejects Error for no_data_state with the accepted values", func(t *testing.T) {
 		_, err := base("Error", "OK").toCreateParams()
-		require.EqualError(t, err, `no_data_state must be one of Alerting, NoData, OK, got "Error"`)
+		require.EqualError(t, err, `no_data_state must be one of Alerting, NoData, OK, KeepLast, got "Error"`)
 	})
 
 	t.Run("leaves empty states to the required checks", func(t *testing.T) {
@@ -1999,15 +2014,15 @@ func TestManageRulesWriteParams_RuleStates(t *testing.T) {
 			Title: "Test Rule", RuleGroup: "g", FolderUID: "f", Condition: "A",
 			Data: []*AlertQuery{{RefID: "A"}}, NoDataState: "OK", ExecErrState: "NoData", For: "5m", OrgID: 1,
 		}
-		require.EqualError(t, params.validate(), `exec_err_state must be one of OK, Alerting, Error, got "NoData"`)
+		require.EqualError(t, params.validate(), `exec_err_state must be one of OK, Alerting, Error, KeepLast, got "NoData"`)
 	})
 }
 
-func TestRuleStatesMatchClientValidation(t *testing.T) {
-	// The generated client validates states before sending, so every value
+func TestRuleStatesMatchProvisioningValidation(t *testing.T) {
+	// The provisioning helper validates states before sending, so every value
 	// the tool accepts must pass it, and NoData must fail for exec_err_state.
 	stateError := func(rule *models.ProvisionedAlertRule, field string) bool {
-		return strings.Contains(fmt.Sprint(rule.Validate(strfmt.Default)), field+" in body should be one of")
+		return strings.Contains(fmt.Sprint(validateProvisionedRule(*rule)), field+" in body should be one of")
 	}
 	for _, state := range execErrStates {
 		require.False(t, stateError(&models.ProvisionedAlertRule{ExecErrState: &state}, "execErrState"), state)
@@ -2017,4 +2032,38 @@ func TestRuleStatesMatchClientValidation(t *testing.T) {
 	}
 	noData := "NoData"
 	require.True(t, stateError(&models.ProvisionedAlertRule{ExecErrState: &noData}, "execErrState"))
+}
+
+func TestValidateProvisionedRuleKeepLast(t *testing.T) {
+	rule := models.ProvisionedAlertRule{NoDataState: new("KeepLast"), ExecErrState: new("KeepLast")}
+	err := validateProvisionedRule(rule)
+	require.Error(t, err, "missing required fields must still be rejected")
+	require.NotContains(t, err.Error(), "noDataState")
+	require.NotContains(t, err.Error(), "execErrState")
+	require.Equal(t, "KeepLast", *rule.NoDataState)
+	require.Equal(t, "KeepLast", *rule.ExecErrState)
+}
+
+func TestUpdateAlertRuleSendsKeepLast(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if body["noDataState"] != "KeepLast" || body["execErrState"] != "KeepLast" {
+			t.Errorf("unexpected states sent to Grafana: %v, %v", body["noDataState"], body["execErrState"])
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(body)
+	}))
+	t.Cleanup(server.Close)
+	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{URL: server.URL})
+	ctx = mcpgrafana.WithGrafanaClient(ctx, mcpgrafana.NewGrafanaClient(ctx, server.URL, "test-api-key", nil))
+	_, err := updateAlertRule(ctx, UpdateAlertRuleParams{
+		UID: "test-uid", Title: "Test Rule", RuleGroup: "test-group", FolderUID: "test-folder",
+		Condition: "A", Data: []*AlertQuery{{RefID: "A"}}, For: "5m", OrgID: 1,
+		NoDataState: "KeepLast", ExecErrState: "KeepLast",
+	})
+	require.NoError(t, err)
 }
