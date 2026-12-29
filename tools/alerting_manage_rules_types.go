@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -272,6 +273,51 @@ type AlertCondition struct {
 	Operator  *ConditionOperator `json:"operator,omitempty" jsonschema:"description=Logical operator (and/or) for combining conditions"`
 	Query     *ConditionQuery    `json:"query,omitempty" jsonschema:"description=Query reference for classic_conditions (contains params with RefID)"`
 	Reducer   *ConditionReducer  `json:"reducer,omitempty" jsonschema:"description=Reducer for classic_conditions (avg\\, sum\\, min\\, max\\, count\\, last\\, median)"`
+
+	// UnloadEvaluator is a threshold's custom recovery threshold.
+	UnloadEvaluator *ConditionEvaluator `json:"unloadEvaluator,omitempty" jsonschema:"description=Recovery threshold: a firing alert resolves only when this evaluator matches"`
+
+	// Extra keeps the condition fields not typed above, so they survive the
+	// JSON round trip like AlertQueryModel.Extra.
+	Extra map[string]any `json:"-"`
+}
+
+// MarshalJSON merges the typed fields with Extra. Typed fields take precedence.
+func (c AlertCondition) MarshalJSON() ([]byte, error) {
+	type plain AlertCondition
+	typed, err := json.Marshal(plain(c))
+	if err != nil || len(c.Extra) == 0 {
+		return typed, err
+	}
+	result := maps.Clone(c.Extra)
+	if err := json.Unmarshal(typed, &result); err != nil {
+		return nil, err
+	}
+	return json.Marshal(result)
+}
+
+// UnmarshalJSON populates the typed fields and stores the others in Extra.
+func (c *AlertCondition) UnmarshalJSON(data []byte) error {
+	type plain AlertCondition
+	var typed plain
+	if err := json.Unmarshal(data, &typed); err != nil {
+		return err
+	}
+	var extra map[string]any
+	if err := json.Unmarshal(data, &extra); err != nil {
+		return err
+	}
+	// encoding/json matches field names ignoring case.
+	maps.DeleteFunc(extra, func(key string, _ any) bool {
+		return slices.Contains(
+			[]string{"evaluator", "operator", "query", "reducer", "unloadevaluator"},
+			strings.ToLower(key))
+	})
+	*c = AlertCondition(typed)
+	if len(extra) > 0 {
+		c.Extra = extra
+	}
+	return nil
 }
 
 // ConditionOperator represents the logical operator in a classic_conditions condition.
