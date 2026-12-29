@@ -418,6 +418,19 @@ func filterSummaryByLabels(summaries []alertRuleSummary, selectors []Selector) (
 	return filtered, nil
 }
 
+// Grafana supports KeepLast, but the generated enums omit it (grafana/grafana#136247).
+// Validate a copy with a recognized state so every other field is still checked.
+// The original request body retains KeepLast.
+func validateProvisionedRule(rule models.ProvisionedAlertRule) error {
+	if rule.NoDataState != nil && *rule.NoDataState == "KeepLast" {
+		rule.NoDataState = new("OK")
+	}
+	if rule.ExecErrState != nil && *rule.ExecErrState == "KeepLast" {
+		rule.ExecErrState = new("OK")
+	}
+	return rule.Validate(strfmt.Default)
+}
+
 func createAlertRule(ctx context.Context, args CreateAlertRuleParams) (*models.ProvisionedAlertRule, error) {
 	if err := args.validate(); err != nil {
 		return nil, fmt.Errorf("create alert rule: %w", err)
@@ -468,7 +481,7 @@ func createAlertRule(ctx context.Context, args CreateAlertRuleParams) (*models.P
 		rule.UID = *args.UID
 	}
 
-	if err := rule.Validate(strfmt.Default); err != nil {
+	if err := validateProvisionedRule(*rule); err != nil {
 		return nil, fmt.Errorf("create alert rule: invalid rule configuration: %w", err)
 	}
 
@@ -540,7 +553,7 @@ func updateAlertRule(ctx context.Context, args UpdateAlertRuleParams) (*models.P
 		Record:                      record,
 	}
 
-	if err := rule.Validate(strfmt.Default); err != nil {
+	if err := validateProvisionedRule(*rule); err != nil {
 		return nil, fmt.Errorf("update alert rule: invalid rule configuration: %w", err)
 	}
 

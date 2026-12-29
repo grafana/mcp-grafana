@@ -23,8 +23,8 @@ var validAlertStates = map[string]bool{
 // Grafana's provisioning API accepts only these rule states. The two lists
 // differ: execution errors can map to Error, while missing data maps to NoData.
 var (
-	noDataStates  = []string{"Alerting", "NoData", "OK"}
-	execErrStates = []string{"OK", "Alerting", "Error"}
+	noDataStates  = []string{"Alerting", "NoData", "OK", "KeepLast"}
+	execErrStates = []string{"OK", "Alerting", "Error", "KeepLast"}
 )
 
 // canonicalRuleState returns the accepted spelling of value, matched without
@@ -418,8 +418,8 @@ type CreateAlertRuleParams struct {
 	FolderUID                   string                `json:"folderUID" jsonschema:"required,description=The folder UID where the rule will be created"`
 	Condition                   string                `json:"condition" jsonschema:"required,description=The query condition identifier (e.g. 'A'\\, 'B')"`
 	Data                        []*AlertQuery         `json:"data" jsonschema:"required,description=Array of alert query objects. Example: [{datasourceUid: 'prometheus'\\, model: {expr: 'vector(1)'}}\\, {datasourceUid: '__expr__'\\, model: {type: 'threshold'\\, expression: 'A'\\, conditions: [{evaluator: {type: 'gt'\\, params: [1]}}]}}]. RefID and relativeTimeRange are auto-assigned if omitted."`
-	NoDataState                 string                `json:"noDataState" jsonschema:"required,enum=Alerting,enum=NoData,enum=OK,description=State when no data (Alerting\\, NoData\\, OK)"`
-	ExecErrState                string                `json:"execErrState" jsonschema:"required,enum=OK,enum=Alerting,enum=Error,description=State on execution error (OK\\, Alerting\\, Error)"`
+	NoDataState                 string                `json:"noDataState" jsonschema:"required,enum=Alerting,enum=NoData,enum=OK,enum=KeepLast,description=State when no data (Alerting\\, NoData\\, OK\\, KeepLast)"`
+	ExecErrState                string                `json:"execErrState" jsonschema:"required,enum=OK,enum=Alerting,enum=Error,enum=KeepLast,description=State on execution error (OK\\, Alerting\\, Error\\, KeepLast)"`
 	For                         string                `json:"for" jsonschema:"required,description=Duration before alert fires (e.g. '5m')"`
 	KeepFiringFor               string                `json:"keepFiringFor,omitempty" jsonschema:"description=Enables continous firing of alert for specified time even when condition is no longer met. Default is 0 (resolves immediately)"`
 	IsPaused                    bool                  `json:"isPaused,omitempty" jsonschema:"description=If true\\, the alert rule remains inactive\\, Default is false"`
@@ -481,8 +481,8 @@ type UpdateAlertRuleParams struct {
 	FolderUID                   string                `json:"folderUID" jsonschema:"required,description=The folder UID where the rule will be created"`
 	Condition                   string                `json:"condition" jsonschema:"required,description=The query condition identifier (e.g. 'A'\\, 'B')"`
 	Data                        []*AlertQuery         `json:"data" jsonschema:"required,description=Array of alert query objects. RefID and relativeTimeRange are auto-assigned if omitted."`
-	NoDataState                 string                `json:"noDataState" jsonschema:"required,enum=Alerting,enum=NoData,enum=OK,description=State when no data (Alerting\\, NoData\\, OK)"`
-	ExecErrState                string                `json:"execErrState" jsonschema:"required,enum=OK,enum=Alerting,enum=Error,description=State on execution error (OK\\, Alerting\\, Error)"`
+	NoDataState                 string                `json:"noDataState" jsonschema:"required,enum=Alerting,enum=NoData,enum=OK,enum=KeepLast,description=State when no data (Alerting\\, NoData\\, OK\\, KeepLast)"`
+	ExecErrState                string                `json:"execErrState" jsonschema:"required,enum=OK,enum=Alerting,enum=Error,enum=KeepLast,description=State on execution error (OK\\, Alerting\\, Error\\, KeepLast)"`
 	For                         string                `json:"for" jsonschema:"required,description=Duration before alert fires (e.g. '5m')"`
 	KeepFiringFor               string                `json:"keepFiringFor,omitempty" jsonschema:"description=Enables continous firing of alert for specified time even when condition is no longer met. Default is 0 (resolves immediately)"`
 	IsPaused                    bool                  `json:"isPaused,omitempty" jsonschema:"description=If true\\, the alert rule remains inactive"`
@@ -710,8 +710,8 @@ type ManageRulesWriteParams struct {
 	FolderUID                   string            `json:"folder_uid,omitempty" jsonschema:"description=The folder UID. Required destination folder for Grafana-managed 'create'/'update'."`
 	Condition                   string            `json:"condition,omitempty" jsonschema:"description=Grafana-managed only. The query condition identifier\\, e.g. 'A'\\, 'B' (required for 'create'\\, 'update')"`
 	Data                        []map[string]any  `json:"data,omitempty" jsonschema:"description=Grafana-managed only. Array of alert query objects (required for 'create'/'update'). Each object has: datasourceUid (string\\, required)\\, model (object with expr for data queries or type/expression/conditions for expressions)\\, refId (string\\, auto-assigned if omitted)\\, relativeTimeRange ({from\\, to} in seconds\\, defaults to {from:600\\,to:0}). For server-side expressions use datasourceUid '__expr__'. Example: [{datasourceUid: 'prometheus'\\, model: {expr: 'up == 0'}}\\, {datasourceUid: '__expr__'\\, model: {type: 'threshold'\\, expression: 'A'\\, conditions: [{evaluator: {type: 'gt'\\, params: [0]}}]}}]"`
-	NoDataState                 string            `json:"no_data_state,omitempty" jsonschema:"enum=Alerting,enum=NoData,enum=OK,description=Grafana-managed only. State when no data: Alerting\\, NoData or OK (required for 'create'\\, 'update')"`
-	ExecErrState                string            `json:"exec_err_state,omitempty" jsonschema:"enum=OK,enum=Alerting,enum=Error,description=Grafana-managed only. State on execution error: OK\\, Alerting or Error. NoData is not accepted here (required for 'create'\\, 'update')"`
+	NoDataState                 string            `json:"no_data_state,omitempty" jsonschema:"enum=Alerting,enum=NoData,enum=OK,enum=KeepLast,description=Grafana-managed only. State when no data: Alerting\\, NoData\\, OK or KeepLast (required for 'create'\\, 'update')"`
+	ExecErrState                string            `json:"exec_err_state,omitempty" jsonschema:"enum=OK,enum=Alerting,enum=Error,enum=KeepLast,description=Grafana-managed only. State on execution error: OK\\, Alerting\\, Error or KeepLast. NoData is not accepted here (required for 'create'\\, 'update')"`
 	For                         string            `json:"for,omitempty" jsonschema:"description=Duration before alert fires\\, e.g. '5m'. Required for Grafana-managed create/update. Optional for datasource-managed rules (default 0s)."`
 	KeepFiringFor               string            `json:"keep_firing_for,omitempty" jsonschema:"description=Enables continous firing of alert for specified time even when condition is no longer met. Default is 0 (resolves immediately)"`
 	IsPaused                    bool              `json:"is_paused,omitempty" jsonschema:"description=If true\\, the alert rule remains inactive\\, Default is false"`
