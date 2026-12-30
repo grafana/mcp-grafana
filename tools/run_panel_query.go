@@ -209,7 +209,16 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 	if checkType == "" {
 		checkType = clickHouseDatasourceType
 	}
-	if err := interp.checkAllSelections(references, checkType); err != nil {
+	checkSelections := func(datasourceType string) error {
+		if err := interp.checkAllSelections(references, datasourceType); err != nil {
+			return err
+		}
+		if warning := interp.singleValueWarning(singleValueText(referenceTarget, panelData.Interval, datasourceType)); warning != "" {
+			return errors.New(warning)
+		}
+		return nil
+	}
+	if err := checkSelections(checkType); err != nil {
 		return nil, err
 	}
 
@@ -314,10 +323,10 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 			nativePrometheus = ds.Type == "prometheus"
 		}
 	}
-	panelData.Interval = panelData.Interval.withLowerLimit(interp, datasourceType, datasourceJSONData)
-	if err := interp.checkAllSelections(references, datasourceType); err != nil {
+	if err := checkSelections(datasourceType); err != nil {
 		return nil, err
 	}
+	panelData.Interval = panelData.Interval.withLowerLimit(interp, datasourceType, datasourceJSONData)
 	// Executors receive the expression with frontend macros and variables substituted.
 	options := panelData.Interval
 	options.delegatePrometheusInterval = nativePrometheus &&
@@ -392,9 +401,9 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 	}
 
 	// Check for empty results and generate hints
-	var hints []string
+	hints := interp.savedOptionNotices(references, datasourceType)
 	if isEmptyPanelResult(results) {
-		hints = generatePanelQueryHints(datasourceType, query)
+		hints = append(hints, generatePanelQueryHints(datasourceType, query)...)
 	}
 
 	return &PanelQueryResult{

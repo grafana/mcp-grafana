@@ -46,7 +46,16 @@ func preparePanelQueries(db map[string]interface{}, args DashboardPanelQueriesPa
 		references = substituteGrafanaMacros(references, from, to, options)
 		query.RequiredVariables = findPanelVariablesInQuery(references+" "+query.Datasource.UID, query.Datasource.Type, definitions, args.Variables)
 		for _, variable := range query.RequiredVariables {
-			if warning := interp.allSelectionWarning(variable.Name); warning != "" {
+			if warning := interp.referenceWarning(variable.Name, references, query.Datasource.Type); warning != "" {
+				query.Warnings = append(query.Warnings, warning)
+			}
+		}
+		target := query.rawTarget
+		if target == nil {
+			target = query.Target
+		}
+		if len(query.Warnings) == 0 {
+			if warning := interp.singleValueWarning(singleValueText(target, query.interval, query.Datasource.Type)); warning != "" {
 				query.Warnings = append(query.Warnings, warning)
 			}
 		}
@@ -57,6 +66,7 @@ func preparePanelQueries(db map[string]interface{}, args DashboardPanelQueriesPa
 		if err != nil {
 			return nil, err
 		}
+		query.Warnings = interp.savedOptionNotices(references, query.Datasource.Type)
 		query.Datasource.UID = interp.interpolate(query.Datasource.UID)
 	}
 	return queries, nil
@@ -155,12 +165,25 @@ func (v *variableInterpolator) applyConditionalAll(query, datasourceType string)
 // references, with $__conditionalAll expanded, use while it is set to All or
 // has no value.
 func (v *variableInterpolator) checkAllSelections(references, datasourceType string) error {
-	for _, variable := range findVariablesInQuery(v.applyConditionalAll(references, datasourceType), nil, nil) {
-		if warning := v.allSelectionWarning(variable.Name); warning != "" {
+	references = v.applyConditionalAll(references, datasourceType)
+	for _, variable := range findVariablesInQuery(references, nil, nil) {
+		if warning := v.referenceWarning(variable.Name, references, datasourceType); warning != "" {
 			return errors.New(warning)
 		}
 	}
 	return nil
+}
+
+// savedOptionNotices returns a notice for each variable in the references that
+// was expanded from saved options that may be out of date.
+func (v *variableInterpolator) savedOptionNotices(references, datasourceType string) []string {
+	var notices []string
+	for _, variable := range findVariablesInQuery(v.applyConditionalAll(references, datasourceType), nil, nil) {
+		if notice := v.notices[variable.Name]; notice != "" {
+			notices = append(notices, notice)
+		}
+	}
+	return notices
 }
 
 // macroArguments splits the parenthesized arguments at the start of s on

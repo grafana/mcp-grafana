@@ -29,6 +29,7 @@ type variableInterpolator struct {
 	includeAll map[string]bool   // include-All variables
 	all        map[string]bool   // variables set to All
 	warnings   map[string]string // variables set to All or without a value, by name
+	notices    map[string]string // variables expanded from options that may be out of date, by name
 	pattern    *regexp.Regexp    // nil when there is nothing to substitute
 }
 
@@ -44,7 +45,67 @@ func newDashboardInterpolator(db map[string]interface{}, overrides map[string]st
 	v := newVariableInterpolator(values, multi)
 	v.includeAll = includeAll
 	v.warnings, v.all = allTemplateSelectionWarnings(db, overrides, values)
+	v.expandSavedOptions(db)
 	return v
+}
+
+// expandSavedOptions selects every option saved in the dashboard for the
+// variables set to All, as Grafana does when they have no custom all value.
+// Datasource variables are left out: their options are not saved.
+func (v *variableInterpolator) expandSavedOptions(db map[string]interface{}) {
+	v.notices = make(map[string]string)
+	for _, item := range safeArray(safeObject(db, "templating"), "list") {
+		variable, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		name := safeString(variable, "name")
+		if !v.all[name] || !v.includeAll[name] || safeString(variable, "type") == "datasource" || safeString(variable, "allValue") != "" {
+			continue
+		}
+		options := savedOptionValues(variable)
+		if len(options) == 0 {
+			continue
+		}
+		v.values[name] = options
+		v.multi[name] = true // Grafana passes All as an array, even without multi.
+		delete(v.warnings, name)
+		if refreshesOptions(variable) {
+			v.notices[name] = fmt.Sprintf("Variable %q is set to All and was expanded to its %d saved option(s). Grafana refreshes these options itself, so the saved ones may be out of date.", name, len(options))
+		}
+	}
+	v.pattern = variableReferencePattern(v.values)
+}
+
+// savedOptionValues returns the values of a variable's saved options without
+// the All entry, or nil when one can't be read, as the list would be incomplete.
+func savedOptionValues(variable map[string]interface{}) []string {
+	var values []string
+	for _, item := range safeArray(variable, "options") {
+		option, _ := item.(map[string]interface{})
+		value, ok := option["value"].(string)
+		if !ok {
+			return nil
+		}
+		if value != "$__all" {
+			values = append(values, value)
+		}
+	}
+	return values
+}
+
+// refreshesOptions reports whether Grafana queries the variable's options again
+// on dashboard load or time range change. v1 saves refresh as a number, where 0
+// is never, and v2 as a string.
+func refreshesOptions(variable map[string]interface{}) bool {
+	switch refresh := variable["refresh"].(type) {
+	case float64:
+		return refresh != 0
+	case string:
+		return refresh != "" && refresh != "never"
+	default:
+		return false
+	}
 }
 
 // newVariableInterpolator substitutes the given values. multi names the
@@ -105,6 +166,66 @@ func (v *variableInterpolator) firstValue(name string) (string, bool) {
 // options, which mcp-grafana doesn't fetch.
 func (v *variableInterpolator) allSelectionWarning(name string) string {
 	return v.warnings[name]
+}
+
+// referenceWarning is allSelectionWarning, plus a warning when All was expanded
+// but the datasource's formatting would keep only the first option.
+func (v *variableInterpolator) referenceWarning(name, references, datasourceType string) string {
+	if v.all[name] && len(v.values[name]) > 1 && v.keepsFirstValue(name, references, datasourceType) {
+		return fmt.Sprintf(allSelectionMessage, name)
+	}
+	return v.allSelectionWarning(name)
+}
+
+// keepsFirstValue reports whether s has an unformatted reference to name and
+// the datasource type has no list formatting for it.
+func (v *variableInterpolator) keepsFirstValue(name, s, datasourceType string) bool {
+	if f := formatForDatasource(datasourceType); f.multi != nil || f.unformatted != nil {
+		return false
+	}
+	for _, m := range v.pattern.FindAllStringSubmatch(s, -1) {
+		if (m[1] == name && m[2] == "") || (m[3] == name && m[4] == "") || m[5] == name {
+			return true
+		}
+	}
+	return false
+}
+
+// singleValueWarning returns a warning if text, from fields that hold a single
+// value, references a variable whose All was expanded to several options.
+func (v *variableInterpolator) singleValueWarning(text string) string {
+	for _, variable := range findVariablesInQuery(text, nil, nil) {
+		if v.all[variable.Name] && len(v.values[variable.Name]) > 1 && v.keepsFirstValue(variable.Name, text, "") {
+			return fmt.Sprintf(allSelectionMessage, variable.Name)
+		}
+	}
+	return ""
+}
+
+// singleValueText returns the panel's min interval, a Prometheus query's Min
+// step and the Elasticsearch target fields that are not Lucene queries. Their
+// variables are not formatted as lists, unlike those in the query.
+func singleValueText(target map[string]interface{}, interval intervalOptions, datasourceType string) string {
+	text := interval.minInterval
+	switch strings.ToLower(datasourceType) {
+	case "prometheus":
+		text += " " + interval.minStep
+	case elasticsearchDatasourceType:
+		fields := mapStrings(target, func(s string) string { return s }).(map[string]interface{})
+		delete(fields, "query")
+		for _, agg := range safeArray(fields, "bucketAggs") {
+			agg, _ := agg.(map[string]interface{})
+			if safeString(agg, "type") != "filters" {
+				continue
+			}
+			for _, filter := range safeArray(safeObject(agg, "settings"), "filters") {
+				filter, _ := filter.(map[string]interface{})
+				delete(filter, "query")
+			}
+		}
+		text += " " + variableSearchText(panelQuery{Target: fields})
+	}
+	return text
 }
 
 // interpolateQuery substitutes a query expression for the given datasource type.
@@ -561,12 +682,13 @@ func extractTemplateVariableValues(db map[string]interface{}) templateVariableVa
 	return variables
 }
 
+const allSelectionMessage = "Variable %q is set to All. Supply an explicit value in variables."
+
 // allTemplateSelectionWarnings returns a warning for each variable set to All
 // or without a value, and the names of the variables set to All.
 func allTemplateSelectionWarnings(db map[string]interface{}, overrides map[string]string, values templateVariableValues) (map[string]string, map[string]bool) {
 	warnings := make(map[string]string)
 	all := make(map[string]bool)
-	const message = "Variable %q is set to All. Supply an explicit value in variables."
 	const noValueMessage = "Variable %q has no saved value. Supply an explicit value in variables."
 	for _, item := range safeArray(safeObject(db, "templating"), "list") {
 		variable, ok := item.(map[string]interface{})
@@ -583,7 +705,7 @@ func allTemplateSelectionWarnings(db map[string]interface{}, overrides map[strin
 		_, resolved := values[name]
 		switch {
 		case isAllTemplateSelection(selection) || (!hasValue && !resolved && safeString(current, "text") == "All"):
-			warnings[name] = fmt.Sprintf(message, name)
+			warnings[name] = fmt.Sprintf(allSelectionMessage, name)
 			all[name] = true
 		case !resolved && name != "" && safeString(variable, "type") != "datasource":
 			// Datasource variables fall back to the default datasource instead.
@@ -592,7 +714,7 @@ func allTemplateSelectionWarnings(db map[string]interface{}, overrides map[strin
 	}
 	for name, value := range overrides {
 		if isAllTemplateSelection(value) {
-			warnings[name] = fmt.Sprintf(message, name)
+			warnings[name] = fmt.Sprintf(allSelectionMessage, name)
 			all[name] = true
 		}
 	}

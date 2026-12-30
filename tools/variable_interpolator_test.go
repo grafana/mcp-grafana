@@ -283,6 +283,39 @@ func TestDashboardInterpolator(t *testing.T) {
 	assert.Equal(t, "api", cleared.interpolate("$all"))
 }
 
+// All expands to the saved options, formatted as a multi-value selection. It is
+// still rejected where the datasource's formatting keeps only the first value.
+func TestDashboardInterpolatorAllSavedOptions(t *testing.T) {
+	variable := savedOptions("$__all", "a.b", "web")
+	variable["name"] = "job"
+	variable["current"] = map[string]interface{}{"value": "$__all"}
+	in := newDashboardInterpolator(map[string]interface{}{"templating": map[string]interface{}{"list": []interface{}{variable}}}, nil)
+
+	for _, tt := range []struct{ datasourceType, query, want string }{
+		{"prometheus", `up{job=~"$job"}`, `up{job=~"(a\\.b|web)"}`},
+		{"loki", `{job=~"$job"}`, `{job=~"a\\.b|web"}`},
+		{elasticsearchDatasourceType, `job:$job`, `job:("a.b" OR "web")`},
+		{"cloudwatch", `${job:pipe}`, `a.b|web`},
+	} {
+		require.NoError(t, in.checkAllSelections(tt.query, tt.datasourceType))
+		assert.Equal(t, tt.want, in.interpolateQuery(tt.query, tt.datasourceType))
+	}
+	for _, query := range []string{"$job", "${job}", "[[job]]"} {
+		assert.EqualError(t, in.checkAllSelections(query, "cloudwatch"), `Variable "job" is set to All. Supply an explicit value in variables.`)
+	}
+}
+
+func TestSingleValueTextSkipsLuceneQueries(t *testing.T) {
+	target := map[string]interface{}{"query": "$job", "bucketAggs": []interface{}{
+		map[string]interface{}{"type": "filters", "settings": map[string]interface{}{"filters": []interface{}{map[string]interface{}{"query": "$job"}}}},
+		map[string]interface{}{"type": "terms", "field": "$field"},
+	}}
+	text := singleValueText(target, intervalOptions{}, elasticsearchDatasourceType)
+	assert.NotContains(t, text, "$job")
+	assert.Contains(t, text, "$field")
+	assert.Equal(t, "$job", target["query"], "the target is not changed")
+}
+
 // Grafana picks a value for a variable saved without one from its options,
 // which mcp-grafana doesn't fetch, so a reference to it is rejected.
 func TestDashboardInterpolatorNoSavedValue(t *testing.T) {
