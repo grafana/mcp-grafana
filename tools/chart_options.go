@@ -33,10 +33,39 @@ type chartOption struct {
 	} `json:"core"`
 }
 
-// chartOptionLists has the panel options of a chart and its field options.
+// chartPreset uses option paths as keys, including for field defaults (delivery.39).
+type chartPreset struct {
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Options     map[string]any `json:"options"`
+	FieldConfig map[string]any `json:"fieldConfig"`
+}
+
+// chartOptionLists has the panel options, field options and presets of one chart.
 type chartOptionLists struct {
 	Options     []chartOption `json:"options"`
 	FieldConfig []chartOption `json:"fieldConfig"`
+	Presets     []chartPreset `json:"presets"`
+}
+
+func (lists chartOptionLists) preset(name dsPreset) chartPreset {
+	for _, p := range lists.Presets {
+		if p.Name == string(name) {
+			return p
+		}
+	}
+	return chartPreset{}
+}
+
+// withPresetValues merges flat paths after the duplicate checks. An explicit value wins
+// even if the argument used nested keys and the preset used a dotted path (tool.83, save.83).
+func withPresetValues(values, preset map[string]any) map[string]any {
+	if len(preset) == 0 {
+		return values
+	}
+	merged := deepCopy(preset)
+	maps.Copy(merged, values)
+	return merged
 }
 
 // vizChartOptions has the options of each chart, from the chart-options.json of the Renderer in the binary (tool.37).
@@ -281,8 +310,21 @@ func isOverride(value any) bool {
 // of each option of options and of fieldConfig.defaults by its path, and the problems in the order of tool.39.
 func checkChartOptions(args QueryDatasourceParams) (options, defaults map[string]any, problems []string) {
 	lists := vizChartOptions[string(args.Type)]
+	preset := lists.preset(args.Preset)
+	if args.Preset != "" && preset.Name == "" {
+		// Report preset errors first, using the order of the renderer file (tool.82).
+		problem := "preset is not an option"
+		if len(lists.Presets) > 0 {
+			names := make([]string, len(lists.Presets))
+			for i, p := range lists.Presets {
+				names[i] = fmt.Sprintf("%q", p.Name)
+			}
+			problem = "preset must be " + strings.Join(names, " | ")
+		}
+		problems = append(problems, problem)
+	}
 	options, found := findOptions(args.Options, lists.Options)
-	problems = sortedProblems("options.", found)
+	problems = append(problems, sortedProblems("options.", found)...)
 
 	if value, ok := args.FieldConfig["defaults"]; ok {
 		object, isObject := value.(map[string]any)
@@ -339,7 +381,7 @@ func checkChartOptions(args QueryDatasourceParams) (options, defaults map[string
 			problems = append(problems, "fieldConfig."+key+" is not an option")
 		}
 	}
-	return options, defaults, problems
+	return withPresetValues(options, preset.Options), withPresetValues(defaults, preset.FieldConfig), problems
 }
 
 // invalidChartOptions is the invalid-options tool error of states.json (tool.39), or nil with no problem. It names
@@ -407,6 +449,12 @@ func chartOptionsText(chart vizChart, advanced bool) string {
 	lines = append(lines, "An override is "+overrideForm+".")
 	if hidden > 0 {
 		lines = append(lines, fmt.Sprintf("Advanced options not listed: %d. Set advanced to true to list them.", hidden))
+	}
+	if len(lists.Presets) > 0 {
+		lines = append(lines, fmt.Sprintf("Presets of %s. Set one in preset. A value of options or fieldConfig.defaults replaces a value of the preset.", chart.Name))
+		for _, p := range lists.Presets {
+			lines = append(lines, p.Name+" // "+p.Description)
+		}
 	}
 	return strings.Join(lines, "\n")
 }

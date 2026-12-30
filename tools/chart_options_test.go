@@ -157,7 +157,6 @@ func TestDeniedGetChartOptionsIsNotNamed(t *testing.T) {
 	query := func(set string) string {
 		var args map[string]any
 		require.True(t, readFixtureJSON(t, set, "args.json", &args))
-		delete(args, "preset") // https://github.com/grafana/mcp-grafana/issues/1919
 		return call("render_grafana_app", map[string]any{"toolName": "query_datasource", "arguments": args})
 	}
 
@@ -167,7 +166,6 @@ func TestDeniedGetChartOptionsIsNotNamed(t *testing.T) {
 	assert.Equal(t, invalid, query("options-stale"))
 	var save map[string]any
 	require.True(t, readFixtureJSON(t, "save-invalid-options", "save-args.json", &save))
-	delete(save["chart"].(map[string]any), "preset") // https://github.com/grafana/mcp-grafana/issues/1919
 	assert.Equal(t, invalid, call("save_chart", save))
 
 	schema := call("render_grafana_app", map[string]any{"toolName": "query_datasource", "arguments": map[string]any{}})
@@ -181,7 +179,6 @@ func TestQueryDatasourceInvalidOptions(t *testing.T) {
 	useFixtureChartOptions(t)
 	for _, dir := range []string{"options-invalid", "options-stale"} {
 		t.Run(dir, func(t *testing.T) {
-			skipPendingFixture(t, dir)
 			var args json.RawMessage
 			var want struct{ Content []mcp.TextContent }
 			require.True(t, readFixtureJSON(t, dir, "args.json", &args))
@@ -213,7 +210,6 @@ func TestGetChartOptionsConformance(t *testing.T) {
 	useFixtureChartOptions(t)
 	for _, dir := range []string{"options-list", "options-list-advanced", "options-list-unknown"} {
 		t.Run(dir, func(t *testing.T) {
-			skipPendingFixture(t, dir)
 			var args json.RawMessage
 			var want struct {
 				IsError bool
@@ -244,4 +240,56 @@ func TestGetChartOptionsListing(t *testing.T) {
 	assert.False(t, listed(Policy{Categories: []string{"dsquery"}}), "no render_grafana_app")
 	assert.True(t, listed(Policy{Categories: []string{"rendering", "dsquery"}, ReadOnly: true}), "restricted Prometheus charts use chart options")
 	assert.False(t, listed(Policy{Categories: []string{"rendering", "dsquery"}, Deny: []string{"get_chart_options"}}))
+}
+
+func TestChartPresetSchema(t *testing.T) {
+	var schema struct {
+		Properties        map[string]map[string]any
+		DependentRequired map[string][]string
+	}
+	require.NoError(t, json.Unmarshal(QueryDatasource.Tool.InputSchema.(json.RawMessage), &schema))
+	preset := schema.Properties["preset"]
+	assert.Equal(t, "string", preset["type"])
+	assert.EqualValues(t, 1, preset["minLength"])
+	assert.NotContains(t, preset, "enum")
+	assert.Equal(t, []string{"type"}, schema.DependentRequired["preset"])
+}
+
+func TestInvalidChartPresetArguments(t *testing.T) {
+	for _, tc := range []struct{ args, want string }{
+		{`"preset":"connected"`, "preset needs type"},
+		{`"type":"timeseries","preset":""`, "preset must be a non-empty string"},
+		{`"type":"timeseries","preset":null`, "preset must be a non-empty string"},
+		{`"type":"timeseries","preset":42`, "preset must be a non-empty string"},
+	} {
+		result, posted, err := runQueryDatasource(t,
+			`{"datasourceUid":"prom","queries":[{"refId":"A"}],`+tc.args+`}`, dsQueryResponse)
+		require.NoError(t, err)
+		require.True(t, result.IsError)
+		assert.Contains(t, result.Content[0].(*mcp.TextContent).Text, tc.want)
+		assert.Nil(t, posted)
+	}
+}
+
+func TestChartWithoutPresets(t *testing.T) {
+	useFixtureChartOptions(t)
+	result, posted, err := runQueryDatasource(t,
+		`{"datasourceUid":"prom","queries":[{"refId":"A"}],"type":"stat","preset":"connected"}`, dsQueryResponse)
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	assert.Contains(t, result.Content[0].(*mcp.TextContent).Text, "invalid-options: stat does not accept these options: preset is not an option.")
+	assert.Nil(t, posted)
+}
+
+func TestChartPresetWithoutExplicitOptions(t *testing.T) {
+	useFixtureChartOptions(t)
+	result, _, err := runQueryDatasource(t,
+		`{"datasourceUid":"prom","queries":[{"refId":"A"}],"type":"timeseries","preset":"connected"}`, dsQueryResponse)
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+	panel := result.StructuredContent.(*QueryDatasourceResult).Panel
+	assert.EqualValues(t, 4, panel.Options["lineWidth"])
+	assert.Equal(t, map[string]any{"defaults": map[string]any{
+		"decimals": float64(0), "custom": map[string]any{"spanNulls": true},
+	}}, panel.FieldConfig)
 }

@@ -67,10 +67,23 @@ type QueryDatasourceParams struct {
 	Type        dsChartType    `json:"type,omitempty" jsonschema:"description=Optional chart to draw. With no type\\, the chart comes from the data. get_chart_options gives the data that a chart needs."`
 	Unit        string         `json:"unit,omitempty" jsonschema:"minLength=1,description=Optional Grafana unit ID for all values\\, for example bytes\\, percent or reqps."`
 	Title       *dsTitle       `json:"title,omitempty" jsonschema:"description=Optional title of the chart\\, for example HTTP requests by handler. The chart shows it as a panel title."`
+	Preset      dsPreset       `json:"preset,omitempty" jsonschema:"minLength=1,description=Optional preset of the chart: a named group of option values. Needs type. get_chart_options lists the presets."`
 	Options     map[string]any `json:"options,omitempty" jsonschema:"description=Optional panel options of the chart\\, as in a Grafana panel JSON. Needs type. Do not guess: get_chart_options lists them."`
 	FieldConfig map[string]any `json:"fieldConfig,omitempty" jsonschema:"description=Optional field options of the chart: defaults and overrides\\, as in a Grafana panel JSON. Needs type. get_chart_options lists them."`
 	DataLines   bool           `json:"dataLines,omitempty" jsonschema:"description=With true\\, the result also has one line for each number field with its points\\, min\\, max and last value."`
 	Debug       bool           `json:"debug,omitempty" jsonschema:"description=With true\\, the result also has log lines that say what the tool did with the arguments\\, to find the cause of a problem."`
+}
+
+// dsPreset distinguishes omission from an empty or non-string value, including in save_chart.chart.
+type dsPreset string
+
+func (p *dsPreset) UnmarshalJSON(data []byte) error {
+	var name string
+	if json.Unmarshal(data, &name) != nil || name == "" {
+		return fmt.Errorf("preset must be a non-empty string")
+	}
+	*p = dsPreset(name)
+	return nil
 }
 
 // dsTitle is the title of the chart (tool.31). The schema is that of the contract: some text that is not white space,
@@ -260,16 +273,16 @@ func dsPanelOf(chart vizChart, unit, title string) dsPanel {
 	return panel
 }
 
-// withChartOptions adds the checked options and fieldConfig of the arguments to the panel of the chart of type
-// (tool.41). It writes only the options that the arguments have (tool.42).
+// withChartOptions writes the resolved preset and explicit options to the selected chart (tool.41, tool.83).
 func (panel dsPanel) withChartOptions(args QueryDatasourceParams, options, defaults map[string]any) dsPanel {
 	for path, value := range options {
 		setPath(panel.Options, path, value)
 	}
-	if args.FieldConfig == nil {
+	if args.FieldConfig == nil && defaults == nil {
 		return panel
 	}
-	panel.FieldConfig = maps.Clone(args.FieldConfig)
+	panel.FieldConfig = make(map[string]any)
+	maps.Copy(panel.FieldConfig, args.FieldConfig)
 	if defaults != nil || args.Unit != "" {
 		defaults = nested(defaults)
 		if args.Unit != "" {
@@ -328,6 +341,9 @@ func queryDatasourceWith(ctx context.Context, args QueryDatasourceParams, listed
 		return nil, err
 	}
 	// The options belong to the chart of type, so the Source never applies them to a chart that it picks (tool.36).
+	if args.Type == "" && args.Preset != "" {
+		return nil, fmt.Errorf("preset needs type")
+	}
 	if args.Type == "" && (args.Options != nil || args.FieldConfig != nil) {
 		return nil, fmt.Errorf("options and fieldConfig need type")
 	}
@@ -883,14 +899,14 @@ func newQueryDatasource(listed saveListing) mcpgrafana.Tool {
 // chartOptionsHint matches a sentence of a description that names get_chart_options.
 var chartOptionsHint = regexp.MustCompile(` [^."]*get_chart_options[^."]*\.`)
 
-// withOptionsNeedType makes options and fieldConfig need type in the schema (tool.36). A struct tag cannot say it.
+// withOptionsNeedType makes preset, options and fieldConfig need type in the schema (tool.36, tool.81). A struct tag cannot say it.
 // For a server that does not list get_chart_options, it also removes the sentences that name that tool.
 func withOptionsNeedType(tool mcpgrafana.Tool, listed saveListing) mcpgrafana.Tool {
 	var schema map[string]any
 	if err := json.Unmarshal(tool.Tool.InputSchema.(json.RawMessage), &schema); err != nil {
 		panic(err)
 	}
-	schema["dependentRequired"] = map[string]any{"options": []string{"type"}, "fieldConfig": []string{"type"}}
+	schema["dependentRequired"] = map[string]any{"preset": []string{"type"}, "options": []string{"type"}, "fieldConfig": []string{"type"}}
 	body, err := json.Marshal(schema)
 	if err != nil {
 		panic(err)
