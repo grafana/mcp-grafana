@@ -7,9 +7,8 @@
 //
 // The default mode needs no gh CLI and no token, and no network when the files on disk match the pin.
 // GITHUB_TOKEN, when set, is sent to the GitHub API (attestations, releases) to avoid the anonymous rate limit.
-// RENDERER_LOCAL_DIR=<dir> copies an unreleased Renderer build (for example dataViz dist-renderer/) instead.
 import { createHash } from 'node:crypto';
-import { copyFile, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -179,29 +178,9 @@ async function writeAtomic(path, data) {
   }
 }
 
-/** Copies a local Renderer build into renderer/. This does not change the installed npm package. */
-async function copyLocal(dir, source, log) {
-  const names = (await readdir(source)).filter(isFileName);
-  for (const name of REQUIRED_FILES) {
-    if (!names.includes(name)) throw new Error(`RENDERER_LOCAL_DIR ${source} has no ${name}`);
-  }
-  for (const name of names) await copyFile(join(source, name), join(dir, name));
-  log(`Copied the local Renderer build from ${source} without checking hashes.`);
-  return names;
-}
-
-/**
- * Downloads each pinned file that is missing or differs from its pin. Returns the names it downloaded.
- * With `localDir` (RENDERER_LOCAL_DIR by default), copies that build instead. `localDir: null` always uses the pin.
- */
-export async function fetchRenderer({
-  dir = rendererDir,
-  fetchImpl = fetch,
-  log = () => {},
-  localDir = process.env.RENDERER_LOCAL_DIR || undefined,
-} = {}) {
+/** Download missing or mismatched files from the pinned GitHub release. */
+export async function fetchRenderer({ dir = rendererDir, fetchImpl = fetch, log = () => {} } = {}) {
   const pin = parsePin(await readFile(join(dir, PIN_FILE), 'utf8'));
-  if (localDir) return { pin, downloaded: [], local: await copyLocal(dir, resolve(localDir), log) };
   const downloaded = [];
   const replaced = [];
   for (const [name, want] of Object.entries(pin.files)) {
@@ -216,12 +195,7 @@ export async function fetchRenderer({
     (current ? replaced : downloaded).push(name);
   }
   if (downloaded.length) log(`Downloaded ${downloaded.join(', ')} of ${pin.tag}.`);
-  if (replaced.length) {
-    log(
-      `Replaced ${replaced.join(', ')} with the files of ${pin.tag}, because they did not match RENDERER. ` +
-        'To use a local Renderer build, set RENDERER_LOCAL_DIR (see renderer/README.md).',
-    );
-  }
+  if (replaced.length) log(`Replaced ${replaced.join(', ')} with files from ${pin.tag} to match RENDERER.`);
   return { pin, downloaded: [...downloaded, ...replaced] };
 }
 
@@ -293,9 +267,7 @@ async function createVerifier() {
 
 /** Fetches the pinned files, then verifies the attestation of each one. */
 export async function verifyRenderer({ dir = rendererDir, fetchImpl = fetch, token, verifier, log = () => {} } = {}) {
-  // The attestations are of the released files, so a local build cannot be verified. Use the pin, and say so.
-  if (process.env.RENDERER_LOCAL_DIR) log('Ignoring RENDERER_LOCAL_DIR: --verify checks the pinned release.');
-  const { pin } = await fetchRenderer({ dir, fetchImpl, log, localDir: null });
+  const { pin } = await fetchRenderer({ dir, fetchImpl, log });
   // The commit line selects the attestations, so it must be the commit of the tag, not any trusted build.
   const commit = await tagCommit(pin.tag, { fetchImpl, token });
   if (commit !== pin.commit) {

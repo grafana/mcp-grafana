@@ -186,7 +186,6 @@ overrides:
   minimatch: 11.0.10
   dompurify: 3.5.0
   i18next-pseudo>i18next: 26.7.2
-  '@grafana/ui>react-router-dom-v5-compat': npm:react-router-dom@7.18.7
 
 importers:
 
