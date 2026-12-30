@@ -1,9 +1,9 @@
 import constants from '@grafana/viz-contract/registry/constants.json';
 
-import type { LogEntry, LogLevel } from '../renderer/renderer.js';
+import type { LogEntry, LogLevel } from '@grafana/viz-renderer/standalone';
 import { clean, dropJoiners, HIDDEN } from './vizMessage';
 
-export type { LogEntry, LogLevel } from '../renderer/renderer.js';
+export type { LogEntry, LogLevel } from '@grafana/viz-renderer/standalone';
 
 const LEVELS: LogLevel[] = ['debug', 'info', 'warn', 'error'];
 const MAX_ENTRIES = constants.maxLogEntries.value;

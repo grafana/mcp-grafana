@@ -15,7 +15,7 @@ pnpm run typecheck
 pnpm test
 ```
 
-The lint command runs `oxlint` (including `no-nested-ternary`: prefer early returns, `if`/`else`, or lookup tables over nested ternary expressions). The test command runs Vitest once. Type checking and test setup download the pinned Renderer.
+The lint command runs `oxlint` (including `no-nested-ternary`: prefer early returns, `if`/`else`, or lookup tables over nested ternary expressions). The test command runs Vitest once. Type checking and test setup fetch the pinned chart options and release manifest. The standalone Renderer comes from npm.
 Network access is required. Keep the existing provenance verification and renderer fixtures.
 
 From the repository root, run `mise run build-ui` after UI source changes and commit the resulting

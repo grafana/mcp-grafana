@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Gets the viz Renderer of grafana/dataViz that renderer/RENDERER pins. See renderer/README.md.
 //
-//   node scripts/renderer.mjs                Download the pinned files that are missing or changed. Fails on a wrong hash.
+//   node scripts/renderer.mjs                Fetch only the chart options and release manifest.
 //   node scripts/renderer.mjs --verify       Also verify the SLSA provenance attestation of each file (needs network).
 //   node scripts/renderer.mjs --bump <tag>   Pin a release: download and verify its files, then write RENDERER.
 //
@@ -198,6 +198,7 @@ export async function fetchRenderer({
   dir = rendererDir,
   fetchImpl = fetch,
   log = () => {},
+  metadataOnly = false,
   localDir = process.env.RENDERER_LOCAL_DIR || undefined,
 } = {}) {
   const pin = parsePin(await readFile(join(dir, PIN_FILE), 'utf8'));
@@ -205,6 +206,7 @@ export async function fetchRenderer({
   const downloaded = [];
   const replaced = [];
   for (const [name, want] of Object.entries(pin.files)) {
+    if (metadataOnly && !['renderer.manifest.json', 'chart-options.json'].includes(name)) continue;
     const path = join(dir, name);
     const current = await readIfExists(path);
     if (current && sha256(current) === want) continue;
@@ -386,7 +388,7 @@ export async function bumpRenderer(tag, { dir = rendererDir, fetchImpl = fetch, 
 async function main(args) {
   const log = (message) => console.error(message);
   const token = process.env.GITHUB_TOKEN || undefined;
-  if (args.length === 0) return fetchRenderer({ log });
+  if (args.length === 0) return fetchRenderer({ log, metadataOnly: true });
   if (args.length === 1 && args[0] === '--verify') return verifyRenderer({ token, log });
   if (args.length === 2 && args[0] === '--bump') {
     await bumpRenderer(args[1], { token, log });

@@ -9,6 +9,7 @@ pmOnFail: error
 
 minimumReleaseAgeExclude:
   - '@grafana/viz-contract'
+  - '@grafana/viz-renderer@0.31.0'
 
 # Pin patched transitive dependencies used by the standalone MCP App bundle.
 overrides:

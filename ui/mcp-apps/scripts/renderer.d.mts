@@ -44,7 +44,7 @@ export function downloadURL(repository: string, tag: string, name: string): stri
 export function sourceCommit(statement: unknown): string | undefined;
 export function runnerEnvironment(statement: unknown): string | undefined;
 export function fetchRenderer(
-  options?: Options & { localDir?: string | null },
+  options?: Options & { metadataOnly?: boolean; localDir?: string | null },
 ): Promise<{ pin: Pin; downloaded: string[]; local?: string[] }>;
 export function verifyFile(
   name: string,

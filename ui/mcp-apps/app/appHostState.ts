@@ -2,7 +2,7 @@ import type { App } from '@modelcontextprotocol/ext-apps';
 
 import constants from '@grafana/viz-contract/registry/constants.json';
 
-import type { ChartImage, MessageRequest, RefreshRequest, RenderState } from '../renderer/renderer.js';
+import type { ChartImage, MessageRequest, RefreshRequest, RenderState } from '@grafana/viz-renderer/standalone';
 import type { McpAppColorMode, McpAppFeedback } from '../src/McpAppShell';
 import type { TraceViewResult } from '../src/trace/types';
 import { applyHostContext } from './hostContext';

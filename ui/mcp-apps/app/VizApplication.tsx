@@ -2,7 +2,7 @@ import { css } from '@emotion/css';
 import { type MutableRefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 
-import type { MessageRequest, RefreshRequest, RenderHandle, RenderState } from '../renderer/renderer.js';
+import type { MessageRequest, RefreshRequest, RenderHandle, RenderState } from '@grafana/viz-renderer/standalone';
 import { isSafeGrafanaUrl } from '../src/grafanaLink';
 import { type McpAppFeedback, McpAppShell } from '../src/McpAppShell';
 import { QueryBlock, type QueryBlockQuery } from '../src/QueryBlock';

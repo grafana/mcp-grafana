@@ -1,5 +1,5 @@
 import manifest from '../renderer/renderer.manifest.json';
-import type { RenderState } from '../renderer/renderer.js';
+import type { RenderState } from '@grafana/viz-renderer/standalone';
 import type { VizArgs, VizSpec } from './vizSpec';
 
 /** The debug report of state.47 (schemas/debug-report.schema.json). */

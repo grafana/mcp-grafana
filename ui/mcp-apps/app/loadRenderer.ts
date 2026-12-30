@@ -2,7 +2,7 @@ import type { App } from '@modelcontextprotocol/ext-apps';
 
 import { VIZ_RENDERER_GLOBAL } from '../vizRenderer.config';
 
-export type Renderer = typeof import('../renderer/renderer.js');
+export type Renderer = typeof import('@grafana/viz-renderer/standalone');
 
 /** The URI of the Renderer resource, from the App build. */
 export const VIZ_RENDERER_URI = __VIZ_RENDERER_URI__;

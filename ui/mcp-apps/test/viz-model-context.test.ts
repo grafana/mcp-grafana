@@ -2,7 +2,7 @@ import type { App } from '@modelcontextprotocol/ext-apps';
 import { describe, expect, it, type Mock, vi } from 'vitest';
 
 import { createAppHostState } from '../app/appHostState';
-import type { RenderState } from '../renderer/renderer.js';
+import type { RenderState } from '@grafana/viz-renderer/standalone';
 import { vizFailureContext, vizModelContext } from '../app/vizModelContext';
 import { parseVizArgs, parseVizResult } from '../app/vizSpec';
 import { readVizFixture } from './vizFixtures';

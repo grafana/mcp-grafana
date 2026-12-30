@@ -1,6 +1,6 @@
 import constants from '@grafana/viz-contract/registry/constants.json';
 
-import type { RenderState } from '../renderer/renderer.js';
+import type { RenderState } from '@grafana/viz-renderer/standalone';
 import { shownChart, type VizArgs, type VizResult } from './vizSpec';
 
 /**

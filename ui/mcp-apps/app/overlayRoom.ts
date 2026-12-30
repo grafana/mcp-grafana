@@ -24,7 +24,7 @@ export function keepRoomForOverlays(container: HTMLElement, body: HTMLElement = 
     frame = 0;
     // The time picker already fits and scrolls within the iframe. Reserving its
     // measured height feeds the resized viewport back into its own height limit.
-    const portals = Array.from(container.children).filter(portal => !portal.querySelector('#TimeRangeSelector'));
+    const portals = Array.from(container.children).filter(portal => !portal.querySelector('[data-testid="data-testid TimePicker Overlay Content"]'));
     const bottom = Math.max(0, ...portals.map(portal => bottomOf(portal, view.innerHeight)));
     // An overlay that the frame caps (max-height: 100vh) grows on the next pass, when the frame is taller.
     body.style.minHeight = bottom > 0 ? `${Math.ceil(bottom + MARGIN)}px` : '';
