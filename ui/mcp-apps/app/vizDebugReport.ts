@@ -1,5 +1,5 @@
-import manifest from '../renderer/renderer.manifest.json';
-import type { RenderState } from '../renderer/renderer.js';
+import manifest from '@grafana/viz-renderer/artifacts/renderer.manifest.json';
+import type { RenderState } from '@grafana/viz-renderer/standalone';
 import type { VizArgs, VizSpec } from './vizSpec';
 
 /** The debug report of state.47 (schemas/debug-report.schema.json). */
@@ -75,7 +75,7 @@ export function buildVizDebugReport(parts: {
     reportSpec = dataValues ? spec : specWithoutValues(spec);
   }
   return {
-    renderer: { version: manifest.version, sha256: manifest.sha256, contractVersion: manifest.contractVersion },
+    renderer: { version: manifest.version, sha256: __VIZ_RENDERER_SHA256__, contractVersion: manifest.contractVersion },
     hostInfo: parts.hostInfo ?? {},
     hostCapabilities: parts.hostCapabilities ?? {},
     args: parts.args ?? {},

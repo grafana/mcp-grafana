@@ -1,13 +1,13 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
-import { exposeSharedModules, SHARED_MODULES_GLOBAL } from '../app/sharedModules';
-import icons from '../renderer/icons.json';
+import icons from '@grafana/viz-renderer/artifacts/icons.json';
 import { readVizFixture, vizSpecFixtureSets } from './vizFixtures';
 
-type Renderer = typeof import('../renderer/renderer.js');
+type Renderer = typeof import('@grafana/viz-renderer/standalone');
 
 // uPlot, which @grafana/ui loads, reads matchMedia at import; jsdom has none.
 window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as never;
@@ -16,9 +16,8 @@ window.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEve
 // action button of a pinned tooltip.
 const NOT_IN_JSDOM = ['unicons/times', 'unicons/link', 'unicons/comment-alt'];
 
-// Icons of icons.json that the Renderer does not show: the compact time picker has no time shift buttons and no
-// clipboard controls. Remove an entry when a Renderer release drops it from icons.json.
-const UNUSED = ['unicons/angle-double-left', 'unicons/angle-double-right', 'unicons/clipboard-alt', 'unicons/copy'];
+// The compact time picker has no time shift buttons.
+const UNUSED = ['unicons/angle-double-left', 'unicons/angle-double-right'];
 
 // Icons that the Renderer shows in states no fixture set reaches: an info notice and loading.
 const NOT_IN_FIXTURES = [
@@ -31,7 +30,6 @@ const global = globalThis as Record<string, unknown>;
 
 afterAll(() => {
   delete global.__grafanaVizRenderer;
-  delete global[SHARED_MODULES_GLOBAL];
 });
 
 /** The icons in the document that have their SVG. Icon of @grafana/ui draws it only from the cache. */
@@ -58,7 +56,7 @@ async function settledIcons() {
 // delivery.7, in the states of delivery.8 that jsdom can show: the built Renderer resource fills its icon cache, then
 // draws each fixture with and with no onRefresh, and opens the time picker. The narrow toolbar and the tooltip states
 // need layout or a canvas, so they are left to the Renderer CI (delivery.8).
-describe('dist/viz-renderer.js', () => {
+describe('dist/viz-renderer.js.gz', () => {
   it('draws each icon of icons.json from its cache, with no other request', { timeout: 60_000 }, async () => {
     // jsdom has no canvas; ECharts then draws nothing, without an error for each chart.
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
@@ -67,8 +65,7 @@ describe('dist/viz-renderer.js', () => {
       requests.push(input instanceof Request ? input.url : String(input));
       throw new Error('no network in the sandbox');
     });
-    exposeSharedModules(globalThis);
-    (0, eval)(readFileSync(join(__dirname, '..', 'dist', 'viz-renderer.js'), 'utf8'));
+    (0, eval)(gunzipSync(readFileSync(join(__dirname, '..', 'dist', 'viz-renderer.js.gz'))).toString('utf8'));
     const renderer = global.__grafanaVizRenderer as Renderer;
 
     const drawn = new Set<string>();
@@ -80,7 +77,7 @@ describe('dist/viz-renderer.js', () => {
       if (refresh) await vi.waitFor(() => expect(el.querySelector('[aria-label="Refresh"]')).not.toBeNull());
       if (openTimePicker) {
         fireEvent.click(el.querySelector('[data-testid="data-testid TimePicker Open Button"]')!);
-        await vi.waitFor(() => expect(document.getElementById('TimeRangeSelector')).not.toBeNull());
+        await vi.waitFor(() => expect(screen.queryByRole('tab', { name: 'Absolute' })).not.toBeNull());
         for (const icon of await settledIcons()) drawn.add(icon);
         // The calendar button is on the Absolute tab.
         fireEvent.click(screen.getByRole('tab', { name: 'Absolute' }));

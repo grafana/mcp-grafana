@@ -13,7 +13,9 @@ pnpm test
 pnpm run build
 ```
 
-`pnpm run build` creates the reusable library (`dist/index.js` and declarations) and the two resources embedded by Go: the shared `dist/app.html` and the viz Renderer script `dist/viz-renderer.js`, with `dist/viz-renderer.hash` for its URI. The App build reads the hash, so `build:apps` builds the Renderer first. Regenerate and commit all three after app source changes. `pnpm run build:apps` builds only the resources; `mise run build-ui` builds all UI packages.
+Each UI build generates `theme.generated.css` from the installed Grafana theme. The npm package includes it alongside `styles.css`.
+
+`pnpm run build` builds the library and the Go resources. `pnpm run build:apps` builds the Renderer first so the App can derive its resource URI from the compressed bytes. Run `mise run build-ui` to rebuild all UI packages and commit changed Go embeds so Go-only builds work from a fresh checkout.
 
 Run `pnpm run dev` for the shared sandboxed host at http://127.0.0.1:5194.
 The host builds the Go server automatically, embedding the current UI bundles.

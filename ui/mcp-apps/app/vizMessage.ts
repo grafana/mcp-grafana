@@ -1,7 +1,7 @@
 import constants from '@grafana/viz-contract/registry/constants.json';
 import registry from '@grafana/viz-contract/registry/messages.json';
 
-import type { MessageRequest } from '../renderer/renderer.js';
+import type { MessageRequest } from '@grafana/viz-renderer/standalone';
 import type { VizSpec } from './vizSpec';
 
 const MAX_CHARS = constants.maxMessageChars.value;

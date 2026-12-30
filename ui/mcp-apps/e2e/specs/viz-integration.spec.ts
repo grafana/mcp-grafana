@@ -404,7 +404,7 @@ test('interactive chart controls render icons without network requests (delivery
   await page.getByRole('button', { name: 'Resize', exact: true }).click();
   await expect(page.locator('#app')).toHaveCSS('width', '520px');
   await app.getByTestId('data-testid TimePicker Open Button').click();
-  await expect(app.locator('#TimeRangeSelector')).toBeVisible();
+  await expect(app.getByRole('dialog', { name: 'Time range picker' })).toBeVisible();
   await app.getByRole('tab', { name: 'Absolute' }).click();
   expect(await app.locator('body').evaluate(body => body.style.minHeight)).toBe('');
   await expect(app.getByRole('button', { name: 'Open calendar' }).first().locator('svg path')).not.toHaveCount(0);

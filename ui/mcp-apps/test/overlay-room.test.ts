@@ -54,7 +54,7 @@ describe('keepRoomForOverlays', () => {
 
   it('ignores the time picker while reserving room for another portal', async () => {
     const picker = overlay('100 500');
-    picker.firstElementChild!.id = 'TimeRangeSelector';
+    picker.firstElementChild!.setAttribute('data-testid', 'data-testid TimePicker Overlay Content');
     container.append(picker, overlay('100 300'));
     await Promise.resolve();
     nextFrame();

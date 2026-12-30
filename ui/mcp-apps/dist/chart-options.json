@@ -4,7 +4,7 @@
       "pluginVersion": "0.0.1"
     },
     "grafana-echartsparttowhole-panel": {
-      "pluginVersion": "0.4.0"
+      "pluginVersion": "0.5.0"
     },
     "grafana-echartsheatmap-panel": {
       "pluginVersion": "0.0.1"
@@ -19,7 +19,7 @@
       "pluginVersion": "0.0.1"
     },
     "grafana-relations-panel": {
-      "pluginVersion": "0.5.0"
+      "pluginVersion": "0.7.0"
     },
     "grafana-echartshierarchy-panel": {
       "pluginVersion": "0.0.1"
@@ -40,6 +40,14 @@
   "charts": {
     "timeseries": {
       "options": [
+        {
+          "path": "xField",
+          "description": "The field that gives the categories of the x-axis. A time field draws as categories.",
+          "tier": "default",
+          "schema": {
+            "type": "string"
+          }
+        },
         {
           "path": "stacking",
           "description": "Stack the bar series, and the line and area series of a time axis. A field can opt out with its own \"Stacking\" override.",
@@ -119,6 +127,17 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 100
+          }
+        },
+        {
+          "path": "groupWidth",
+          "description": "Share of a category that a group of two or more bars fills.",
+          "tier": "default",
+          "default": 0.7,
+          "schema": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
           }
         },
         {
@@ -422,7 +441,7 @@
         },
         {
           "path": "tooltip.maxWidth",
-          "description": "The maximum width of the tooltip, in pixels.",
+          "description": "Maximum width of the tooltip, in pixels",
           "tier": "default",
           "schema": {
             "type": "integer"
@@ -699,7 +718,7 @@
         },
         {
           "path": "custom.lineStyle",
-          "description": "Draw the line solid, dashed or dotted. Applies to line series.",
+          "description": "Draw the line solid, dashed or dotted. Applies to line series, and to a scatter that shows lines.",
           "tier": "default",
           "schema": {
             "type": "object",
@@ -837,7 +856,7 @@
         },
         {
           "path": "custom.lineWidth",
-          "description": "Empty uses the panel option. For a histogram, empty is 1.",
+          "description": "Empty uses the panel option. For a histogram, empty is 1. For a scatter on a number x axis, empty is 2.",
           "tier": "default",
           "schema": {
             "type": "integer",
@@ -851,7 +870,7 @@
         },
         {
           "path": "custom.fillOpacity",
-          "description": "Empty uses the panel option.",
+          "description": "Empty uses the panel option. For a scatter on a number x axis, empty is 50.",
           "tier": "default",
           "schema": {
             "type": "integer",
@@ -1324,10 +1343,331 @@
             ]
           }
         }
+      ],
+      "presets": [
+        {
+          "name": "single-fill",
+          "description": "Line with a fill that fades out, points of 4 px",
+          "options": {
+            "stacking": "none",
+            "groupWidth": 0.7,
+            "barRadius": 0,
+            "barFillOpacity": 80,
+            "lineWidth": 1,
+            "fillOpacity": 27,
+            "pointSize": 4,
+            "xTickLabelSpacing": 0,
+            "performance.showPoints": "auto"
+          },
+          "fieldConfig": {
+            "custom.lineStyle": {
+              "fill": "solid"
+            },
+            "custom.lineInterpolation": "linear",
+            "custom.gradientMode": "opacity",
+            "color": {
+              "mode": "palette-classic",
+              "seriesBy": "last"
+            }
+          }
+        },
+        {
+          "name": "smooth-scheme",
+          "description": "Smooth line and fill with a blue, yellow and red gradient by value",
+          "options": {
+            "stacking": "none",
+            "groupWidth": 0.7,
+            "barRadius": 0,
+            "barFillOpacity": 80,
+            "lineWidth": 2,
+            "fillOpacity": 19,
+            "pointSize": 5,
+            "xTickLabelSpacing": 0,
+            "performance.showPoints": "never"
+          },
+          "fieldConfig": {
+            "custom.lineStyle": {
+              "fill": "solid"
+            },
+            "custom.lineInterpolation": "smooth",
+            "custom.gradientMode": "scheme",
+            "color": {
+              "mode": "continuous-BlYlRd",
+              "seriesBy": "last"
+            }
+          }
+        },
+        {
+          "name": "dashed-threshold",
+          "description": "Dashed line and fill with the colors of the thresholds",
+          "options": {
+            "stacking": "none",
+            "groupWidth": 0.7,
+            "barRadius": 0,
+            "barFillOpacity": 80,
+            "lineWidth": 1,
+            "fillOpacity": 39,
+            "pointSize": 5,
+            "xTickLabelSpacing": 0,
+            "performance.showPoints": "never"
+          },
+          "fieldConfig": {
+            "custom.lineStyle": {
+              "fill": "dash",
+              "dash": [
+                10,
+                10
+              ]
+            },
+            "custom.lineInterpolation": "linear",
+            "custom.gradientMode": "scheme",
+            "color": {
+              "mode": "thresholds",
+              "seriesBy": "last"
+            }
+          }
+        },
+        {
+          "name": "step-fill",
+          "description": "Step line with a fill that fades out",
+          "options": {
+            "stacking": "none",
+            "groupWidth": 0.7,
+            "barRadius": 0,
+            "barFillOpacity": 80,
+            "lineWidth": 2,
+            "fillOpacity": 25,
+            "pointSize": 5,
+            "xTickLabelSpacing": 0,
+            "performance.showPoints": "never"
+          },
+          "fieldConfig": {
+            "custom.lineStyle": {
+              "fill": "solid"
+            },
+            "custom.lineInterpolation": "stepBefore",
+            "custom.gradientMode": "opacity",
+            "color": {
+              "mode": "palette-classic",
+              "seriesBy": "last"
+            }
+          }
+        },
+        {
+          "name": "line-fill",
+          "description": "Line with a fill that fades out, points of 5 px",
+          "options": {
+            "stacking": "none",
+            "groupWidth": 0.7,
+            "barRadius": 0,
+            "barFillOpacity": 80,
+            "lineWidth": 1,
+            "fillOpacity": 27,
+            "pointSize": 5,
+            "xTickLabelSpacing": 0,
+            "performance.showPoints": "auto"
+          },
+          "fieldConfig": {
+            "custom.lineStyle": {
+              "fill": "solid"
+            },
+            "custom.lineInterpolation": "linear",
+            "custom.gradientMode": "opacity",
+            "color": {
+              "mode": "palette-classic",
+              "seriesBy": "last"
+            }
+          }
+        },
+        {
+          "name": "line-hue",
+          "description": "Line and strong fill with a gradient of hues",
+          "options": {
+            "stacking": "none",
+            "groupWidth": 0.7,
+            "barRadius": 0,
+            "barFillOpacity": 80,
+            "lineWidth": 1,
+            "fillOpacity": 57,
+            "pointSize": 5,
+            "xTickLabelSpacing": 0,
+            "performance.showPoints": "auto"
+          },
+          "fieldConfig": {
+            "custom.lineStyle": {
+              "fill": "solid"
+            },
+            "custom.lineInterpolation": "linear",
+            "custom.gradientMode": "hue",
+            "color": {
+              "mode": "palette-classic",
+              "seriesBy": "last"
+            }
+          }
+        },
+        {
+          "name": "line-scheme",
+          "description": "Line and light fill with a green, yellow and red gradient by value",
+          "options": {
+            "stacking": "none",
+            "groupWidth": 0.7,
+            "barRadius": 0,
+            "barFillOpacity": 80,
+            "lineWidth": 2,
+            "fillOpacity": 17,
+            "pointSize": 3,
+            "xTickLabelSpacing": 0,
+            "performance.showPoints": "auto"
+          },
+          "fieldConfig": {
+            "custom.lineStyle": {
+              "fill": "solid"
+            },
+            "custom.lineInterpolation": "linear",
+            "custom.gradientMode": "scheme",
+            "color": {
+              "mode": "continuous-GrYlRd",
+              "seriesBy": "last"
+            }
+          }
+        },
+        {
+          "name": "threshold-scheme",
+          "description": "Line and fill in green, yellow from 40% and red from 60%. It replaces the thresholds",
+          "options": {
+            "stacking": "none",
+            "groupWidth": 0.7,
+            "barRadius": 0,
+            "barFillOpacity": 80,
+            "lineWidth": 1,
+            "fillOpacity": 27,
+            "pointSize": 3,
+            "xTickLabelSpacing": 0,
+            "performance.showPoints": "auto"
+          },
+          "fieldConfig": {
+            "custom.lineStyle": {
+              "fill": "solid"
+            },
+            "custom.lineInterpolation": "linear",
+            "custom.gradientMode": "scheme",
+            "color": {
+              "mode": "thresholds",
+              "seriesBy": "last"
+            },
+            "thresholds": {
+              "mode": "percentage",
+              "steps": [
+                {
+                  "value": null,
+                  "color": "green"
+                },
+                {
+                  "value": 40,
+                  "color": "#EAB839"
+                },
+                {
+                  "value": 60,
+                  "color": "red"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "lines-with-points",
+          "description": "Thin lines with a small point at each value",
+          "options": {
+            "stacking": "none",
+            "groupWidth": 0.7,
+            "barRadius": 0,
+            "barFillOpacity": 80,
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "pointSize": 1,
+            "xTickLabelSpacing": 0,
+            "performance.showPoints": "always"
+          },
+          "fieldConfig": {
+            "custom.lineStyle": {
+              "fill": "solid"
+            },
+            "custom.lineInterpolation": "linear",
+            "custom.gradientMode": "none",
+            "color": {
+              "mode": "palette-classic",
+              "seriesBy": "max"
+            }
+          }
+        },
+        {
+          "name": "stacked-lines",
+          "description": "Filled lines, stacked",
+          "options": {
+            "stacking": "normal",
+            "groupWidth": 0.7,
+            "barRadius": 0,
+            "barFillOpacity": 80,
+            "lineWidth": 2,
+            "fillOpacity": 50,
+            "pointSize": 1,
+            "xTickLabelSpacing": 0,
+            "performance.showPoints": "always"
+          },
+          "fieldConfig": {
+            "custom.lineStyle": {
+              "fill": "solid"
+            },
+            "custom.lineInterpolation": "linear",
+            "custom.gradientMode": "none",
+            "color": {
+              "mode": "palette-classic",
+              "seriesBy": "max"
+            }
+          }
+        },
+        {
+          "name": "stacked-100",
+          "description": "Filled lines, stacked as a share of the total",
+          "options": {
+            "stacking": "percent",
+            "groupWidth": 0.7,
+            "barRadius": 0,
+            "barFillOpacity": 80,
+            "lineWidth": 2,
+            "fillOpacity": 50,
+            "pointSize": 1,
+            "xTickLabelSpacing": 0,
+            "performance.showPoints": "always"
+          },
+          "fieldConfig": {
+            "custom.lineStyle": {
+              "fill": "solid"
+            },
+            "custom.lineInterpolation": "linear",
+            "custom.gradientMode": "none",
+            "color": {
+              "mode": "palette-classic",
+              "seriesBy": "max"
+            }
+          }
+        }
       ]
     },
     "barchart": {
       "options": [
+        {
+          "path": "xField",
+          "description": "The field that gives the categories of the x-axis. A time field draws as categories.",
+          "tier": "default",
+          "schema": {
+            "type": "string"
+          },
+          "core": {
+            "root": "options",
+            "path": "xField"
+          }
+        },
         {
           "path": "stacking",
           "description": "Stack the bar series, and the line and area series of a time axis. A field can opt out with its own \"Stacking\" override.",
@@ -1427,6 +1767,21 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 100
+          }
+        },
+        {
+          "path": "groupWidth",
+          "description": "Share of a category that a group of two or more bars fills.",
+          "tier": "default",
+          "default": 0.7,
+          "schema": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "core": {
+            "root": "options",
+            "path": "groupWidth"
           }
         },
         {
@@ -1734,7 +2089,7 @@
         },
         {
           "path": "tooltip.maxWidth",
-          "description": "The maximum width of the tooltip, in pixels.",
+          "description": "Maximum width of the tooltip, in pixels",
           "tier": "default",
           "schema": {
             "type": "integer"
@@ -2011,7 +2366,7 @@
         },
         {
           "path": "custom.lineStyle",
-          "description": "Draw the line solid, dashed or dotted. Applies to line series.",
+          "description": "Draw the line solid, dashed or dotted. Applies to line series, and to a scatter that shows lines.",
           "tier": "default",
           "schema": {
             "type": "object",
@@ -2125,7 +2480,7 @@
         },
         {
           "path": "custom.lineWidth",
-          "description": "Empty uses the panel option. For a histogram, empty is 1.",
+          "description": "Empty uses the panel option. For a histogram, empty is 1. For a scatter on a number x axis, empty is 2.",
           "tier": "default",
           "schema": {
             "type": "integer",
@@ -2135,7 +2490,7 @@
         },
         {
           "path": "custom.fillOpacity",
-          "description": "Empty uses the panel option.",
+          "description": "Empty uses the panel option. For a scatter on a number x axis, empty is 50.",
           "tier": "default",
           "schema": {
             "type": "integer",
@@ -2590,6 +2945,82 @@
               "line+area",
               "dashed+area"
             ]
+          }
+        }
+      ],
+      "presets": [
+        {
+          "name": "stacked-bars",
+          "description": "Wide bars, stacked",
+          "options": {
+            "stacking": "normal",
+            "barWidth": 90,
+            "groupWidth": 0.7,
+            "barRadius": 0,
+            "barFillOpacity": 68,
+            "lineWidth": 1,
+            "fillOpacity": 0,
+            "xTickLabelSpacing": 0,
+            "performance.showPoints": "auto"
+          },
+          "fieldConfig": {
+            "custom.lineStyle": {
+              "fill": "solid"
+            },
+            "custom.lineInterpolation": "linear",
+            "custom.gradientMode": "none",
+            "color": {
+              "mode": "palette-classic",
+              "seriesBy": "max"
+            }
+          }
+        },
+        {
+          "name": "palette-classic",
+          "description": "Solid bars with no border, in the colors of the classic palette",
+          "options": {
+            "stacking": "none",
+            "groupWidth": 0.8,
+            "barRadius": 2,
+            "barFillOpacity": 100,
+            "lineWidth": 0,
+            "fillOpacity": 0,
+            "xTickLabelSpacing": 100,
+            "performance.showPoints": "auto"
+          },
+          "fieldConfig": {
+            "custom.lineStyle": {
+              "fill": "solid"
+            },
+            "custom.lineInterpolation": "linear",
+            "custom.gradientMode": "none",
+            "color": {
+              "mode": "palette-classic"
+            }
+          }
+        },
+        {
+          "name": "palette-classic-stacked",
+          "description": "Solid stacked bars with no border, in the colors of the classic palette",
+          "options": {
+            "stacking": "normal",
+            "groupWidth": 0.8,
+            "barRadius": 2,
+            "barFillOpacity": 100,
+            "lineWidth": 0,
+            "fillOpacity": 0,
+            "xTickLabelSpacing": 100,
+            "performance.showPoints": "auto"
+          },
+          "fieldConfig": {
+            "custom.lineStyle": {
+              "fill": "solid"
+            },
+            "custom.lineInterpolation": "linear",
+            "custom.gradientMode": "none",
+            "color": {
+              "mode": "palette-classic"
+            }
           }
         }
       ]
@@ -2895,7 +3326,7 @@
         },
         {
           "path": "tooltip.maxWidth",
-          "description": "The maximum width of the tooltip, in pixels.",
+          "description": "Maximum width of the tooltip, in pixels",
           "tier": "default",
           "schema": {
             "type": "integer"
@@ -2924,37 +3355,6 @@
         }
       ],
       "fieldConfig": [
-        {
-          "path": "custom.seriesType",
-          "description": "Sets series renderer (bar, line, scatter)",
-          "tier": "default",
-          "default": "Auto",
-          "schema": {
-            "enum": [
-              "Auto",
-              "line",
-              "bar",
-              "scatter",
-              "effectScatter"
-            ]
-          }
-        },
-        {
-          "path": "custom.stackSeries",
-          "description": "Stack this field with the other stacked series of its type: bar, or line on a time axis.",
-          "tier": "default",
-          "schema": {
-            "type": "boolean"
-          }
-        },
-        {
-          "path": "custom.stackGroup",
-          "description": "Stack this field only with the stacked fields of the same group. Empty is the group A.",
-          "tier": "default",
-          "schema": {
-            "type": "string"
-          }
-        },
         {
           "path": "custom.axisPlacement",
           "description": "Axis: Placement",
@@ -3043,64 +3443,6 @@
           }
         },
         {
-          "path": "custom.scaleDistribution",
-          "description": "Axis: Scale",
-          "tier": "default",
-          "default": {
-            "type": "linear"
-          },
-          "schema": {
-            "type": "object",
-            "properties": {
-              "type": {
-                "enum": [
-                  "linear",
-                  "log"
-                ]
-              },
-              "log": {
-                "enum": [
-                  2,
-                  10
-                ]
-              }
-            },
-            "required": [
-              "type"
-            ],
-            "additionalProperties": false
-          },
-          "core": {
-            "root": "fieldConfig",
-            "path": "custom.scaleDistribution"
-          }
-        },
-        {
-          "path": "custom.axisCenteredZero",
-          "description": "Axis: Centered zero",
-          "tier": "default",
-          "default": false,
-          "schema": {
-            "type": "boolean"
-          },
-          "core": {
-            "root": "fieldConfig",
-            "path": "custom.axisCenteredZero"
-          }
-        },
-        {
-          "path": "custom.axisSoftMin",
-          "description": "Axis: Soft min",
-          "tier": "default",
-          "schema": {
-            "type": "number"
-          },
-          "core": {
-            "root": "fieldConfig",
-            "path": "custom.axisSoftMin"
-          }
-        },
-        {
           "path": "custom.axisSoftMax",
           "description": "Axis: Soft max",
           "tier": "default",
@@ -3110,110 +3452,6 @@
           "core": {
             "root": "fieldConfig",
             "path": "custom.axisSoftMax"
-          }
-        },
-        {
-          "path": "custom.transform",
-          "description": "Graph styles: Transform",
-          "tier": "default",
-          "schema": {
-            "enum": [
-              "constant",
-              "negative-Y"
-            ]
-          }
-        },
-        {
-          "path": "custom.lineStyle",
-          "description": "Draw the line solid, dashed or dotted. Applies to line series.",
-          "tier": "default",
-          "schema": {
-            "type": "object",
-            "properties": {
-              "fill": {
-                "enum": [
-                  "solid",
-                  "dash",
-                  "dot"
-                ]
-              },
-              "dash": {
-                "type": "array",
-                "items": {
-                  "type": "number"
-                }
-              }
-            },
-            "additionalProperties": false
-          }
-        },
-        {
-          "path": "custom.spanNulls",
-          "description": "Draw the line across null values. Applies to line series.",
-          "tier": "default",
-          "default": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "number",
-                "minimum": 0
-              }
-            ]
-          }
-        },
-        {
-          "path": "custom.insertNulls",
-          "description": "Show a gap where the time between values is more than the threshold. Applies to line series.",
-          "tier": "default",
-          "default": false,
-          "schema": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "number",
-                "minimum": 0
-              }
-            ]
-          }
-        },
-        {
-          "path": "custom.fillBelowTo",
-          "description": "Fill the area between this series and another series. Applies to line series on a time axis.",
-          "tier": "default",
-          "schema": {
-            "type": "string"
-          }
-        },
-        {
-          "path": "custom.lineInterpolation",
-          "description": "The shape of the line between two points: linear, smooth, step before or step after.",
-          "tier": "default",
-          "default": "linear",
-          "schema": {
-            "enum": [
-              "linear",
-              "smooth",
-              "stepBefore",
-              "stepAfter"
-            ]
-          }
-        },
-        {
-          "path": "custom.barAlignment",
-          "description": "The position of a bar on a time axis: before, at the center of, or after its time.",
-          "tier": "default",
-          "default": 0,
-          "schema": {
-            "enum": [
-              -1,
-              0,
-              1
-            ]
           }
         },
         {
@@ -3243,7 +3481,7 @@
         },
         {
           "path": "custom.lineWidth",
-          "description": "Empty uses the panel option. For a histogram, empty is 1.",
+          "description": "Empty uses the panel option. For a histogram, empty is 1. For a scatter on a number x axis, empty is 2.",
           "tier": "default",
           "schema": {
             "type": "integer",
@@ -3257,7 +3495,7 @@
         },
         {
           "path": "custom.fillOpacity",
-          "description": "Empty uses the panel option.",
+          "description": "Empty uses the panel option. For a scatter on a number x axis, empty is 50.",
           "tier": "default",
           "schema": {
             "type": "integer",
@@ -3284,46 +3522,6 @@
           "core": {
             "root": "fieldConfig",
             "path": "custom.gradientMode"
-          }
-        },
-        {
-          "path": "custom.pointSize",
-          "description": "Empty uses the panel option.",
-          "tier": "default",
-          "schema": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 40
-          }
-        },
-        {
-          "path": "custom.showPoints",
-          "description": "Empty uses the panel option.",
-          "tier": "default",
-          "schema": {
-            "enum": [
-              "auto",
-              "always",
-              "never"
-            ]
-          }
-        },
-        {
-          "path": "custom.barWidthFactor",
-          "description": "The bar width of a bar series, as a part of the band (1 is the full band). Empty uses the panel option.",
-          "tier": "default",
-          "schema": {
-            "type": "number",
-            "minimum": 0.05,
-            "maximum": 1
-          }
-        },
-        {
-          "path": "custom.showValues",
-          "description": "On labels each point or bar of the field. Off draws no labels. The panel option sets the default.",
-          "tier": "default",
-          "schema": {
-            "type": "boolean"
           }
         },
         {
@@ -3705,27 +3903,19 @@
             ],
             "additionalProperties": false
           }
-        },
-        {
-          "path": "custom.thresholdsStyle.mode",
-          "description": "Thresholds: Show thresholds",
-          "tier": "default",
-          "default": "off",
-          "schema": {
-            "enum": [
-              "off",
-              "line",
-              "dashed",
-              "area",
-              "line+area",
-              "dashed+area"
-            ]
-          }
         }
       ]
     },
     "candlestick": {
       "options": [
+        {
+          "path": "xField",
+          "description": "The field that gives the categories of the x-axis. A time field draws as categories.",
+          "tier": "default",
+          "schema": {
+            "type": "string"
+          }
+        },
         {
           "path": "stacking",
           "description": "Stack the bar series, and the line and area series of a time axis. A field can opt out with its own \"Stacking\" override.",
@@ -3770,6 +3960,54 @@
           }
         },
         {
+          "path": "fields.open",
+          "description": "Value at the start of the period",
+          "tier": "default",
+          "schema": {
+            "type": "string"
+          },
+          "core": {
+            "root": "options",
+            "path": "fields.open"
+          }
+        },
+        {
+          "path": "fields.high",
+          "description": "Maximum value within the period",
+          "tier": "default",
+          "schema": {
+            "type": "string"
+          },
+          "core": {
+            "root": "options",
+            "path": "fields.high"
+          }
+        },
+        {
+          "path": "fields.low",
+          "description": "Minimum value within the period",
+          "tier": "default",
+          "schema": {
+            "type": "string"
+          },
+          "core": {
+            "root": "options",
+            "path": "fields.low"
+          }
+        },
+        {
+          "path": "fields.close",
+          "description": "Value at the end of the period",
+          "tier": "default",
+          "schema": {
+            "type": "string"
+          },
+          "core": {
+            "root": "options",
+            "path": "fields.close"
+          }
+        },
+        {
           "path": "showValues",
           "description": "Show value labels. Auto labels the bars and hides the labels that overlap; Always labels every point.",
           "tier": "default",
@@ -3805,6 +4043,17 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 100
+          }
+        },
+        {
+          "path": "groupWidth",
+          "description": "Share of a category that a group of two or more bars fills.",
+          "tier": "default",
+          "default": 0.7,
+          "schema": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
           }
         },
         {
@@ -4108,7 +4357,7 @@
         },
         {
           "path": "tooltip.maxWidth",
-          "description": "The maximum width of the tooltip, in pixels.",
+          "description": "Maximum width of the tooltip, in pixels",
           "tier": "default",
           "schema": {
             "type": "integer"
@@ -4381,7 +4630,7 @@
         },
         {
           "path": "custom.lineStyle",
-          "description": "Draw the line solid, dashed or dotted. Applies to line series.",
+          "description": "Draw the line solid, dashed or dotted. Applies to line series, and to a scatter that shows lines.",
           "tier": "default",
           "schema": {
             "type": "object",
@@ -4495,7 +4744,7 @@
         },
         {
           "path": "custom.lineWidth",
-          "description": "Empty uses the panel option. For a histogram, empty is 1.",
+          "description": "Empty uses the panel option. For a histogram, empty is 1. For a scatter on a number x axis, empty is 2.",
           "tier": "default",
           "schema": {
             "type": "integer",
@@ -4505,7 +4754,7 @@
         },
         {
           "path": "custom.fillOpacity",
-          "description": "Empty uses the panel option.",
+          "description": "Empty uses the panel option. For a scatter on a number x axis, empty is 50.",
           "tier": "default",
           "schema": {
             "type": "integer",
@@ -4967,6 +5216,14 @@
     "boxplot": {
       "options": [
         {
+          "path": "xField",
+          "description": "The field that gives the categories of the x-axis. A time field draws as categories.",
+          "tier": "default",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
           "path": "stacking",
           "description": "Stack the bar series, and the line and area series of a time axis. A field can opt out with its own \"Stacking\" override.",
           "tier": "default",
@@ -5010,6 +5267,15 @@
           }
         },
         {
+          "path": "boxplotShowMean",
+          "description": "Draw the mean of each box as a marker. Only a box that is calculated from raw values has a mean.",
+          "tier": "default",
+          "default": false,
+          "schema": {
+            "type": "boolean"
+          }
+        },
+        {
           "path": "showValues",
           "description": "Show value labels. Auto labels the bars and hides the labels that overlap; Always labels every point.",
           "tier": "default",
@@ -5045,6 +5311,17 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 100
+          }
+        },
+        {
+          "path": "groupWidth",
+          "description": "Share of a category that a group of two or more bars fills.",
+          "tier": "default",
+          "default": 0.7,
+          "schema": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
           }
         },
         {
@@ -5328,7 +5605,7 @@
         },
         {
           "path": "tooltip.maxWidth",
-          "description": "The maximum width of the tooltip, in pixels.",
+          "description": "Maximum width of the tooltip, in pixels",
           "tier": "default",
           "schema": {
             "type": "integer"
@@ -5557,7 +5834,7 @@
         },
         {
           "path": "custom.lineStyle",
-          "description": "Draw the line solid, dashed or dotted. Applies to line series.",
+          "description": "Draw the line solid, dashed or dotted. Applies to line series, and to a scatter that shows lines.",
           "tier": "default",
           "schema": {
             "type": "object",
@@ -5671,7 +5948,7 @@
         },
         {
           "path": "custom.lineWidth",
-          "description": "Empty uses the panel option. For a histogram, empty is 1.",
+          "description": "Empty uses the panel option. For a histogram, empty is 1. For a scatter on a number x axis, empty is 2.",
           "tier": "default",
           "schema": {
             "type": "integer",
@@ -5681,7 +5958,7 @@
         },
         {
           "path": "custom.fillOpacity",
-          "description": "Empty uses the panel option.",
+          "description": "Empty uses the panel option. For a scatter on a number x axis, empty is 50.",
           "tier": "default",
           "schema": {
             "type": "integer",
@@ -6699,7 +6976,7 @@
         },
         {
           "path": "tooltip.maxWidth",
-          "description": "The maximum width of the tooltip, in pixels.",
+          "description": "Maximum width of the tooltip, in pixels",
           "tier": "default",
           "schema": {
             "type": "integer"
@@ -6731,7 +7008,7 @@
       "fieldConfig": [
         {
           "path": "custom.hideFrom",
-          "description": "Viz hides a slice only when a \"Fields with name\" override names the slice. The name is the display name of the slice, or the name of its field when only one slice comes from that field. A default, or an override with another matcher, hides nothing.",
+          "description": "Viz, Legend and Tooltip hide a slice only when a \"Fields with name\" override names the slice. The name is the display name of the slice, or the name of its field when only one slice comes from that field. A default, or an override with another matcher, hides nothing.",
           "tier": "default",
           "default": {
             "tooltip": false,
@@ -7447,7 +7724,7 @@
         },
         {
           "path": "tooltip.maxWidth",
-          "description": "The maximum width of the tooltip, in pixels.",
+          "description": "Maximum width of the tooltip, in pixels",
           "tier": "default",
           "schema": {
             "type": "integer"
@@ -7471,7 +7748,7 @@
       "fieldConfig": [
         {
           "path": "custom.hideFrom",
-          "description": "Viz hides a slice only when a \"Fields with name\" override names the slice. The name is the display name of the slice, or the name of its field when only one slice comes from that field. A default, or an override with another matcher, hides nothing.",
+          "description": "Viz, Legend and Tooltip hide a slice only when a \"Fields with name\" override names the slice. The name is the display name of the slice, or the name of its field when only one slice comes from that field. A default, or an override with another matcher, hides nothing.",
           "tier": "default",
           "default": {
             "tooltip": false,
@@ -7914,6 +8191,23 @@
           }
         },
         {
+          "path": "yAxis.axisPlacement",
+          "description": "The side of the Y axis. Hidden shows no labels, ticks or grid lines.",
+          "tier": "default",
+          "default": "left",
+          "schema": {
+            "enum": [
+              "left",
+              "right",
+              "hidden"
+            ]
+          },
+          "core": {
+            "root": "options",
+            "path": "yAxis.axisPlacement"
+          }
+        },
+        {
           "path": "rowsFrame.yBucketScale",
           "description": "For bucketed data. Auto draws every bucket at the same height. For sparse cells, Auto is a log 2 scale.",
           "tier": "default",
@@ -7985,6 +8279,49 @@
           "core": {
             "root": "options",
             "path": "yAxis.max"
+          }
+        },
+        {
+          "path": "yAxis.axisWidth",
+          "description": "The width of the Y axis, in pixels. A longer label is cut. Empty fits the labels.",
+          "tier": "default",
+          "schema": {
+            "type": "number",
+            "minimum": 5
+          },
+          "core": {
+            "root": "options",
+            "path": "yAxis.axisWidth"
+          }
+        },
+        {
+          "path": "yAxis.axisLabel",
+          "description": "The text next to the Y axis.",
+          "tier": "default",
+          "schema": {
+            "type": "string"
+          },
+          "core": {
+            "root": "options",
+            "path": "yAxis.axisLabel"
+          }
+        },
+        {
+          "path": "rowsFrame.layout",
+          "description": "Where the label is on each bucket: at the top edge (le), in the middle (unknown) or at the bottom edge (ge). Auto reads the le or ge labels of the data.",
+          "tier": "default",
+          "default": "auto",
+          "schema": {
+            "enum": [
+              "auto",
+              "le",
+              "unknown",
+              "ge"
+            ]
+          },
+          "core": {
+            "root": "options",
+            "path": "rowsFrame.layout"
           }
         },
         {
@@ -8146,6 +8483,22 @@
               "right",
               "bottom",
               "none"
+            ]
+          }
+        },
+        {
+          "path": "heatmapColorScale.width",
+          "description": "The width of the color scale on the right, in pixels or in percent of the panel width.",
+          "tier": "default",
+          "schema": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0
+              },
+              {
+                "type": "string"
+              }
             ]
           }
         },
@@ -8346,7 +8699,7 @@
         },
         {
           "path": "tooltip.maxWidth",
-          "description": "The maximum width of the tooltip, in pixels.",
+          "description": "Maximum width of the tooltip, in pixels",
           "tier": "default",
           "schema": {
             "type": "integer"
@@ -8354,6 +8707,32 @@
           "core": {
             "root": "options",
             "path": "tooltip.maxWidth"
+          }
+        },
+        {
+          "path": "tooltip.yHistogram",
+          "description": "Show a histogram of the Y buckets of the hovered column in the tooltip.",
+          "tier": "default",
+          "default": false,
+          "schema": {
+            "type": "boolean"
+          },
+          "core": {
+            "root": "options",
+            "path": "tooltip.yHistogram"
+          }
+        },
+        {
+          "path": "tooltip.showColorScale",
+          "description": "Show the color scale in the tooltip, with a marker at the hovered value.",
+          "tier": "default",
+          "default": false,
+          "schema": {
+            "type": "boolean"
+          },
+          "core": {
+            "root": "options",
+            "path": "tooltip.showColorScale"
           }
         }
       ],
@@ -9295,6 +9674,19 @@
           }
         },
         {
+          "path": "perPage",
+          "description": "State timeline: Page size (enable pagination)",
+          "tier": "default",
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "core": {
+            "root": "options",
+            "path": "perPage"
+          }
+        },
+        {
           "path": "legend.showLegend",
           "description": "Show the legend.",
           "tier": "default",
@@ -9366,7 +9758,7 @@
         },
         {
           "path": "tooltip.maxWidth",
-          "description": "The maximum width of the tooltip, in pixels.",
+          "description": "Maximum width of the tooltip, in pixels",
           "tier": "default",
           "schema": {
             "type": "integer"
@@ -9840,6 +10232,19 @@
           }
         },
         {
+          "path": "perPage",
+          "description": "Status history: Page size (enable pagination)",
+          "tier": "default",
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "core": {
+            "root": "options",
+            "path": "perPage"
+          }
+        },
+        {
           "path": "legend.showLegend",
           "description": "Show the legend.",
           "tier": "default",
@@ -9911,7 +10316,7 @@
         },
         {
           "path": "tooltip.maxWidth",
-          "description": "The maximum width of the tooltip, in pixels.",
+          "description": "Maximum width of the tooltip, in pixels",
           "tier": "default",
           "schema": {
             "type": "integer"
@@ -11117,6 +11522,52 @@
             "additionalProperties": false
           }
         }
+      ],
+      "presets": [
+        {
+          "name": "service-topology",
+          "description": "Show service dependencies and their direction.",
+          "options": {
+            "relationsShowNodeLabels": true,
+            "relationsShowNodeValues": false,
+            "relationsHideOverlappingLabels": true,
+            "relationsLabelOverflow": "truncate",
+            "relationsLabelWidth": 120,
+            "relationsLayout": "force",
+            "relationsNodeSize": 20,
+            "relationsLayoutAnimation": false,
+            "relationsZoom": true,
+            "relationsPan": true,
+            "relationsFocusAdjacency": true,
+            "relationsLinkColor": "gradient",
+            "relationsEdgeArrows": true,
+            "relationsShowEdgeValues": false,
+            "legend.showLegend": true,
+            "legend.placement": "bottom"
+          }
+        },
+        {
+          "name": "circular-network",
+          "description": "Arrange network relationships in a stable circle.",
+          "options": {
+            "relationsShowNodeLabels": true,
+            "relationsShowNodeValues": false,
+            "relationsHideOverlappingLabels": true,
+            "relationsLabelOverflow": "truncate",
+            "relationsLabelWidth": 120,
+            "relationsLayout": "circular",
+            "relationsNodeSize": 20,
+            "relationsLayoutAnimation": false,
+            "relationsZoom": true,
+            "relationsPan": true,
+            "relationsFocusAdjacency": true,
+            "relationsLinkColor": "gradient",
+            "relationsEdgeArrows": true,
+            "relationsShowEdgeValues": false,
+            "legend.showLegend": true,
+            "legend.placement": "bottom"
+          }
+        }
       ]
     },
     "sankey": {
@@ -11949,6 +12400,35 @@
             "additionalProperties": false
           }
         }
+      ],
+      "presets": [
+        {
+          "name": "weighted-flow",
+          "description": "Show how weighted flow moves through a process.",
+          "options": {
+            "relationsShowNodeLabels": true,
+            "relationsShowNodeValues": false,
+            "relationsHideOverlappingLabels": true,
+            "relationsLabelOverflow": "truncate",
+            "relationsLabelWidth": 120,
+            "animation.enabled": false,
+            "relationsZoom": false,
+            "relationsPan": false,
+            "relationsDraggable": false,
+            "relationsFocusAdjacency": true,
+            "relationsLinkColor": "gradient",
+            "relationsShowEdgeValues": false,
+            "relationsSankeyNodeAlign": "left",
+            "relationsSankeyOrient": "horizontal",
+            "relationsSankeyNodeWidth": 20,
+            "relationsSankeyNodeGap": 8,
+            "relationsSankeyCurveness": 0.5,
+            "relationsSankeyLinkOpacity": 0.2,
+            "relationsSankeyLayoutIterations": 32,
+            "legend.showLegend": true,
+            "legend.placement": "bottom"
+          }
+        }
       ]
     },
     "chord": {
@@ -12724,6 +13204,29 @@
             "additionalProperties": false
           }
         }
+      ],
+      "presets": [
+        {
+          "name": "mutual-relations",
+          "description": "Show dense or cyclic traffic between pairs.",
+          "options": {
+            "relationsShowNodeLabels": true,
+            "relationsShowNodeValues": false,
+            "relationsHideOverlappingLabels": true,
+            "relationsLabelOverflow": "truncate",
+            "relationsLabelWidth": 120,
+            "animation.enabled": false,
+            "relationsFocusAdjacency": true,
+            "relationsLinkColor": "gradient",
+            "relationsChordStartAngle": 90,
+            "relationsChordClockwise": true,
+            "relationsChordPadAngle": 3,
+            "relationsChordMinAngle": 0,
+            "relationsChordLinkOpacity": 0.2,
+            "legend.showLegend": true,
+            "legend.placement": "bottom"
+          }
+        }
       ]
     },
     "treemap": {
@@ -13143,7 +13646,7 @@
         },
         {
           "path": "tooltip.maxWidth",
-          "description": "The maximum width of the tooltip, in pixels.",
+          "description": "Maximum width of the tooltip, in pixels",
           "tier": "default",
           "schema": {
             "type": "integer"
@@ -13935,7 +14438,7 @@
         },
         {
           "path": "tooltip.maxWidth",
-          "description": "The maximum width of the tooltip, in pixels.",
+          "description": "Maximum width of the tooltip, in pixels",
           "tier": "default",
           "schema": {
             "type": "integer"
@@ -14324,6 +14827,14 @@
     "radar": {
       "options": [
         {
+          "path": "colorByField",
+          "description": "The number field whose value colors each row. The Color scheme must color by value, for example From thresholds. When not set, the first number field colors the rows.",
+          "tier": "default",
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
           "path": "radarFillArea",
           "description": "Fill each polygon with a translucent tint",
           "tier": "default",
@@ -14372,6 +14883,15 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 20
+          }
+        },
+        {
+          "path": "radarTickLabels",
+          "description": "Advanced. Show the maximum of each axis, with the unit of its field.",
+          "tier": "advanced",
+          "default": false,
+          "schema": {
+            "type": "boolean"
           }
         },
         {
@@ -14438,7 +14958,7 @@
         },
         {
           "path": "tooltip.maxWidth",
-          "description": "The maximum width of the tooltip, in pixels.",
+          "description": "Maximum width of the tooltip, in pixels",
           "tier": "default",
           "schema": {
             "type": "integer"
@@ -14474,6 +14994,15 @@
               "legend"
             ],
             "additionalProperties": false
+          }
+        },
+        {
+          "path": "custom.axisReverse",
+          "description": "Reverse the direction of the parallel axis of this field. No effect on a radar.",
+          "tier": "default",
+          "default": false,
+          "schema": {
+            "type": "boolean"
           }
         },
         {
@@ -14822,10 +15351,29 @@
             "additionalProperties": false
           }
         }
+      ],
+      "presets": [
+        {
+          "name": "radar",
+          "description": "One polygon for each row",
+          "options": {
+            "radarFillArea": true,
+            "radarShape": "polygon",
+            "radarTickLabels": false
+          }
+        }
       ]
     },
     "parallel": {
       "options": [
+        {
+          "path": "colorByField",
+          "description": "The number field whose value colors each row. The Color scheme must color by value, for example From thresholds. When not set, the first number field colors the rows.",
+          "tier": "default",
+          "schema": {
+            "type": "string"
+          }
+        },
         {
           "path": "parallelSmooth",
           "description": "Curve each polyline through its axis crossings",
@@ -14932,7 +15480,7 @@
         },
         {
           "path": "tooltip.maxWidth",
-          "description": "The maximum width of the tooltip, in pixels.",
+          "description": "Maximum width of the tooltip, in pixels",
           "tier": "default",
           "schema": {
             "type": "integer"
@@ -14968,6 +15516,15 @@
               "legend"
             ],
             "additionalProperties": false
+          }
+        },
+        {
+          "path": "custom.axisReverse",
+          "description": "Reverse the direction of the parallel axis of this field. No effect on a radar.",
+          "tier": "default",
+          "default": false,
+          "schema": {
+            "type": "boolean"
           }
         },
         {
@@ -15314,6 +15871,17 @@
               "steps"
             ],
             "additionalProperties": false
+          }
+        }
+      ],
+      "presets": [
+        {
+          "name": "parallel",
+          "description": "One smooth line for each row",
+          "options": {
+            "parallelSmooth": true,
+            "parallelLayout": "horizontal",
+            "parallelLineOpacity": 100
           }
         }
       ]
@@ -15588,7 +16156,7 @@
         },
         {
           "path": "tooltip.maxWidth",
-          "description": "The maximum width of the tooltip, in pixels.",
+          "description": "Maximum width of the tooltip, in pixels",
           "tier": "default",
           "schema": {
             "type": "integer"
@@ -16214,7 +16782,7 @@
         },
         {
           "path": "tooltip.maxWidth",
-          "description": "The maximum width of the tooltip, in pixels.",
+          "description": "Maximum width of the tooltip, in pixels",
           "tier": "default",
           "schema": {
             "type": "integer"
@@ -17833,6 +18401,134 @@
               "steps"
             ],
             "additionalProperties": false
+          }
+        }
+      ],
+      "presets": [
+        {
+          "name": "threshold-value",
+          "description": "Value color from thresholds, no sparkline",
+          "options": {
+            "orientation": "auto",
+            "textMode": "auto",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "showPercentChange": false
+          },
+          "fieldConfig": {
+            "color": {
+              "mode": "thresholds",
+              "fixedColor": "#ad46ff"
+            }
+          }
+        },
+        {
+          "name": "threshold-value-with-sparkline",
+          "description": "Value color from thresholds, area sparkline",
+          "options": {
+            "orientation": "auto",
+            "textMode": "auto",
+            "colorMode": "value",
+            "graphMode": "area",
+            "justifyMode": "auto",
+            "showPercentChange": false
+          },
+          "fieldConfig": {
+            "color": {
+              "mode": "thresholds",
+              "fixedColor": "#ad46ff"
+            }
+          }
+        },
+        {
+          "name": "threshold-background",
+          "description": "Background color from thresholds, no sparkline",
+          "options": {
+            "orientation": "auto",
+            "textMode": "auto",
+            "colorMode": "background",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "showPercentChange": false
+          },
+          "fieldConfig": {
+            "color": {
+              "mode": "thresholds",
+              "fixedColor": "#ad46ff"
+            }
+          }
+        },
+        {
+          "name": "threshold-background-with-sparkline",
+          "description": "Background color from thresholds, area sparkline",
+          "options": {
+            "orientation": "auto",
+            "textMode": "auto",
+            "colorMode": "background",
+            "graphMode": "area",
+            "justifyMode": "auto",
+            "showPercentChange": false
+          },
+          "fieldConfig": {
+            "color": {
+              "mode": "thresholds",
+              "fixedColor": "#ad46ff"
+            }
+          }
+        },
+        {
+          "name": "wide-list",
+          "description": "Horizontal, name and value, area sparkline, single color",
+          "options": {
+            "orientation": "horizontal",
+            "textMode": "value_and_name",
+            "colorMode": "none",
+            "graphMode": "area",
+            "justifyMode": "auto",
+            "showPercentChange": false
+          },
+          "fieldConfig": {
+            "color": {
+              "mode": "fixed",
+              "fixedColor": "blue"
+            }
+          }
+        },
+        {
+          "name": "horizontal-threshold-value",
+          "description": "Horizontal, value color from thresholds, no sparkline",
+          "options": {
+            "orientation": "horizontal",
+            "textMode": "auto",
+            "colorMode": "value",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "showPercentChange": false
+          },
+          "fieldConfig": {
+            "color": {
+              "mode": "thresholds",
+              "fixedColor": "#ad46ff"
+            }
+          }
+        },
+        {
+          "name": "horizontal-threshold-value-with-sparkline",
+          "description": "Horizontal, value color from thresholds, area sparkline",
+          "options": {
+            "orientation": "horizontal",
+            "textMode": "auto",
+            "colorMode": "value",
+            "graphMode": "area",
+            "justifyMode": "auto",
+            "showPercentChange": false
+          },
+          "fieldConfig": {
+            "color": {
+              "mode": "thresholds",
+              "fixedColor": "#ad46ff"
+            }
           }
         }
       ]

@@ -1,17 +1,17 @@
 import { defineConfig } from 'vitest/config';
-import { sharedModulesPlugin } from './sharedModules.config';
 
 export default defineConfig({
-  plugins: [sharedModulesPlugin()],
-  // Tests read no built Renderer; the App build sets the real URI (app.vite.config.ts).
-  define: { __VIZ_RENDERER_URI__: JSON.stringify('ui://grafana/viz-renderer-test.js') },
+  define: {
+    // Use a fixed digest so debug report tests can run without building the renderer.
+    // In production, app.vite.config.ts hashes the uncompressed script and sets the resource URI.
+    __VIZ_RENDERER_SHA256__: JSON.stringify('a'.repeat(64)),
+    __VIZ_RENDERER_URI__: JSON.stringify('ui://grafana/viz-renderer-test.js.gz'),
+  },
   test: {
     environment: 'jsdom',
     include: ['test/**/*.test.{ts,tsx}'],
-    // Downloads the pinned viz Renderer into renderer/ before any test file imports it.
-    globalSetup: ['./test/renderer.global-setup.ts'],
     restoreMocks: true,
-    // Design packages import their token CSS; let Vite transform those imports in jsdom.
-    server: { deps: { inline: ['@grafana/ui', '@grafana/data'] } },
+    // Let Vite transform token CSS imports from @grafana/data in jsdom.
+    server: { deps: { inline: ['@grafana/data'] } },
   },
 });

@@ -1,7 +1,7 @@
 import registry from '@grafana/viz-contract/registry/notices.json';
 import type { App } from '@modelcontextprotocol/ext-apps';
 
-import type { RefreshRequest } from '../renderer/renderer.js';
+import type { RefreshRequest } from '@grafana/viz-renderer/standalone';
 import { extractToolPayload } from './toolPayload';
 import { parseVizResult, type VizArgs, type VizNotice, type VizResult } from './vizSpec';
 

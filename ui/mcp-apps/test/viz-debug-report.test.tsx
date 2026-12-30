@@ -110,6 +110,7 @@ describe('Download debug report (fixtures.44)', () => {
     });
     const report = sentReport(downloadFile);
     expectValidReport(report);
+    expect(report.renderer).toMatchObject({ sha256: 'a'.repeat(64) });
     for (const key of ['hostInfo', 'hostCapabilities', 'args', 'state', 'spec', 'dataValues']) {
       expect(report[key], key).toEqual(expected[key]);
     }

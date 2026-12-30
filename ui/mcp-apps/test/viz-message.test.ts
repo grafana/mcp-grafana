@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { MessageRequest } from '../renderer/renderer.js';
+import type { MessageRequest } from '@grafana/viz-renderer/standalone';
 import { vizMessageText, vizQueryMessageText } from '../app/vizMessage';
 import { readVizFixture, vizMessageFixtureSets, vizQueryMessageFixtureSets } from './vizFixtures';
 

@@ -1,11 +1,10 @@
 /node_modules/
 /dist/*
 !/dist/app.html
-!/dist/viz-renderer.js
-!/dist/viz-renderer.hash
+!/dist/viz-renderer.js.gz
 !/dist/chart-options.json
 !/dist/renderer.manifest.json
-!/dist/service-health.html
+/theme.generated.css
 /dist-preview/
 # scripts/renderer.mjs downloads the viz Renderer release that renderer/RENDERER pins.
 /renderer/*

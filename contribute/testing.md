@@ -15,8 +15,7 @@ pnpm run typecheck
 pnpm test
 ```
 
-The lint command runs `oxlint` (including `no-nested-ternary`: prefer early returns, `if`/`else`, or lookup tables over nested ternary expressions). The test command runs Vitest once. Type checking and test setup download the pinned Renderer.
-Network access is required. Keep the existing provenance verification and renderer fixtures.
+The lint command runs `oxlint` (including `no-nested-ternary`: prefer early returns, `if`/`else`, or lookup tables over nested ternary expressions). The test command runs Vitest once. The standalone Renderer and its artifacts come from npm. The pin test compares the artifacts with the verified GitHub release. Only release verification and upgrades require network access after installation.
 
 From the repository root, run `mise run build-ui` after UI source changes and commit the resulting
 `ui/*/dist` artifacts. CI rebuilds and checks for drift. This builds both `ui/mcp-apps` and

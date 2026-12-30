@@ -2,7 +2,7 @@ import type { App } from '@modelcontextprotocol/ext-apps';
 
 import { VIZ_RENDERER_GLOBAL } from '../vizRenderer.config';
 
-export type Renderer = typeof import('../renderer/renderer.js');
+export type Renderer = typeof import('@grafana/viz-renderer/standalone');
 
 /** The URI of the Renderer resource, from the App build. */
 export const VIZ_RENDERER_URI = __VIZ_RENDERER_URI__;
@@ -30,9 +30,12 @@ async function readRenderer(app: App, read: Read): Promise<Renderer> {
   if (!app.getHostCapabilities()?.serverResources) {
     throw new Error('This host cannot load the chart, because it does not pass resource reads to the server.');
   }
+  // Canvas measures labels on first draw. Load the embedded font alongside the resource
+  // so a late font swap cannot leave axes drawn with fallback metrics.
+  const font = document.fonts?.load('12px Inter').catch(() => undefined);
   let text: string;
   try {
-    text = scriptText(await read({ uri: VIZ_RENDERER_URI }));
+    text = await scriptText(await read({ uri: VIZ_RENDERER_URI }));
   } catch (cause) {
     if (isNotFound(cause)) {
       // The App and the server come from different builds: a host kept an old App, or a deploy is in progress.
@@ -40,6 +43,7 @@ async function readRenderer(app: App, read: Read): Promise<Renderer> {
     }
     throw new ReadError(`Could not read the chart script: ${messageOf(cause)}`);
   }
+  await font;
   await runInlineScript(text);
   const module = rendererGlobal();
   if (!module) throw new Error('The chart script did not start.');
@@ -51,14 +55,16 @@ const rendererGlobal = () => (window as unknown as Record<string, unknown>)[VIZ_
 type ReadResult = Awaited<ReturnType<App['readServerResource']>>;
 type Read = (params: Parameters<App['readServerResource']>[0]) => Promise<ReadResult>;
 
-/** The text of the Renderer resource in the read, as text or as a base64 blob. Only that URI is run. */
-function scriptText(result: ReadResult): string {
+/** Decode only the requested resource, once per iframe. Older webviews lack Uint8Array.fromBase64. */
+async function scriptText(result: ReadResult): Promise<string> {
   const content = result.contents.find((c) => c.uri === VIZ_RENDERER_URI);
   if (!content) throw new Error('the host returned another resource');
-  const text =
-    'text' in content
-      ? content.text
-      : new TextDecoder().decode(Uint8Array.from(atob(content.blob), (c) => c.charCodeAt(0)));
+  if (!('blob' in content)) throw new Error('expected a compressed chart script');
+  const bytes = 'fromBase64' in Uint8Array && typeof Uint8Array.fromBase64 === 'function'
+    ? Uint8Array.fromBase64(content.blob)
+    : Uint8Array.from(atob(content.blob), (c) => c.charCodeAt(0));
+  const stream = new Response(bytes).body!.pipeThrough(new DecompressionStream('gzip'));
+  const text = await new Response(stream).text();
   if (!text) throw new Error('it came back empty');
   return text;
 }

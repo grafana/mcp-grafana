@@ -72,8 +72,8 @@ test('app-only renderer tool returns text and opens no view under ignore-visibil
   expect(result.isError).not.toBe(true);
   expect(result.content[0].text).toBe('The Grafana App reads its chart script from the UI resource of this tool. The tool returns no data.');
   expect(log.split('\n').filter(line => line.startsWith('view-skipped ')).map(line => JSON.parse(line.slice(13))))
-    .toEqual([{ uri: expect.stringContaining('ui://grafana/viz-renderer-'), mimeType: 'text/javascript' }]);
-  // The assertions above test the server: its text result and its text/javascript resource. The two
+    .toEqual([{ uri: expect.stringContaining('ui://grafana/viz-renderer-'), mimeType: 'application/gzip' }]);
+  // The assertions above test the server: its text result and its application/gzip resource. The two
   // below test the harness, which opens no view for a ?tool= call, so they hold for any server.
   expect(log).not.toContain('initialized');
   expect(await page.locator('#app').getAttribute('src')).toBeNull();
