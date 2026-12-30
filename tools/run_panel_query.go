@@ -392,9 +392,9 @@ func runSinglePanelQuery(ctx context.Context, params singlePanelQueryParams) (*P
 	}
 
 	// Check for empty results and generate hints
-	var hints []string
+	hints := interp.savedOptionNotices(references, datasourceType)
 	if isEmptyPanelResult(results) {
-		hints = generatePanelQueryHints(datasourceType, query)
+		hints = append(hints, generatePanelQueryHints(datasourceType, query)...)
 	}
 
 	return &PanelQueryResult{
