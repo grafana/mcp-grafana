@@ -30,6 +30,9 @@ async function readRenderer(app: App, read: Read): Promise<Renderer> {
   if (!app.getHostCapabilities()?.serverResources) {
     throw new Error('This host cannot load the chart, because it does not pass resource reads to the server.');
   }
+  // Canvas measures labels on first draw. Load the embedded font alongside the resource
+  // so a late font swap cannot leave axes drawn with fallback metrics.
+  const font = document.fonts?.load('12px Inter').catch(() => undefined);
   let text: string;
   try {
     text = await scriptText(await read({ uri: VIZ_RENDERER_URI }));
@@ -40,6 +43,7 @@ async function readRenderer(app: App, read: Read): Promise<Renderer> {
     }
     throw new ReadError(`Could not read the chart script: ${messageOf(cause)}`);
   }
+  await font;
   await runInlineScript(text);
   const module = rendererGlobal();
   if (!module) throw new Error('The chart script did not start.');

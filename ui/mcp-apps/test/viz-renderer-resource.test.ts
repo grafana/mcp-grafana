@@ -18,9 +18,15 @@ afterAll(() => {
 
 // Run the standalone resource without any host globals. jsdom can draw the legend without a canvas.
 describe('dist/viz-renderer.js.gz', () => {
+  const resource = readFileSync(join(__dirname, '..', 'dist', 'viz-renderer.js.gz'));
+
+  it('uses a platform-independent gzip header for the content-addressed URI', () => {
+    expect(resource[9]).toBe(255); // RFC 1952 OS field: unknown.
+  });
+
   it('sets the Renderer global, draws a fixture without host modules or network requests', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch');
-    (0, eval)(gunzipSync(readFileSync(join(__dirname, '..', 'dist', 'viz-renderer.js.gz'))).toString('utf8'));
+    (0, eval)(gunzipSync(resource).toString('utf8'));
 
     const renderer = global.__grafanaVizRenderer as Renderer;
     expect(renderer.render).toBeTypeOf('function');
