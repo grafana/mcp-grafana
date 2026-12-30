@@ -1,10 +1,9 @@
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { defineConfig, type Plugin } from 'vite';
-import { VIZ_RENDERER_FILE, VIZ_RENDERER_GLOBAL, VIZ_RENDERER_HASH_FILE } from './vizRenderer.config';
+import { VIZ_RENDERER_FILE, VIZ_RENDERER_GLOBAL } from './vizRenderer.config';
 
 const scriptFile = 'viz-renderer.js';
 const packageRoot = fileURLToPath(new URL('.', import.meta.url));
@@ -25,8 +24,6 @@ function singleScript(): Plugin {
       // Send one gzip blob. MCP base64-encodes binary resources on the wire.
       delete bundle[scriptFile];
       this.emitFile({ type: 'asset', fileName: VIZ_RENDERER_FILE, source: gzipSync(chunk.code) });
-      const hash = createHash('sha256').update(chunk.code).digest('hex').slice(0, 16);
-      this.emitFile({ type: 'asset', fileName: VIZ_RENDERER_HASH_FILE, source: `${hash}\n` });
       // Go embeds the chart options of the same Renderer release, byte for byte (viz-contract tool.37), and the
       // manifest that has their hash (tool.48).
       for (const fileName of ['chart-options.json', 'renderer.manifest.json']) {

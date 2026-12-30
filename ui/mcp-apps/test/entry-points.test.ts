@@ -36,7 +36,7 @@ describe('library entry points', () => {
   });
 
   it('does not publish the bundles that the Go server embeds', () => {
-    for (const file of ['app.html', 'viz-renderer.js.gz', 'viz-renderer.hash']) {
+    for (const file of ['app.html', 'viz-renderer.js.gz']) {
       expect(packageJson.files).toContain(`!dist/${file}`);
     }
   });

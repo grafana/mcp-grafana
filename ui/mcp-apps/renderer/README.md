@@ -5,15 +5,14 @@ provides its own React, styles and icon cache. The pnpm lockfile pins the npm ta
 
 The build writes the script as `dist/viz-renderer.js.gz`. Go serves it as an `application/gzip` blob.
 The 4 MiB limit applies to the serialized MCP result, including base64 encoding. The App decompresses
-the script once per iframe before running it inline. The URI and debug report use the SHA-256 of the
-uncompressed script, so the digest identifies the JavaScript that runs.
+the script once per iframe before running it inline. Vite and Go derive the URI from the first 16 hex digits of the
+compressed resource’s SHA-256. The debug report identifies the uncompressed script by its full SHA-256.
 
 The build copies two npm artifacts from `@grafana/viz-renderer/artifacts/` for Go to embed:
 
 - `chart-options.json` describes the options the server accepts for each chart.
 - `renderer.manifest.json` identifies the release and the chart options hash. Its JavaScript
-  hash refers to the GitHub release bundle. The MCP resource URI uses the separately
-  computed hash of the standalone script in `dist/viz-renderer.hash`.
+  hash refers to the GitHub release bundle. The MCP resource URI uses the npm-based build described above.
 
 The provenance workflow checks GitHub assets only. It downloads the full release for verification.
 

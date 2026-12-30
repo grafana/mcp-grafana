@@ -114,9 +114,11 @@ func TestVizRendererResource(t *testing.T) {
 	script, err := io.ReadAll(reader)
 	require.NoError(t, err)
 	require.NoError(t, reader.Close())
-	sum := sha256.Sum256(script)
+	scriptHash := sha256.Sum256(script)
+	require.Contains(t, grafanaAppHTML, hex.EncodeToString(scriptHash[:]), "debug report must identify the uncompressed script")
+	sum := sha256.Sum256(vizRendererJS)
 	require.Equal(t, "ui://grafana/viz-renderer-"+hex.EncodeToString(sum[:8])+".js.gz", vizRendererURI,
-		"dist/viz-renderer.hash is the hash of the uncompressed script; run mise run build-ui")
+		"the URI identifies the compressed resource; run mise run build-ui")
 
 	resources, err := c.ListResources(ctx, nil)
 	require.NoError(t, err)

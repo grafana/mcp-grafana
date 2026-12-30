@@ -30,17 +30,17 @@
   },
   "scripts": {
     "theme": "node scripts/theme.mjs",
-    "build": "pnpm run theme --check && pnpm run build:lib && pnpm run build:apps",
-    "build:lib": "vite build && tsc -p tsconfig.build.json",
-    "build:apps": "vite build --config viz-renderer.vite.config.ts && vite build --config grafana.vite.config.ts",
-    "build:preview": "vite build --config preview/vite.config.ts",
+    "build": "pnpm run build:lib && pnpm run build:apps",
+    "build:lib": "pnpm run theme && vite build && tsc -p tsconfig.build.json",
+    "build:apps": "pnpm run theme && vite build --config viz-renderer.vite.config.ts && vite build --config grafana.vite.config.ts",
+    "build:preview": "pnpm run theme && vite build --config preview/vite.config.ts",
     "dev": "node harness/dev.mjs",
     "lint": "oxlint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "tsc --noEmit -p e2e/tsconfig.json && playwright test",
     "test:e2e:visual": "pnpm run test:e2e --grep \"visual smoke\"",
-    "dev:components": "vite --config preview/vite.config.ts"
+    "dev:components": "pnpm run theme && vite --config preview/vite.config.ts"
   },
   "dependencies": {
     "@emotion/css": "11.13.5",
@@ -89,7 +89,6 @@
     "dist",
     "!dist/app.html",
     "!dist/viz-renderer.js.gz",
-    "!dist/viz-renderer.hash",
     "!dist/chart-options.json",
     "!dist/renderer.manifest.json",
     "styles.css",

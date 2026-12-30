@@ -2,9 +2,10 @@ package mcpgrafana
 
 import (
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
-	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -17,12 +18,6 @@ var grafanaAppHTML string
 
 //go:embed ui/mcp-apps/dist/viz-renderer.js.gz
 var vizRendererJS []byte
-
-// vizRendererHash is the first 16 hex digits of the sha256 of the uncompressed script. The UI build writes it, so the server
-// does not hash the script at start.
-//
-//go:embed ui/mcp-apps/dist/viz-renderer.hash
-var vizRendererHash string
 
 // VizChartOptionsJSON is the chart-options.json of the Renderer release of vizRendererJS: the options of each chart
 // that query_datasource takes (viz-contract tool.37).
@@ -37,8 +32,11 @@ var VizChartOptionsJSON string
 var VizRendererManifestJSON string
 
 // vizRendererURI identifies the viz Renderer script that the Grafana App reads to draw query_datasource results
-// (#1589). It holds a hash of the script, so a new build gets a new URI and a host never runs a cached old one.
-var vizRendererURI = "ui://grafana/viz-renderer-" + strings.TrimSpace(vizRendererHash) + ".js.gz"
+// (#1589). It holds a hash of the compressed resource, so a new build gets a new URI and a host never runs a cached old one.
+var vizRendererURI = func() string {
+	sum := sha256.Sum256(vizRendererJS)
+	return "ui://grafana/viz-renderer-" + hex.EncodeToString(sum[:8]) + ".js.gz"
+}()
 
 const vizRendererMIMEType = "application/gzip"
 
