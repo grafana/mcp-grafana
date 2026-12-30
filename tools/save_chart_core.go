@@ -70,6 +70,7 @@ func coreSavePanel(chart QueryDatasourceParams) (corePanel, error) {
 	}
 
 	lists := vizChartOptions[string(chart.Type)]
+	selected := lists.preset(chart.Preset)
 	core := map[string]map[string]any{"options": deepCopy(row.Options), "fieldConfig": {}}
 	// place gives the place of an option in the core panel: the core of its entry (delivery.25), or the same path for
 	// a standard field option that the core panel registers (save.10). With no place, the root is "".
@@ -94,18 +95,20 @@ func coreSavePanel(chart QueryDatasourceParams) (corePanel, error) {
 	roots := []struct {
 		name   string
 		set    map[string]any
+		preset map[string]any
 		list   []chartOption
 		field  bool
 		values map[string]any
 		other  map[string]string
 	}{
-		{name: "options.", set: chart.Options, list: lists.Options},
-		{name: "fieldConfig.defaults.", set: fieldDefaults, list: lists.FieldConfig, field: true},
+		{name: "options.", set: chart.Options, preset: selected.Options, list: lists.Options},
+		{name: "fieldConfig.defaults.", set: fieldDefaults, preset: selected.FieldConfig, list: lists.FieldConfig, field: true},
 	}
 	// Step 1 of save.3: the default of each entry with a place, if the panel of the chart does not have the option.
 	for i := range roots {
 		r := &roots[i]
 		r.values, r.other = readOptions(r.set, r.list)
+		r.values = withPresetValues(r.values, r.preset)
 		for j := range r.list {
 			entry := &r.list[j]
 			root, path := place(entry, entry.Path, r.field)

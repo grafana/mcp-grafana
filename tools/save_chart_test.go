@@ -416,7 +416,6 @@ func TestSaveChartErrors(t *testing.T) {
 				name = dir + "/v2"
 			}
 			t.Run(name, func(t *testing.T) {
-				skipPendingFixture(t, dir)
 				f := &fakeSaveGrafana{read: answers.Read, write: answers.Write, v2: v2, version: coreVersion}
 				got := callSaveChart(t, f, args)
 				require.True(t, got.IsError, saveResultText(got))
@@ -728,6 +727,7 @@ func TestSaveChartRefusals(t *testing.T) {
 		{name: "no data source", version: "12.3.0", target: map[string]any{"title": "T"}, chart: func(c map[string]any) { delete(c, "datasourceUid") }, want: "chart: datasourceUid is required"},
 		{name: "unknown type", version: "12.3.0", target: map[string]any{"title": "T"}, chart: func(c map[string]any) { c["type"] = "nope" }, want: "chart: type must be one of"},
 		{name: "no type", version: "12.3.0", target: map[string]any{"title": "T"}, chart: func(c map[string]any) { delete(c, "type") }, want: "type is required"},
+		{name: "empty preset", version: "12.3.0", target: map[string]any{"title": "T"}, chart: func(c map[string]any) { c["preset"] = "" }, want: "preset must be a non-empty string"},
 		{name: "unknown key", version: "12.3.0", target: map[string]any{"title": "T"}, chart: func(c map[string]any) { c["panel"] = map[string]any{} }, want: "unknown field"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -806,4 +806,25 @@ func TestSaveChart_DeclaresNotebookPermissions(t *testing.T) {
 		"dashboard.grafana.app/notebooks:get", "dashboard.grafana.app/notebooks:update",
 		"dashboard.grafana.app/notebooks:create",
 	})
+}
+
+// The saved core panel carries the resolved values, not a reference to the renderer preset (save.83).
+func TestSaveChartPreset(t *testing.T) {
+	useFixtureChartOptions(t)
+	chart := saveTestChart()
+	chart["preset"] = "connected"
+	chart["options"] = map[string]any{"lineWidth": 2}
+	chart["fieldConfig"] = map[string]any{"defaults": map[string]any{"custom": map[string]any{"spanNulls": false}}}
+	f := &fakeSaveGrafana{version: coreVersion}
+	got := callSaveChart(t, f, saveArgs(t, map[string]any{"title": "T"}, chart))
+	require.False(t, got.IsError, saveResultText(got))
+	dash := f.written["dashboard"].(map[string]any)
+	panel := dash["panels"].([]any)[0].(map[string]any)
+	assert.NotContains(t, panel, "preset")
+	defaults := panel["fieldConfig"].(map[string]any)["defaults"].(map[string]any)
+	assert.EqualValues(t, 0, defaults["decimals"])
+	custom := defaults["custom"].(map[string]any)
+	assert.EqualValues(t, 2, custom["lineWidth"])
+	assert.Equal(t, false, custom["spanNulls"])
+	assert.Equal(t, []string{"options.animation.enabled"}, got.StructuredContent.(SaveChartResult).Dropped)
 }
