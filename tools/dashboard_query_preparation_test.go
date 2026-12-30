@@ -33,6 +33,25 @@ func prepareTestPanelQueries(t *testing.T, panel map[string]interface{}, variabl
 	return queries
 }
 
+// Values of a query variable's refresh field, by whether the dashboard is v2.
+var (
+	refreshNever  = map[bool]interface{}{false: float64(0), true: "never"}
+	refreshOnLoad = map[bool]interface{}{false: float64(1), true: "onDashboardLoad"}
+)
+
+func savedOptions(values ...string) map[string]interface{} {
+	options := make([]interface{}, len(values))
+	for i, value := range values {
+		options[i] = map[string]interface{}{"text": value, "value": value}
+	}
+	return map[string]interface{}{"includeAll": true, "options": options}
+}
+
+func withField(fields map[string]interface{}, key string, value interface{}) map[string]interface{} {
+	fields[key] = value
+	return fields
+}
+
 func TestDashboardInspectionExecutionPreparationParity(t *testing.T) {
 	for _, v2 := range []bool{false, true} {
 		for _, tc := range []struct {
@@ -52,6 +71,8 @@ func TestDashboardInspectionExecutionPreparationParity(t *testing.T) {
 			targetFields      map[string]interface{}
 			queryOptions      map[string]interface{}
 			requiredNames     []string
+			variableFields    map[string]interface{}
+			notice            string
 		}{
 			{name: "macro-prefixed variable selection", query: "SELECT '$__interval_env', $__interval", overrides: map[string]string{"__interval_env": "production"}, want: "SELECT 'production', 1m"},
 			{name: "macro-like saved value", query: "SELECT '${choice}', $__interval", current: "$__interval", want: "SELECT '$__interval', 1m"},
@@ -126,6 +147,18 @@ func TestDashboardInspectionExecutionPreparationParity(t *testing.T) {
 			{name: "ClickHouse conditionalAll value", query: "SELECT 1 FROM logs WHERE $__conditionalAll(ServiceName IN (${choice:sqlstring}), $choice) LIMIT 100", current: "east", datasourceType: "grafana-clickhouse-datasource", want: "SELECT 1 FROM logs WHERE ServiceName IN ('east') LIMIT 100", requiredNames: []string{"choice"}},
 			{name: "ClickHouse conditionalAll All referenced elsewhere", query: "SELECT '$choice' FROM logs WHERE $__conditionalAll(ServiceName IN (${choice:sqlstring}), $choice) LIMIT 100", current: "$__all", datasourceType: "grafana-clickhouse-datasource", all: true},
 			{name: "ClickHouse macro and variable", query: "SELECT $choice, $__interval FROM logs WHERE $__timeFilter(ts) LIMIT 100", current: "value", datasourceType: "grafana-clickhouse-datasource", want: "SELECT value, 3s FROM logs WHERE ts >= toDateTime(1704067200) AND ts <= toDateTime(1704070800) LIMIT 100", requiredNames: []string{"choice"}},
+			{name: "All with saved options", query: "SELECT * FROM t WHERE region IN ($choice) OR region IN (${choice:sqlstring})", current: "$__all", variableFields: savedOptions("$__all", "O'Reilly", "west"), want: "SELECT * FROM t WHERE region IN ('O''Reilly','west') OR region IN ('O''Reilly','west')"},
+			{name: "All array with saved options", query: "SELECT * FROM t WHERE region IN ($choice)", current: []interface{}{"$__all"}, multi: true, variableFields: savedOptions("$__all", "east", "west"), want: "SELECT * FROM t WHERE region IN ('east','west')"},
+			{name: "All override with saved options", query: "SELECT ${choice:csv}", current: "east", overrides: map[string]string{"choice": "$__all"}, variableFields: savedOptions("east", "west"), want: "SELECT east,west"},
+			{name: "All with one saved option", query: "SELECT '$choice'", current: "$__all", datasourceType: "cloudwatch", variableFields: savedOptions("$__all", "east"), want: "SELECT 'east'"},
+			{name: "All with saved options in ClickHouse", query: "SELECT 1 FROM t WHERE region IN ($choice) LIMIT 100", current: "$__all", datasourceType: "grafana-clickhouse-datasource", variableFields: savedOptions("east", "west"), want: "SELECT 1 FROM t WHERE region IN ('east','west') LIMIT 100"},
+			{name: "ClickHouse conditionalAll with saved options", query: "SELECT 1 FROM logs WHERE $__conditionalAll(ServiceName IN ($choice), $choice) LIMIT 100", current: "$__all", datasourceType: "grafana-clickhouse-datasource", variableFields: savedOptions("east", "west"), want: "SELECT 1 FROM logs WHERE 1=1 LIMIT 100"},
+			{name: "All with options that Grafana refreshes", query: "SELECT ${choice:csv}", current: "$__all", variableFields: withField(savedOptions("east", "west"), "refresh", refreshOnLoad[v2]), want: "SELECT east,west", notice: `Variable "choice" is set to All`},
+			{name: "All with options that Grafana never refreshes", query: "SELECT ${choice:csv}", current: "$__all", variableFields: withField(savedOptions("east", "west"), "refresh", refreshNever[v2]), want: "SELECT east,west"},
+			{name: "All with only the All option saved", query: "SELECT ${choice:csv}", current: "$__all", variableFields: savedOptions("$__all"), all: true},
+			{name: "All with an unreadable option", query: "SELECT ${choice:csv}", current: "$__all", variableFields: map[string]interface{}{"includeAll": true, "options": []interface{}{map[string]interface{}{"value": "east"}, map[string]interface{}{"text": "west"}}}, all: true},
+			{name: "All with saved options and a custom all value", query: "SELECT ${choice:csv}", current: "$__all", variableFields: withField(savedOptions("east", "west"), "allValue", ".*"), all: true},
+			{name: "All with saved options without include All", query: "SELECT ${choice:csv}", current: "$__all", variableFields: withField(savedOptions("east", "west"), "includeAll", false), all: true},
 			{name: "raw inspection", query: "SELECT ${choice:sqlstring}", current: "$__all", raw: true},
 		} {
 			t.Run(fmt.Sprintf("v2=%t/%s", v2, tc.name), func(t *testing.T) {
@@ -140,6 +173,9 @@ func TestDashboardInspectionExecutionPreparationParity(t *testing.T) {
 				}
 				if tc.omitCurrentValue {
 					delete(current, "value")
+				}
+				for key, value := range tc.variableFields {
+					variable[key] = value
 				}
 				if tc.defaultValue != "" {
 					variable["options"] = []interface{}{map[string]interface{}{"value": tc.defaultValue}}
@@ -294,7 +330,12 @@ func TestDashboardInspectionExecutionPreparationParity(t *testing.T) {
 					assert.Zero(t, metadataCalls, "All selections must be rejected before datasource lookup")
 					return
 				}
-				require.Empty(t, queries[0].Warnings)
+				if tc.notice == "" {
+					require.Empty(t, queries[0].Warnings)
+				} else {
+					require.Len(t, queries[0].Warnings, 1)
+					assert.Contains(t, queries[0].Warnings[0], tc.notice)
+				}
 				if tc.defaultValue != "" {
 					require.Len(t, queries[0].RequiredVariables, 1)
 					assert.Equal(t, tc.defaultValue, queries[0].RequiredVariables[0].DefaultValue)
@@ -317,6 +358,7 @@ func TestDashboardInspectionExecutionPreparationParity(t *testing.T) {
 				assert.Equal(t, queries[0].ProcessedQuery, submitted)
 				assert.Equal(t, 1, queryCalls)
 				assert.Equal(t, queries[0].Datasource.UID, result.Results[1].DatasourceUID)
+				assert.Equal(t, queries[0].Warnings, result.Results[1].Hints)
 			})
 		}
 	}
