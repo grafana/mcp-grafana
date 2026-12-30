@@ -191,6 +191,43 @@ func (v *variableInterpolator) keepsFirstValue(name, s, datasourceType string) b
 	return false
 }
 
+// singleValueWarning returns a warning if text, from fields that hold a single
+// value, references a variable whose All was expanded to several options.
+func (v *variableInterpolator) singleValueWarning(text string) string {
+	for _, variable := range findVariablesInQuery(text, nil, nil) {
+		if v.all[variable.Name] && len(v.values[variable.Name]) > 1 && v.keepsFirstValue(variable.Name, text, "") {
+			return fmt.Sprintf(allSelectionMessage, variable.Name)
+		}
+	}
+	return ""
+}
+
+// singleValueText returns the panel's min interval, a Prometheus query's Min
+// step and the Elasticsearch target fields that are not Lucene queries. Their
+// variables are not formatted as lists, unlike those in the query.
+func singleValueText(target map[string]interface{}, interval intervalOptions, datasourceType string) string {
+	text := interval.minInterval
+	switch strings.ToLower(datasourceType) {
+	case "prometheus":
+		text += " " + interval.minStep
+	case elasticsearchDatasourceType:
+		fields := mapStrings(target, func(s string) string { return s }).(map[string]interface{})
+		delete(fields, "query")
+		for _, agg := range safeArray(fields, "bucketAggs") {
+			agg, _ := agg.(map[string]interface{})
+			if safeString(agg, "type") != "filters" {
+				continue
+			}
+			for _, filter := range safeArray(safeObject(agg, "settings"), "filters") {
+				filter, _ := filter.(map[string]interface{})
+				delete(filter, "query")
+			}
+		}
+		text += " " + variableSearchText(panelQuery{Target: fields})
+	}
+	return text
+}
+
 // interpolateQuery substitutes a query expression for the given datasource type.
 func (v *variableInterpolator) interpolateQuery(query, datasourceType string) string {
 	return v.substitute(query, formatForDatasource(datasourceType))

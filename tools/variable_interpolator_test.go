@@ -305,6 +305,17 @@ func TestDashboardInterpolatorAllSavedOptions(t *testing.T) {
 	}
 }
 
+func TestSingleValueTextSkipsLuceneQueries(t *testing.T) {
+	target := map[string]interface{}{"query": "$job", "bucketAggs": []interface{}{
+		map[string]interface{}{"type": "filters", "settings": map[string]interface{}{"filters": []interface{}{map[string]interface{}{"query": "$job"}}}},
+		map[string]interface{}{"type": "terms", "field": "$field"},
+	}}
+	text := singleValueText(target, intervalOptions{}, elasticsearchDatasourceType)
+	assert.NotContains(t, text, "$job")
+	assert.Contains(t, text, "$field")
+	assert.Equal(t, "$job", target["query"], "the target is not changed")
+}
+
 // Grafana picks a value for a variable saved without one from its options,
 // which mcp-grafana doesn't fetch, so a reference to it is rejected.
 func TestDashboardInterpolatorNoSavedValue(t *testing.T) {

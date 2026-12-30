@@ -50,6 +50,15 @@ func preparePanelQueries(db map[string]interface{}, args DashboardPanelQueriesPa
 				query.Warnings = append(query.Warnings, warning)
 			}
 		}
+		target := query.rawTarget
+		if target == nil {
+			target = query.Target
+		}
+		if len(query.Warnings) == 0 {
+			if warning := interp.singleValueWarning(singleValueText(target, query.interval, query.Datasource.Type)); warning != "" {
+				query.Warnings = append(query.Warnings, warning)
+			}
+		}
 		if len(query.Warnings) > 0 {
 			continue
 		}

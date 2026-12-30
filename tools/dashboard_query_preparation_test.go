@@ -73,6 +73,7 @@ func TestDashboardInspectionExecutionPreparationParity(t *testing.T) {
 			requiredNames     []string
 			variableFields    map[string]interface{}
 			notice            string
+			needsType         bool // rejected only once the datasource type is known
 		}{
 			{name: "macro-prefixed variable selection", query: "SELECT '$__interval_env', $__interval", overrides: map[string]string{"__interval_env": "production"}, want: "SELECT 'production', 1m"},
 			{name: "macro-like saved value", query: "SELECT '${choice}', $__interval", current: "$__interval", want: "SELECT '$__interval', 1m"},
@@ -159,6 +160,9 @@ func TestDashboardInspectionExecutionPreparationParity(t *testing.T) {
 			{name: "All with an unreadable option", query: "SELECT ${choice:csv}", current: "$__all", variableFields: map[string]interface{}{"includeAll": true, "options": []interface{}{map[string]interface{}{"value": "east"}, map[string]interface{}{"text": "west"}}}, all: true},
 			{name: "All with saved options and a custom all value", query: "SELECT ${choice:csv}", current: "$__all", variableFields: withField(savedOptions("east", "west"), "allValue", ".*"), all: true},
 			{name: "All with saved options without include All", query: "SELECT ${choice:csv}", current: "$__all", variableFields: withField(savedOptions("east", "west"), "includeAll", false), all: true},
+			{name: "All with saved options in the panel min interval", query: "SELECT $__interval", current: "$__all", variableFields: savedOptions("1m", "5m"), queryOptions: map[string]interface{}{"interval": "$choice"}, all: true},
+			{name: "All with saved options in the Prometheus min step", query: "up", current: "$__all", datasourceType: "prometheus", variableFields: savedOptions("1m", "5m"), targetFields: map[string]interface{}{"interval": "$choice"}, all: true, needsType: true},
+			{name: "All with saved options in an Elasticsearch field", query: "status:200", current: "$__all", datasourceType: elasticsearchDatasourceType, variableFields: savedOptions("host", "path"), targetFields: map[string]interface{}{"bucketAggs": []interface{}{map[string]interface{}{"type": "terms", "field": "$choice"}}}, all: true, needsType: true},
 			{name: "raw inspection", query: "SELECT ${choice:sqlstring}", current: "$__all", raw: true},
 		} {
 			t.Run(fmt.Sprintf("v2=%t/%s", v2, tc.name), func(t *testing.T) {
@@ -327,7 +331,9 @@ func TestDashboardInspectionExecutionPreparationParity(t *testing.T) {
 					assert.Equal(t, queries[0].Warnings[0], result.Errors[1])
 					assert.Empty(t, result.Results)
 					assert.Zero(t, queryCalls, "All selections must be rejected before execution")
-					assert.Zero(t, metadataCalls, "All selections must be rejected before datasource lookup")
+					if !tc.needsType {
+						assert.Zero(t, metadataCalls, "All selections must be rejected before datasource lookup")
+					}
 					return
 				}
 				if tc.notice == "" {
