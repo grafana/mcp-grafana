@@ -29,19 +29,18 @@
     "./styles.css": "./styles.css"
   },
   "scripts": {
-    "renderer": "node scripts/renderer.mjs",
     "theme": "node scripts/theme.mjs",
-    "build": "pnpm run renderer && pnpm run theme --check && pnpm run build:lib && pnpm run build:apps",
+    "build": "pnpm run theme --check && pnpm run build:lib && pnpm run build:apps",
     "build:lib": "vite build && tsc -p tsconfig.build.json",
-    "build:apps": "pnpm run renderer && vite build --config viz-renderer.vite.config.ts && vite build --config grafana.vite.config.ts",
-    "build:preview": "pnpm run renderer && vite build --config preview/vite.config.ts",
+    "build:apps": "vite build --config viz-renderer.vite.config.ts && vite build --config grafana.vite.config.ts",
+    "build:preview": "vite build --config preview/vite.config.ts",
     "dev": "node harness/dev.mjs",
     "lint": "oxlint .",
-    "typecheck": "pnpm run renderer && tsc --noEmit",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:e2e": "tsc --noEmit -p e2e/tsconfig.json && playwright test",
     "test:e2e:visual": "pnpm run test:e2e --grep \"visual smoke\"",
-    "dev:components": "pnpm run renderer && vite --config preview/vite.config.ts"
+    "dev:components": "vite --config preview/vite.config.ts"
   },
   "dependencies": {
     "@emotion/css": "11.13.5",
@@ -59,11 +58,9 @@
     }
   },
   "devDependencies": {
-    "@emotion/react": "11.14.0",
     "@grafana/data": "13.4.1",
-    "@grafana/ui": "13.4.1",
     "@grafana/viz-contract": "1.40.0",
-    "@grafana/viz-renderer": "0.31.0",
+    "@grafana/viz-renderer": "0.32.0",
     "@modelcontextprotocol/client": "2.4.0",
     "@modelcontextprotocol/core": "2.4.0",
     "@modelcontextprotocol/ext-apps": "2.0.4",

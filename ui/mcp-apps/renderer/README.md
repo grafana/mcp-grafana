@@ -3,8 +3,7 @@
 The MCP App bundles `@grafana/viz-renderer/standalone` as a classic script. The npm package
 provides its own React, styles and icon cache. The pnpm lockfile pins the npm tarball integrity.
 
-The npm package omits two files that Go embeds. Normal builds and tests fetch only these
-files from the matching GitHub release, checking their hashes against `RENDERER`:
+The build copies two npm artifacts from `@grafana/viz-renderer/artifacts/` for Go to embed:
 
 - `chart-options.json` describes the options the server accepts for each chart.
 - `renderer.manifest.json` identifies the release and the chart options hash. Its JavaScript
@@ -15,7 +14,7 @@ The provenance workflow checks GitHub assets only. It downloads the full release
 
 ## What is checked
 
-- The pin test checks that the npm version matches the release and verifies both metadata files.
+- The pin test checks that the npm version matches the release and compares the manifest, chart options, panel specs and icons with the release hashes.
 - When `RENDERER`, the script or the lockfile changes: the `viz Renderer provenance` workflow runs
   `node scripts/renderer.mjs --verify`. It makes sure that the `commit` of `RENDERER` is the commit of the tag. For
   each file, it gets the SLSA provenance attestations from the GitHub attestations API (all pages) and verifies them
@@ -45,4 +44,4 @@ node scripts/renderer.mjs --bump grafana-echarts-renderer/v<version>
 
 Run `mise run build-ui` from the repository root, then run the frontend tests.
 Commit the dependency, lockfile, release pin and rebuilt resources together.
-`RENDERER_LOCAL_DIR` affects metadata only. To test local renderer code, install the local npm tarball.
+To test local renderer code and metadata, install the local npm tarball.

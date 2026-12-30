@@ -25,7 +25,8 @@ function singleScript(): Plugin {
       // Go embeds the chart options of the same Renderer release, byte for byte (viz-contract tool.37), and the
       // manifest that has their hash (tool.48).
       for (const fileName of ['chart-options.json', 'renderer.manifest.json']) {
-        this.emitFile({ type: 'asset', fileName, source: readFileSync(resolve(packageRoot, 'renderer', fileName)) });
+        const artifact = import.meta.resolve(`@grafana/viz-renderer/artifacts/${fileName}`);
+        this.emitFile({ type: 'asset', fileName, source: readFileSync(fileURLToPath(artifact)) });
       }
     },
   };

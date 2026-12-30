@@ -1,2 +1,3 @@
-/** The URI of the Renderer resource, set by the App build from dist/viz-renderer.hash. */
+/** The served Renderer script and its full SHA-256 digest, set by the App build. */
+declare const __VIZ_RENDERER_SHA256__: string;
 declare const __VIZ_RENDERER_URI__: string;

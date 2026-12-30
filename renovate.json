@@ -86,6 +86,11 @@
             "groupName": "mcp-apps UI dependencies"
         },
         {
+            "description": "Upgrade the renderer manually with its verified release pin.",
+            "matchPackageNames": ["@grafana/viz-renderer"],
+            "enabled": false
+        },
+        {
             "description": "viz-contract npm and Go packages must move together, in their own group, reviewed by dataviz and never automerged. Must come after the mcp-apps group rule so its groupName wins.",
             "matchPackageNames": ["@grafana/viz-contract", "github.com/grafana/viz-contract"],
             "groupName": "viz-contract",

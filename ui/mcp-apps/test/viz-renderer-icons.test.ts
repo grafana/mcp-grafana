@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
-import icons from '@grafana/viz-renderer/icons.json';
+import icons from '@grafana/viz-renderer/artifacts/icons.json';
 import { readVizFixture, vizSpecFixtureSets } from './vizFixtures';
 
 type Renderer = typeof import('@grafana/viz-renderer/standalone');

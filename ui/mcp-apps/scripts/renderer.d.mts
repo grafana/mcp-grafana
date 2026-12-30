@@ -1,4 +1,4 @@
-// Types of scripts/renderer.mjs for the TypeScript files that import it (the Vitest setup and tests).
+// Types of scripts/renderer.mjs for the TypeScript files that import it (tests).
 export interface Pin {
   repository: string;
   tag: string;
@@ -44,7 +44,7 @@ export function downloadURL(repository: string, tag: string, name: string): stri
 export function sourceCommit(statement: unknown): string | undefined;
 export function runnerEnvironment(statement: unknown): string | undefined;
 export function fetchRenderer(
-  options?: Options & { metadataOnly?: boolean; localDir?: string | null },
+  options?: Options & { localDir?: string | null },
 ): Promise<{ pin: Pin; downloaded: string[]; local?: string[] }>;
 export function verifyFile(
   name: string,

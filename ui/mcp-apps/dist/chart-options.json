@@ -8307,6 +8307,24 @@
           }
         },
         {
+          "path": "rowsFrame.layout",
+          "description": "Where the label is on each bucket: at the top edge (le), in the middle (unknown) or at the bottom edge (ge). Auto reads the le or ge labels of the data.",
+          "tier": "default",
+          "default": "auto",
+          "schema": {
+            "enum": [
+              "auto",
+              "le",
+              "unknown",
+              "ge"
+            ]
+          },
+          "core": {
+            "root": "options",
+            "path": "rowsFrame.layout"
+          }
+        },
+        {
           "path": "yAxis.reverse",
           "description": "Show the Y axis from top to bottom.",
           "tier": "default",
@@ -8465,6 +8483,22 @@
               "right",
               "bottom",
               "none"
+            ]
+          }
+        },
+        {
+          "path": "heatmapColorScale.width",
+          "description": "The width of the color scale on the right, in pixels or in percent of the panel width.",
+          "tier": "default",
+          "schema": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0
+              },
+              {
+                "type": "string"
+              }
             ]
           }
         },

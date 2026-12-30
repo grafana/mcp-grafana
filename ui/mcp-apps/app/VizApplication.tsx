@@ -1,6 +1,6 @@
 import { css } from '@emotion/css';
 import { type MutableRefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { createPortal, flushSync } from 'react-dom';
+import { createPortal } from 'react-dom';
 
 import type { MessageRequest, RefreshRequest, RenderHandle, RenderState } from '@grafana/viz-renderer/standalone';
 import { isSafeGrafanaUrl } from '../src/grafanaLink';
@@ -130,7 +130,7 @@ export function VizApplication({ host }: { host: AppHostState }) {
         'button[data-testid="data-testid TimePicker Open Button"][aria-expanded="true"]'
       );
       if (time) {
-        flushSync(() => time.click());
+        time.click();
       }
     };
     window.addEventListener('pointerdown', handoff, true);

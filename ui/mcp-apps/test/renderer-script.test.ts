@@ -143,13 +143,6 @@ describe('pin', () => {
 });
 
 describe('fetchRenderer', () => {
-  it('fetches only the metadata missing from npm for regular builds', async () => {
-    const fetchImpl = github();
-    const { downloaded } = await fetchRenderer({ dir, fetchImpl, localDir: null, metadataOnly: true });
-    expect(downloaded.sort()).toEqual(['chart-options.json', 'renderer.manifest.json']);
-    expect(fetchImpl).toHaveBeenCalledTimes(2);
-  });
-
   it('downloads the pinned files from the release', async () => {
     const fetchImpl = github();
     const { downloaded } = await fetchRenderer({ dir, fetchImpl, localDir: null });
