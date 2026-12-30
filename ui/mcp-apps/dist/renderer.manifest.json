@@ -1,6 +1,6 @@
 {
-  "version": "0.32.0",
-  "sha256": "dd56b482a13fac88ce8279d7bb650cc3294fb8e47a01f656b38fb340a79768be",
+  "version": "0.33.0",
+  "sha256": "f3064d6895fc8d265cd8b95ec733a22123bba3b87ed533b96c2da0243cf22d00",
   "chartOptionsSha256": "19c0f0ecfb568c2acda0fc1d0f240ad0d391c4cf233a0ab78ad19d0283fb822a",
   "panelSpecsSha256": "4eaa9705648619629b6fd27e078076480323f5cd74be8bc9e53e886f9d50fa24",
   "contractVersion": "1.41.0",

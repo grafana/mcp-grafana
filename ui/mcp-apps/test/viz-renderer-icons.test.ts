@@ -1,6 +1,7 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import icons from '@grafana/viz-renderer/artifacts/icons.json';
@@ -55,7 +56,7 @@ async function settledIcons() {
 // delivery.7, in the states of delivery.8 that jsdom can show: the built Renderer resource fills its icon cache, then
 // draws each fixture with and with no onRefresh, and opens the time picker. The narrow toolbar and the tooltip states
 // need layout or a canvas, so they are left to the Renderer CI (delivery.8).
-describe('dist/viz-renderer.js', () => {
+describe('dist/viz-renderer.js.gz', () => {
   it('draws each icon of icons.json from its cache, with no other request', { timeout: 60_000 }, async () => {
     // jsdom has no canvas; ECharts then draws nothing, without an error for each chart.
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
@@ -64,7 +65,7 @@ describe('dist/viz-renderer.js', () => {
       requests.push(input instanceof Request ? input.url : String(input));
       throw new Error('no network in the sandbox');
     });
-    (0, eval)(readFileSync(join(__dirname, '..', 'dist', 'viz-renderer.js'), 'utf8'));
+    (0, eval)(gunzipSync(readFileSync(join(__dirname, '..', 'dist', 'viz-renderer.js.gz'))).toString('utf8'));
     const renderer = global.__grafanaVizRenderer as Renderer;
 
     const drawn = new Set<string>();

@@ -15,10 +15,10 @@ const GrafanaAppResourceURI = "ui://grafana/app.html"
 //go:embed ui/mcp-apps/dist/app.html
 var grafanaAppHTML string
 
-//go:embed ui/mcp-apps/dist/viz-renderer.js
-var vizRendererJS string
+//go:embed ui/mcp-apps/dist/viz-renderer.js.gz
+var vizRendererJS []byte
 
-// vizRendererHash is the first 16 hex digits of the sha256 of vizRendererJS. The UI build writes it, so the server
+// vizRendererHash is the first 16 hex digits of the sha256 of the uncompressed script. The UI build writes it, so the server
 // does not hash the script at start.
 //
 //go:embed ui/mcp-apps/dist/viz-renderer.hash
@@ -38,9 +38,9 @@ var VizRendererManifestJSON string
 
 // vizRendererURI identifies the viz Renderer script that the Grafana App reads to draw query_datasource results
 // (#1589). It holds a hash of the script, so a new build gets a new URI and a host never runs a cached old one.
-var vizRendererURI = "ui://grafana/viz-renderer-" + strings.TrimSpace(vizRendererHash) + ".js"
+var vizRendererURI = "ui://grafana/viz-renderer-" + strings.TrimSpace(vizRendererHash) + ".js.gz"
 
-const vizRendererMIMEType = "text/javascript"
+const vizRendererMIMEType = "application/gzip"
 
 // vizRendererTTLMs is the cache hint on a read of the Renderer: 7 days. The URI changes with the content, so a host
 // can keep it that long.
@@ -75,7 +75,7 @@ func RegisterGrafanaAppResource(s *mcp.Server) {
 func registerVizRendererResource(s *mcp.Server) {
 	s.AddResource(
 		&mcp.Resource{
-			// For the App, not the model: a host that sends resources to the model can leave this 3.7 MB script out.
+			// For the App, not the model: a host that sends resources to the model can leave this compressed script out.
 			Annotations: &mcp.Annotations{Audience: []mcp.Role{"user"}},
 			URI:         vizRendererURI,
 			Name:        "Grafana App viz Renderer",
@@ -88,7 +88,7 @@ func registerVizRendererResource(s *mcp.Server) {
 			return &mcp.ReadResourceResult{
 				Cacheable: mcp.Cacheable{TTLMs: vizRendererTTLMs, CacheScope: "public"},
 				Contents: []*mcp.ResourceContents{{
-					URI: vizRendererURI, MIMEType: vizRendererMIMEType, Text: vizRendererJS,
+					URI: vizRendererURI, MIMEType: vizRendererMIMEType, Blob: vizRendererJS,
 				}},
 			}, nil
 		},

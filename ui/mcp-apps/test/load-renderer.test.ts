@@ -1,9 +1,10 @@
+import { gzipSync } from 'node:zlib';
 import type { App } from '@modelcontextprotocol/ext-apps';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { VIZ_RENDERER_GLOBAL } from '../vizRenderer.config';
 
-const URI = 'ui://grafana/viz-renderer-test.js';
+const URI = 'ui://grafana/viz-renderer-test.js.gz';
 
 // jsdom runs inline scripts in a window that the test cannot see, so the test runs the script itself: each text
 // names what the script does. Real execution is checked against the built files in a browser.
@@ -22,7 +23,11 @@ const behaviors: Record<string, () => void> = {
 
 type Contents = { uri: string; text?: string; blob?: string };
 
-function fakeApp(contents: Contents[] | Error = [{ uri: URI, text: 'set the global' }], serverResources = true) {
+function compressed(text: string) {
+  return { uri: URI, blob: gzipSync(text).toString('base64') };
+}
+
+function fakeApp(contents: Contents[] | Error = [compressed('set the global')], serverResources = true) {
   const readServerResource = vi.fn(async () => {
     if (contents instanceof Error) throw contents;
     return { contents };
@@ -74,9 +79,21 @@ describe('loadRenderer', () => {
     expect(readServerResource).toHaveBeenCalledTimes(1);
   });
 
-  it('runs a resource that comes back as a base64 blob', async () => {
+  it('rejects unexpected plain text without running it', async () => {
     const { loadRenderer } = await importLoader();
-    await expect(loadRenderer(fakeApp([{ uri: URI, blob: btoa('set the global') }]).app)).resolves.toBeTruthy();
+    await expect(loadRenderer(fakeApp([{ uri: URI, text: 'set the global' }]).app)).rejects.toThrow(
+      'expected a compressed chart script',
+    );
+    expect(document.head.appendChild).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid gzip before execution and retries the read', async () => {
+    const { loadRenderer } = await importLoader();
+    await expect(loadRenderer(fakeApp([{ uri: URI, blob: btoa('set the global') }]).app)).rejects.toThrow(
+      'Could not read the chart script',
+    );
+    expect(document.head.appendChild).not.toHaveBeenCalled();
+    await expect(loadRenderer(fakeApp().app)).resolves.toBeDefined();
   });
 
   it('fails without a read when the host does not pass resource reads to the server', async () => {
@@ -97,7 +114,7 @@ describe('loadRenderer', () => {
 
   it('fails on an empty resource', async () => {
     const { loadRenderer } = await importLoader();
-    await expect(loadRenderer(fakeApp([{ uri: URI, text: '' }]).app)).rejects.toThrow('it came back empty');
+    await expect(loadRenderer(fakeApp([compressed('')]).app)).rejects.toThrow('it came back empty');
   });
 
   it('reads again on the next call after a failed read', async () => {
@@ -126,7 +143,7 @@ describe('loadRenderer', () => {
 
   it('keeps the failure of a script that throws, and does not read again', async () => {
     const { loadRenderer } = await importLoader();
-    await expect(loadRenderer(fakeApp([{ uri: URI, text: 'throw' }]).app)).rejects.toThrow(
+    await expect(loadRenderer(fakeApp([compressed('throw')]).app)).rejects.toThrow(
       'The chart script failed: bad build',
     );
 
@@ -137,13 +154,13 @@ describe('loadRenderer', () => {
 
   it('says when the content security policy of the host blocks the script', async () => {
     const { loadRenderer } = await importLoader();
-    await expect(loadRenderer(fakeApp([{ uri: URI, text: 'blocked by CSP' }]).app)).rejects.toThrow(
+    await expect(loadRenderer(fakeApp([compressed('blocked by CSP')]).app)).rejects.toThrow(
       'The content security policy of the host blocked the chart script.',
     );
   });
 
   it('fails when the script does not set the global', async () => {
     const { loadRenderer } = await importLoader();
-    await expect(loadRenderer(fakeApp([{ uri: URI, text: 'do nothing' }]).app)).rejects.toThrow('did not start');
+    await expect(loadRenderer(fakeApp([compressed('do nothing')]).app)).rejects.toThrow('did not start');
   });
 });

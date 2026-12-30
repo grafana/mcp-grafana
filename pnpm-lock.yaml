@@ -211,8 +211,8 @@ importers:
         specifier: 1.40.0
         version: 1.40.0
       '@grafana/viz-renderer':
-        specifier: 0.32.0
-        version: 0.32.0(@emotion/css@11.13.5)(@grafana/data@13.4.1(@types/react@19.3.3)(eslint@10.14.0)(js-cookie@3.0.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(echarts@6.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.33.0
+        version: 0.33.0(@emotion/css@11.13.5)(@grafana/data@13.4.1(@types/react@19.3.3)(eslint@10.14.0)(js-cookie@3.0.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(echarts@6.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@modelcontextprotocol/client':
         specifier: 2.4.0
         version: 2.4.0
@@ -464,8 +464,8 @@ packages:
   '@grafana/viz-contract@1.40.0':
     resolution: {integrity: sha512-JS8SdXmP2R0BvDqoV7j4q38O4T1lUD2NG163/Ga8rm7AGf3ObES8knS+MuqUycdwH1z0ypnwdKRYY4EweSEjPQ==}
 
-  '@grafana/viz-renderer@0.32.0':
-    resolution: {integrity: sha512-6XfIWsqHCzI6DoUVDZP06SYZ2e6kye/Aw9nSt1PKaJY1n1Z+0Bv8I9cl4YLNUjA5VPjj38P09BlWHzOUHX+iCQ==}
+  '@grafana/viz-renderer@0.33.0':
+    resolution: {integrity: sha512-m0jYVWaKRvcCXH9AOfhjaoK0i+KpiE4LsC2w9S6xgCcIFEA+WuTWx2PY6GRF/ZfDRnI2OqrceL8lC3WP2AzUdQ==}
     peerDependencies:
       '@emotion/css': ^11.10.6
       '@grafana/data': '>=13.4.1 <13.5.0'
@@ -2891,7 +2891,7 @@ snapshots:
 
   '@grafana/viz-contract@1.40.0': {}
 
-  '@grafana/viz-renderer@0.32.0(@emotion/css@11.13.5)(@grafana/data@13.4.1(@types/react@19.3.3)(eslint@10.14.0)(js-cookie@3.0.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(echarts@6.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@grafana/viz-renderer@0.33.0(@emotion/css@11.13.5)(@grafana/data@13.4.1(@types/react@19.3.3)(eslint@10.14.0)(js-cookie@3.0.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2))(echarts@6.1.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     optionalDependencies:
       '@emotion/css': 11.13.5
       '@grafana/data': 13.4.1(@types/react@19.3.3)(eslint@10.14.0)(js-cookie@3.0.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)

@@ -1,7 +1,7 @@
 /node_modules/
 /dist/*
 !/dist/app.html
-!/dist/viz-renderer.js
+!/dist/viz-renderer.js.gz
 !/dist/viz-renderer.hash
 !/dist/chart-options.json
 !/dist/renderer.manifest.json

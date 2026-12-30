@@ -1,10 +1,13 @@
 package mcpgrafana
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"strings"
 	"testing"
 
@@ -106,9 +109,14 @@ func TestVizRendererResource(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = c.Close() })
 
-	sum := sha256.Sum256([]byte(vizRendererJS))
-	require.Equal(t, "ui://grafana/viz-renderer-"+hex.EncodeToString(sum[:8])+".js", vizRendererURI,
-		"dist/viz-renderer.hash is the hash of dist/viz-renderer.js; run mise run build-ui")
+	reader, err := gzip.NewReader(bytes.NewReader(vizRendererJS))
+	require.NoError(t, err)
+	script, err := io.ReadAll(reader)
+	require.NoError(t, err)
+	require.NoError(t, reader.Close())
+	sum := sha256.Sum256(script)
+	require.Equal(t, "ui://grafana/viz-renderer-"+hex.EncodeToString(sum[:8])+".js.gz", vizRendererURI,
+		"dist/viz-renderer.hash is the hash of the uncompressed script; run mise run build-ui")
 
 	resources, err := c.ListResources(ctx, nil)
 	require.NoError(t, err)
@@ -127,10 +135,12 @@ func TestVizRendererResource(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, result.Contents, 1)
 	require.Equal(t, vizRendererMIMEType, result.Contents[0].MIMEType)
-	require.Equal(t, vizRendererJS, result.Contents[0].Text)
+	require.Equal(t, vizRendererJS, result.Contents[0].Blob)
 	require.Equal(t, vizRendererTTLMs, result.TTLMs)
-	require.True(t, strings.HasPrefix(vizRendererJS, "var __grafanaVizRenderer="), "a classic script that sets the Renderer global")
-	require.Less(t, len(vizRendererJS), maxVizRendererSize, "the Renderer grew past %d bytes", maxVizRendererSize)
+	require.True(t, strings.HasPrefix(string(script), "var __grafanaVizRenderer="), "a classic script that sets the Renderer global")
+	payload, err := json.Marshal(result) // Include base64 expansion and resource metadata.
+	require.NoError(t, err)
+	require.Less(t, len(payload), maxVizRendererSize, "the Renderer grew past %d bytes", maxVizRendererSize)
 }
 
 // A host can pass a read from the App only for a URI that a tool declares, so a tool declares the Renderer (#1654).

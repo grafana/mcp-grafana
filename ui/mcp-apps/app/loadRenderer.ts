@@ -32,7 +32,7 @@ async function readRenderer(app: App, read: Read): Promise<Renderer> {
   }
   let text: string;
   try {
-    text = scriptText(await read({ uri: VIZ_RENDERER_URI }));
+    text = await scriptText(await read({ uri: VIZ_RENDERER_URI }));
   } catch (cause) {
     if (isNotFound(cause)) {
       // The App and the server come from different builds: a host kept an old App, or a deploy is in progress.
@@ -51,14 +51,16 @@ const rendererGlobal = () => (window as unknown as Record<string, unknown>)[VIZ_
 type ReadResult = Awaited<ReturnType<App['readServerResource']>>;
 type Read = (params: Parameters<App['readServerResource']>[0]) => Promise<ReadResult>;
 
-/** The text of the Renderer resource in the read, as text or as a base64 blob. Only that URI is run. */
-function scriptText(result: ReadResult): string {
+/** Decode only the requested resource, once per iframe. Older webviews lack Uint8Array.fromBase64. */
+async function scriptText(result: ReadResult): Promise<string> {
   const content = result.contents.find((c) => c.uri === VIZ_RENDERER_URI);
   if (!content) throw new Error('the host returned another resource');
-  const text =
-    'text' in content
-      ? content.text
-      : new TextDecoder().decode(Uint8Array.from(atob(content.blob), (c) => c.charCodeAt(0)));
+  if (!('blob' in content)) throw new Error('expected a compressed chart script');
+  const bytes = 'fromBase64' in Uint8Array && typeof Uint8Array.fromBase64 === 'function'
+    ? Uint8Array.fromBase64(content.blob)
+    : Uint8Array.from(atob(content.blob), (c) => c.charCodeAt(0));
+  const stream = new Response(bytes).body!.pipeThrough(new DecompressionStream('gzip'));
+  const text = await new Response(stream).text();
   if (!text) throw new Error('it came back empty');
   return text;
 }

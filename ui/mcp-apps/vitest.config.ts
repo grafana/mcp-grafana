@@ -4,7 +4,7 @@ export default defineConfig({
   // Tests read no built Renderer; the App build sets the real URI (app.vite.config.ts).
   define: {
     __VIZ_RENDERER_SHA256__: JSON.stringify('a'.repeat(64)),
-    __VIZ_RENDERER_URI__: JSON.stringify('ui://grafana/viz-renderer-test.js'),
+    __VIZ_RENDERER_URI__: JSON.stringify('ui://grafana/viz-renderer-test.js.gz'),
   },
   test: {
     environment: 'jsdom',

@@ -32,9 +32,9 @@ const policy = params.get('policy');
 // the Code tab of Claude Desktop does after a server restart with a new tool list (#1662). The Go
 // server does not change its tool list during a run, so the harness builds the older list: the
 // list of a server whose Renderer build differed, with another hash in the Renderer resource URI.
-const olderRendererUri = 'ui://grafana/viz-renderer-0000000000000000.js';
+const olderRendererUri = 'ui://grafana/viz-renderer-0000000000000000.js.gz';
 const cachedAllowed = new Set(catalog.tools.map((tool: any) => tool._meta?.ui?.resourceUri)
-  .map((uri: string | undefined) => uri?.replace(/^ui:\/\/grafana\/viz-renderer-[0-9a-f]+\.js$/, olderRendererUri)));
+  .map((uri: string | undefined) => uri?.replace(/^ui:\/\/grafana\/viz-renderer-[0-9a-f]+\.js\.gz$/, olderRendererUri)));
 // Tools of the App alone: _meta.ui.visibility has "app" and not "model". A host of MCP Apps hides
 // them from the model (#1662).
 const appOnly = new Set(catalog.tools.filter((tool: any) => {
@@ -134,7 +134,7 @@ const openView = async (resource: Awaited<ReturnType<typeof read>>) => {
 const requestedTool = params.get('tool');
 if (requestedTool) {
   // A model tool call, which only a visibility-ignoring host offers for an app-only tool (#1662).
-  // /mcp/call accepts only grafana_app_viz_renderer here, whose UI resource is JavaScript and not
+  // /mcp/call accepts only grafana_app_viz_renderer here, whose UI resource is gzipped JavaScript and not
   // an App, so the harness records the resource and opens no view.
   if (!modelTools.has(requestedTool)) throw new Error(`Tool not offered to the model: ${requestedTool}`);
   await callGo({ name: requestedTool, arguments: {} });

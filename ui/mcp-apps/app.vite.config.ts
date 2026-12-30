@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 import { VIZ_RENDERER_FILE, VIZ_RENDERER_HASH_FILE, vizRendererUri } from './vizRenderer.config';
@@ -25,7 +26,7 @@ export function appBuildConfig(entry: string) {
     define: {
       __VIZ_RENDERER_URI__: JSON.stringify(vizRendererUriFromBuild()),
       __VIZ_RENDERER_SHA256__: JSON.stringify(
-        createHash('sha256').update(readFileSync(resolve(packageRoot, 'dist', VIZ_RENDERER_FILE))).digest('hex')
+        createHash('sha256').update(gunzipSync(readFileSync(resolve(packageRoot, 'dist', VIZ_RENDERER_FILE)))).digest('hex')
       ),
     },
     plugins: [viteSingleFile()],

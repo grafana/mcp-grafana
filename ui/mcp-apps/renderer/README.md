@@ -3,6 +3,11 @@
 The MCP App bundles `@grafana/viz-renderer/standalone` as a classic script. The npm package
 provides its own React, styles and icon cache. The pnpm lockfile pins the npm tarball integrity.
 
+The build writes the script as `dist/viz-renderer.js.gz`. Go serves it as an `application/gzip` blob.
+The 4 MiB limit applies to the serialized MCP result, including base64 encoding. The App decompresses
+the script once per iframe before running it inline. The URI and debug report use the SHA-256 of the
+uncompressed script, so the digest identifies the JavaScript that runs.
+
 The build copies two npm artifacts from `@grafana/viz-renderer/artifacts/` for Go to embed:
 
 - `chart-options.json` describes the options the server accepts for each chart.

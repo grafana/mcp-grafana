@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import { readVizFixture } from './vizFixtures';
@@ -16,10 +17,10 @@ afterAll(() => {
 });
 
 // Run the standalone resource without any host globals. jsdom can draw the legend without a canvas.
-describe('dist/viz-renderer.js', () => {
+describe('dist/viz-renderer.js.gz', () => {
   it('sets the Renderer global, draws a fixture without host modules or network requests', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch');
-    (0, eval)(readFileSync(join(__dirname, '..', 'dist', 'viz-renderer.js'), 'utf8'));
+    (0, eval)(gunzipSync(readFileSync(join(__dirname, '..', 'dist', 'viz-renderer.js.gz'))).toString('utf8'));
 
     const renderer = global.__grafanaVizRenderer as Renderer;
     expect(renderer.render).toBeTypeOf('function');

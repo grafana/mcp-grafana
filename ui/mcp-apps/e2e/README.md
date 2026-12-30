@@ -59,7 +59,7 @@ Renderer read and the error of the App. The `no-app-only-call` rejection test
 sends a `tools/call` for `grafana_app_viz_renderer` from the App frame and
 asserts that the host answers with the error and sends nothing to the server.
 The `ignore-visibility` test adds the model call of that same tool: the real
-server answers with explanatory text and its resource is `text/javascript`.
+server answers with explanatory text and its resource is `application/gzip`.
 Its assertions that no view initialized and that `#app` keeps no `src` test the
 harness, which opens no view for a `?tool=` call.
 
