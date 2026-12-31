@@ -326,31 +326,85 @@ func TestProxyGetAlertGroup(t *testing.T) {
 	assert.Equal(t, "Acknowledged Alert", result.Title)
 }
 
-func TestProxyListSchedulesFetchesShiftsFromShiftsEndpoint(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// newSchedulesServer serves one schedule list plus the shifts endpoint and
+// counts shift requests. Like real OnCall, schedules carry no "shifts" key.
+func newSchedulesServer(t *testing.T, shiftsHandler http.HandlerFunc, shiftRequests *atomic.Int32) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if strings.Contains(r.URL.Path, "oncall_shifts") {
-			assert.Equal(t, "SCHED1", r.URL.Query().Get("schedule_id"))
-			_ = json.NewEncoder(w).Encode(paginatedResult[onCallShiftInternal]{
-				Results: []onCallShiftInternal{{ID: "SHIFT1"}, {ID: "SHIFT2"}},
-			})
+			shiftRequests.Add(1)
+			shiftsHandler(w, r)
 			return
 		}
-		// Real OnCall schedule responses carry no "shifts" key.
-		_, _ = w.Write([]byte(`{"results":[{"id":"SCHED1","name":"Primary","time_zone":"UTC","team":"TEAM1"}]}`))
+		if strings.Contains(r.URL.Path, "schedules/SCHED1") {
+			_, _ = w.Write([]byte(`{"id":"SCHED1","name":"Primary Schedule","time_zone":"UTC","team":"TEAM1"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"results":[` +
+			`{"id":"SCHED1","name":"Primary Schedule","time_zone":"UTC","team":"TEAM1"},` +
+			`{"id":"SCHED2","name":"Empty Schedule","time_zone":"UTC"}]}`))
 	}))
-	defer server.Close()
+}
 
-	ctx := mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{
-		URL:         server.URL,
+func schedulesCtx(url string) context.Context {
+	return mcpgrafana.WithGrafanaConfig(context.Background(), mcpgrafana.GrafanaConfig{
+		URL:         url,
 		AccessToken: "test-access",
 		IDToken:     "test-id",
 	})
+}
 
-	result, err := proxyListSchedules(ctx, ListOnCallSchedulesParams{})
+func TestProxyListSchedules(t *testing.T) {
+	var shiftRequests atomic.Int32
+	server := newSchedulesServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "2" {
+			_, _ = w.Write([]byte(`{"results":[{"id":"SHIFT2","schedule":"SCHED1"}]}`))
+			return
+		}
+		next := "https://oncall.example/oncall/api/internal/v1/oncall_shifts/?page=2"
+		_, _ = w.Write([]byte(`{"results":[{"id":"SHIFT1","schedule":"SCHED1"}],"next":"` + next + `"}`))
+	}, &shiftRequests)
+	defer server.Close()
+
+	result, err := proxyListSchedules(schedulesCtx(server.URL), ListOnCallSchedulesParams{})
+	require.NoError(t, err)
+	require.Len(t, result, 2)
+	assert.Equal(t, "SCHED1", result[0].ID)
+	assert.Equal(t, "Primary Schedule", result[0].Name)
+	assert.Equal(t, "UTC", result[0].Timezone)
+	assert.Equal(t, "TEAM1", result[0].TeamID)
+	assert.Equal(t, []string{"SHIFT1", "SHIFT2"}, result[0].Shifts)
+	assert.Equal(t, []string{}, result[1].Shifts)
+	// Shifts are fetched once for all schedules (two pages), not per schedule.
+	assert.EqualValues(t, 2, shiftRequests.Load())
+}
+
+func TestProxyListSchedulesSingleSchedule(t *testing.T) {
+	var shiftRequests atomic.Int32
+	server := newSchedulesServer(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "SCHED1", r.URL.Query().Get("schedule_id"))
+		_, _ = w.Write([]byte(`{"results":[{"id":"SHIFT1","schedule":"SCHED1"}]}`))
+	}, &shiftRequests)
+	defer server.Close()
+
+	result, err := proxyListSchedules(schedulesCtx(server.URL), ListOnCallSchedulesParams{ScheduleID: "SCHED1"})
 	require.NoError(t, err)
 	require.Len(t, result, 1)
-	assert.Equal(t, []string{"SHIFT1", "SHIFT2"}, result[0].Shifts)
+	assert.Equal(t, []string{"SHIFT1"}, result[0].Shifts)
+}
+
+func TestProxyListSchedulesShiftsError(t *testing.T) {
+	var shiftRequests atomic.Int32
+	server := newSchedulesServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`boom`))
+	}, &shiftRequests)
+	defer server.Close()
+
+	_, err := proxyListSchedules(schedulesCtx(server.URL), ListOnCallSchedulesParams{})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "listing shifts")
 }
 
 func TestProxyUsernameSearchFollowsPages(t *testing.T) {
@@ -389,8 +443,9 @@ func TestProxyUsernameSearchFollowsPages(t *testing.T) {
 func newThreePageServer(t *testing.T, requests *atomic.Int32) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
+		// Listing schedules also reads shifts; keep them out of the page count.
 		if strings.Contains(r.URL.Path, "oncall_shifts") {
+			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"results":[]}`))
 			return
 		}

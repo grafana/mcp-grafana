@@ -324,8 +324,12 @@ func proxyListSchedules(ctx context.Context, args ListOnCallSchedulesParams) ([]
 			return nil, fmt.Errorf("getting schedule %s: %w", args.ScheduleID, err)
 		}
 		summary := internalScheduleToSummary(schedule)
-		if summary.Shifts, err = proxyScheduleShiftIDs(ctx, client, schedule.ID); err != nil {
+		bySchedule, err := proxyShiftIDsBySchedule(ctx, client, url.Values{"schedule_id": {schedule.ID}})
+		if err != nil {
 			return nil, err
+		}
+		if ids := bySchedule[schedule.ID]; ids != nil {
+			summary.Shifts = ids
 		}
 		return []*ScheduleSummary{summary}, nil
 	}
@@ -347,28 +351,37 @@ func proxyListSchedules(ctx context.Context, args ListOnCallSchedulesParams) ([]
 		return nil, fmt.Errorf("listing schedules: %w", err)
 	}
 
+	bySchedule, err := proxyShiftIDsBySchedule(ctx, client, nil)
+	if err != nil {
+		return nil, err
+	}
+
 	result := make([]*ScheduleSummary, 0, len(schedules))
 	for i := range schedules {
 		summary := internalScheduleToSummary(&schedules[i])
-		if summary.Shifts, err = proxyScheduleShiftIDs(ctx, client, schedules[i].ID); err != nil {
-			return nil, err
+		if ids := bySchedule[schedules[i].ID]; ids != nil {
+			summary.Shifts = ids
 		}
 		result = append(result, summary)
 	}
 	return result, nil
 }
 
-// proxyScheduleShiftIDs lists the IDs of a schedule's shifts. The schedule
-// resource itself carries no shifts, so they come from the shifts endpoint.
-func proxyScheduleShiftIDs(ctx context.Context, client *oncallProxyClient, scheduleID string) ([]string, error) {
-	path := proxyShiftsPath + "?" + url.Values{"schedule_id": {scheduleID}}.Encode()
+// proxyShiftIDsBySchedule lists shift IDs grouped by schedule ID. The schedule
+// resource itself carries no shifts, so they come from the shifts endpoint,
+// fetched once for all schedules rather than once per schedule.
+func proxyShiftIDsBySchedule(ctx context.Context, client *oncallProxyClient, params url.Values) (map[string][]string, error) {
+	path := proxyShiftsPath
+	if len(params) > 0 {
+		path += "?" + params.Encode()
+	}
 	shifts, err := fetchPaginated[onCallShiftInternal](ctx, client, path)
 	if err != nil {
-		return nil, fmt.Errorf("listing shifts for schedule %s: %w", scheduleID, err)
+		return nil, fmt.Errorf("listing shifts: %w", err)
 	}
-	ids := make([]string, 0, len(shifts))
+	ids := make(map[string][]string)
 	for _, sh := range shifts {
-		ids = append(ids, sh.ID)
+		ids[sh.Schedule] = append(ids[sh.Schedule], sh.ID)
 	}
 	return ids, nil
 }
@@ -378,6 +391,7 @@ func internalScheduleToSummary(s *onCallScheduleInternal) *ScheduleSummary {
 		ID:       s.ID,
 		Name:     s.Name,
 		Timezone: s.TimeZone,
+		Shifts:   []string{},
 	}
 	if t, ok := s.Team.(string); ok {
 		summary.TeamID = t
