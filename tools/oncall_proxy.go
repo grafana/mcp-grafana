@@ -323,7 +323,11 @@ func proxyListSchedules(ctx context.Context, args ListOnCallSchedulesParams) ([]
 		if err != nil {
 			return nil, fmt.Errorf("getting schedule %s: %w", args.ScheduleID, err)
 		}
-		return []*ScheduleSummary{internalScheduleToSummary(schedule)}, nil
+		summary := internalScheduleToSummary(schedule)
+		if summary.Shifts, err = proxyScheduleShiftIDs(ctx, client, schedule.ID); err != nil {
+			return nil, err
+		}
+		return []*ScheduleSummary{summary}, nil
 	}
 
 	params := url.Values{}
@@ -345,9 +349,28 @@ func proxyListSchedules(ctx context.Context, args ListOnCallSchedulesParams) ([]
 
 	result := make([]*ScheduleSummary, 0, len(schedules))
 	for i := range schedules {
-		result = append(result, internalScheduleToSummary(&schedules[i]))
+		summary := internalScheduleToSummary(&schedules[i])
+		if summary.Shifts, err = proxyScheduleShiftIDs(ctx, client, schedules[i].ID); err != nil {
+			return nil, err
+		}
+		result = append(result, summary)
 	}
 	return result, nil
+}
+
+// proxyScheduleShiftIDs lists the IDs of a schedule's shifts. The schedule
+// resource itself carries no shifts, so they come from the shifts endpoint.
+func proxyScheduleShiftIDs(ctx context.Context, client *oncallProxyClient, scheduleID string) ([]string, error) {
+	path := proxyShiftsPath + "?" + url.Values{"schedule_id": {scheduleID}}.Encode()
+	shifts, err := fetchPaginated[onCallShiftInternal](ctx, client, path)
+	if err != nil {
+		return nil, fmt.Errorf("listing shifts for schedule %s: %w", scheduleID, err)
+	}
+	ids := make([]string, 0, len(shifts))
+	for _, sh := range shifts {
+		ids = append(ids, sh.ID)
+	}
+	return ids, nil
 }
 
 func internalScheduleToSummary(s *onCallScheduleInternal) *ScheduleSummary {
@@ -355,13 +378,9 @@ func internalScheduleToSummary(s *onCallScheduleInternal) *ScheduleSummary {
 		ID:       s.ID,
 		Name:     s.Name,
 		Timezone: s.TimeZone,
-		Shifts:   s.Shifts,
 	}
 	if t, ok := s.Team.(string); ok {
 		summary.TeamID = t
-	}
-	if summary.Shifts == nil {
-		summary.Shifts = []string{}
 	}
 	return summary
 }

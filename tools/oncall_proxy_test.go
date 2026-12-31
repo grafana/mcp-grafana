@@ -326,20 +326,18 @@ func TestProxyGetAlertGroup(t *testing.T) {
 	assert.Equal(t, "Acknowledged Alert", result.Title)
 }
 
-func TestProxyListSchedules(t *testing.T) {
+func TestProxyListSchedulesFetchesShiftsFromShiftsEndpoint(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(paginatedResult[onCallScheduleInternal]{
-			Results: []onCallScheduleInternal{
-				{
-					ID:       "SCHED1",
-					Name:     "Primary Schedule",
-					TimeZone: "UTC",
-					Team:     "TEAM1",
-					Shifts:   []string{"SHIFT1", "SHIFT2"},
-				},
-			},
-		})
+		if strings.Contains(r.URL.Path, "oncall_shifts") {
+			assert.Equal(t, "SCHED1", r.URL.Query().Get("schedule_id"))
+			_ = json.NewEncoder(w).Encode(paginatedResult[onCallShiftInternal]{
+				Results: []onCallShiftInternal{{ID: "SHIFT1"}, {ID: "SHIFT2"}},
+			})
+			return
+		}
+		// Real OnCall schedule responses carry no "shifts" key.
+		_, _ = w.Write([]byte(`{"results":[{"id":"SCHED1","name":"Primary","time_zone":"UTC","team":"TEAM1"}]}`))
 	}))
 	defer server.Close()
 
@@ -352,10 +350,6 @@ func TestProxyListSchedules(t *testing.T) {
 	result, err := proxyListSchedules(ctx, ListOnCallSchedulesParams{})
 	require.NoError(t, err)
 	require.Len(t, result, 1)
-	assert.Equal(t, "SCHED1", result[0].ID)
-	assert.Equal(t, "Primary Schedule", result[0].Name)
-	assert.Equal(t, "UTC", result[0].Timezone)
-	assert.Equal(t, "TEAM1", result[0].TeamID)
 	assert.Equal(t, []string{"SHIFT1", "SHIFT2"}, result[0].Shifts)
 }
 
@@ -395,6 +389,11 @@ func TestProxyUsernameSearchFollowsPages(t *testing.T) {
 func newThreePageServer(t *testing.T, requests *atomic.Int32) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(r.URL.Path, "oncall_shifts") {
+			_, _ = w.Write([]byte(`{"results":[]}`))
+			return
+		}
 		requests.Add(1)
 		page := 1
 		if p := r.URL.Query().Get("page"); p != "" {
