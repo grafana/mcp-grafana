@@ -35,8 +35,8 @@ const (
 type QueryTempoExceptionsParams struct {
 	DatasourceUID string `json:"datasourceUid,omitempty" jsonschema:"description=UID of the tempo datasource to query. Omit to use the only or default Tempo datasource"`
 	Query         string `json:"query,omitempty" jsonschema:"description=TraceQL spanset such as { resource.service.name = \"checkout\" }. Omit for all services. Pipelines are rejected."`
-	Start         string `json:"start,omitempty" jsonschema:"description=Start time in RFC3339. Default: 1 hour ago."`
-	End           string `json:"end,omitempty" jsonschema:"description=End time in RFC3339. Default: now."`
+	Start         string `json:"start,omitempty" jsonschema:"description=Start time (RFC3339 format or relative expression like now-1h). Defaults to one hour before end."`
+	End           string `json:"end,omitempty" jsonschema:"description=End time (RFC3339 format or relative expression like now). Defaults to now."`
 	Limit         int    `json:"limit,omitempty" jsonschema:"default=300,description=Traces to sample (1 to 300)"`
 }
 
