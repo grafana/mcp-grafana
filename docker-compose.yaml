@@ -5,7 +5,7 @@
 # tests expect the defaults. See "Running locally" in DEVELOPING.md.
 services:
   grafana:
-    image: ${GRAFANA_IMAGE:-grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101}
+    image: ${GRAFANA_IMAGE:-grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7}
     environment:
       # Grafana builds its links from this URL, so it follows the published port.
       # With no override it is the default of Grafana, http://localhost:3000/.
@@ -91,7 +91,7 @@ services:
       retries: 10
 
   provisioning-repo-seed:
-    image: curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
     depends_on:
       grafana:
         condition: service_healthy
@@ -104,7 +104,7 @@ services:
   # Seeds a secondary org + dashboard on both Grafana instances for the
   # orgId-parameter integration tests (see tools/orgid_integration_test.go).
   orgs-seed:
-    image: curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
     depends_on:
       grafana:
         condition: service_healthy
@@ -189,7 +189,7 @@ services:
       retries: 10
 
   elasticsearch-seed:
-    image: curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
     depends_on:
       elasticsearch:
         condition: service_healthy
@@ -212,7 +212,7 @@ services:
       retries: 10
 
   opensearch-seed:
-    image: curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
     depends_on:
       opensearch:
         condition: service_healthy
@@ -232,7 +232,7 @@ services:
       retries: 15
 
   quickwit-seed:
-    image: curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
     depends_on:
       quickwit:
         condition: service_healthy
@@ -270,7 +270,7 @@ services:
       retries: 10
 
   influxdb-seed:
-    image: curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93
+    image: curlimages/curl:8.24.0@sha256:7e4453d5b75226300a567e6b7b865d8c0da503d1550bbf5cd57849d69c8d9d4c
     depends_on:
       influxdb:
         condition: service_healthy

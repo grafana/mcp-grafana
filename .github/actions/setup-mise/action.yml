@@ -19,7 +19,7 @@ runs:
     # adds it whenever a lockfile exists; passing it here makes a missing
     # lockfile fail the job instead.
     - name: Set up mise
-      uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+      uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
       with:
         version: 2026.9.5
         install: true
