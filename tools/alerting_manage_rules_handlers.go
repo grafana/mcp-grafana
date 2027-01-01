@@ -173,7 +173,7 @@ func mergeRuleDetail(provisioned *models.ProvisionedAlertRule, runtime *alerting
 		detail.State = normalizeState(runtime.State)
 		detail.Health = runtime.Health
 		detail.Type = runtime.Type
-		detail.LastEvaluation = runtime.LastEvaluation.Format(time.RFC3339)
+		detail.LastEvaluation = formatRuleEvalTime(runtime.LastEvaluation)
 		detail.LastError = runtime.LastError
 		detail.Alerts = runtime.Alerts
 	}

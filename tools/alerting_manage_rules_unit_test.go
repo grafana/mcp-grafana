@@ -1141,6 +1141,30 @@ func TestMergeRuleDetail(t *testing.T) {
 		require.Empty(t, detail.LastError)
 		require.Nil(t, detail.Alerts)
 	})
+
+	t.Run("rule that has not been evaluated yet has no last evaluation", func(t *testing.T) {
+		title := "New Rule"
+		provisioned := &models.ProvisionedAlertRule{
+			UID:   "rule-new",
+			Title: &title,
+		}
+
+		// Grafana sends the zero time until the first evaluation.
+		runtime := &alertingRule{
+			State:  "inactive",
+			Health: "ok",
+			Type:   "alerting",
+		}
+
+		detail := mergeRuleDetail(provisioned, runtime)
+
+		require.Equal(t, "normal", detail.State)
+		require.Empty(t, detail.LastEvaluation)
+
+		out, err := json.Marshal(detail)
+		require.NoError(t, err)
+		require.NotContains(t, string(out), "last_evaluation")
+	})
 }
 
 func TestConvertRulesResponseToSummary(t *testing.T) {
