@@ -185,8 +185,8 @@ func tempoDefaultTimeBoundsNanos(params url.Values, start, end string) (url.Valu
 type SearchTempoTracesParams struct {
 	DatasourceUID string `json:"datasourceUid,omitempty" jsonschema:"description=UID of the tempo datasource to query. Omit to use the only or default Tempo datasource"`
 	Query         string `json:"query" jsonschema:"required,description=TraceQL query string"`
-	Start         string `json:"start,omitempty" jsonschema:"description=Start time for the search (RFC3339 format). If not provided will search the past 1 hour. If provided\\, must be before end."`
-	End           string `json:"end,omitempty" jsonschema:"description=End time for the search (RFC3339 format). If not provided will search the past 1 hour. If provided\\, must be after start."`
+	Start         string `json:"start,omitempty" jsonschema:"description=Start time for the search (RFC3339 format or relative expression like now-1h). Defaults to one hour before end. If provided\\, must be before end."`
+	End           string `json:"end,omitempty" jsonschema:"description=End time for the search (RFC3339 format or relative expression like now). Defaults to now. If provided\\, must be after start."`
 	Limit         int    `json:"limit,omitempty" jsonschema:"default=20,description=Maximum number of traces to return"`
 	Spss          int    `json:"spss,omitempty" jsonschema:"default=3,description=Maximum number of matching spans to return per span set"`
 }
@@ -195,8 +195,8 @@ type QueryTempoMetricsParams struct {
 	DatasourceUID string `json:"datasourceUid,omitempty" jsonschema:"description=UID of the tempo datasource to query. Omit to use the only or default Tempo datasource"`
 	Query         string `json:"query" jsonschema:"required,description=TraceQL metrics query of the form '{ <selector> } | <aggregation> [by (<attribute>)]'. Example: '{ } | quantile_over_time(span:duration\\, .99) by (span.name)'."`
 	Type          string `json:"type,omitempty" jsonschema:"enum=instant,enum=range,default=range,description=Query type: 'instant' returns a single value at the end of the time range; 'range' returns a time series. Default is 'range'."`
-	Start         string `json:"start,omitempty" jsonschema:"description=Start time (RFC3339 format). If not provided will search the past 1 hour."`
-	End           string `json:"end,omitempty" jsonschema:"description=End time (RFC3339 format). If not provided will search the past 1 hour."`
+	Start         string `json:"start,omitempty" jsonschema:"description=Start time (RFC3339 format or relative expression like now-1h). Defaults to one hour before end."`
+	End           string `json:"end,omitempty" jsonschema:"description=End time (RFC3339 format or relative expression like now). Defaults to now."`
 	Step          string `json:"step,omitempty" jsonschema:"description=Range query resolution as a duration in whole milliseconds (e.g. '30s' or '5m'). Omit it to use Tempo's default resolution; range queries only."`
 }
 
@@ -204,34 +204,34 @@ type GetTempoTraceParams struct {
 	FocusSpanID   *string `json:"focus_span_id,omitempty" jsonschema:"description=Optional 16-character hexadecimal span ID to select initially. The full trace remains available."`
 	DatasourceUID string  `json:"datasourceUid,omitempty" jsonschema:"description=UID of the tempo datasource to query. Omit to use the only or default Tempo datasource"`
 	TraceID       string  `json:"trace_id" jsonschema:"required,description=Trace ID to retrieve"`
-	Start         string  `json:"start,omitempty" jsonschema:"description=Optional start of the trace search range in RFC3339 format. Must be provided with end. Narrowing the range makes the lookup much cheaper."`
-	End           string  `json:"end,omitempty" jsonschema:"description=Optional end of the trace search range in RFC3339 format. Must be provided with start."`
+	Start         string  `json:"start,omitempty" jsonschema:"description=Optional start of the trace search range in RFC3339 format or as a relative expression like now-1h. Must be provided with end. Narrowing the range makes the lookup much cheaper."`
+	End           string  `json:"end,omitempty" jsonschema:"description=Optional end of the trace search range in RFC3339 format or as a relative expression like now. Must be provided with start."`
 }
 
 type DiffTempoTracesParams struct {
 	DatasourceUID  string `json:"datasourceUid,omitempty" jsonschema:"description=UID of the tempo datasource to query. Omit to use the only or default Tempo datasource"`
 	BaseTraceID    string `json:"base_trace_id" jsonschema:"required,description=Trace ID for the baseline trace"`
 	CompareTraceID string `json:"compare_trace_id" jsonschema:"required,description=Trace ID for the comparison trace"`
-	BaseStart      string `json:"base_start,omitempty" jsonschema:"description=Optional start of the baseline trace search range in RFC3339 format. Must be provided with base_end."`
-	BaseEnd        string `json:"base_end,omitempty" jsonschema:"description=Optional end of the baseline trace search range in RFC3339 format. Must be provided with base_start."`
-	CompareStart   string `json:"compare_start,omitempty" jsonschema:"description=Optional start of the comparison trace search range in RFC3339 format. Must be provided with compare_end."`
-	CompareEnd     string `json:"compare_end,omitempty" jsonschema:"description=Optional end of the comparison trace search range in RFC3339 format. Must be provided with compare_start."`
+	BaseStart      string `json:"base_start,omitempty" jsonschema:"description=Optional start of the baseline trace search range in RFC3339 format or as a relative expression like now-1h. Must be provided with base_end."`
+	BaseEnd        string `json:"base_end,omitempty" jsonschema:"description=Optional end of the baseline trace search range in RFC3339 format or as a relative expression like now. Must be provided with base_start."`
+	CompareStart   string `json:"compare_start,omitempty" jsonschema:"description=Optional start of the comparison trace search range in RFC3339 format or as a relative expression like now-1h. Must be provided with compare_end."`
+	CompareEnd     string `json:"compare_end,omitempty" jsonschema:"description=Optional end of the comparison trace search range in RFC3339 format or as a relative expression like now. Must be provided with compare_start."`
 	Format         string `json:"format,omitempty" jsonschema:"enum=trace-summary-v0-composed,enum=trace-summary-v0-native,enum=trace-patch-v0,default=trace-summary-v0-composed,description=Output format. The composed format returns a compact summary and attaches the full patch only when it is at most 64 KiB. trace-patch-v0 has no output-size guarantee."`
 }
 
 type ListTempoAttributeNamesParams struct {
 	DatasourceUID string `json:"datasourceUid,omitempty" jsonschema:"description=UID of the tempo datasource to query. Omit to use the only or default Tempo datasource"`
 	Scope         string `json:"scope,omitempty" jsonschema:"description=Scope to filter attributes by (span\\, resource\\, event\\, link\\, instrumentation). Strongly recommended — omitting scope returns all attributes across all scopes which can be very large (100K+ chars)."`
-	Start         string `json:"start,omitempty" jsonschema:"description=Start time for the search (RFC3339 format). If not provided will search the past 1 hour. If provided\\, must be before end."`
-	End           string `json:"end,omitempty" jsonschema:"description=End time for the search (RFC3339 format). If not provided will search the past 1 hour. If provided\\, must be after start."`
+	Start         string `json:"start,omitempty" jsonschema:"description=Start time for the search (RFC3339 format or relative expression like now-1h). Defaults to one hour before end. If provided\\, must be before end."`
+	End           string `json:"end,omitempty" jsonschema:"description=End time for the search (RFC3339 format or relative expression like now). Defaults to now. If provided\\, must be after start."`
 }
 
 type ListTempoAttributeValuesParams struct {
 	DatasourceUID string `json:"datasourceUid,omitempty" jsonschema:"description=UID of the tempo datasource to query. Omit to use the only or default Tempo datasource"`
 	Name          string `json:"name" jsonschema:"required,description=The attribute name to get values for (e.g. 'span.http.method'\\, 'resource.service.name')"`
 	FilterQuery   string `json:"filter-query,omitempty" jsonschema:"description=Filter query to apply to the attribute values. It can only have one spanset and only &&'ed conditions like { <cond> && <cond> && ... }. This is useful for filtering the values to a specific set of values."`
-	Start         string `json:"start,omitempty" jsonschema:"description=Start time for the search (RFC3339 format). If not provided will search the past 1 hour. If provided\\, must be before end."`
-	End           string `json:"end,omitempty" jsonschema:"description=End time for the search (RFC3339 format). If not provided will search the past 1 hour. If provided\\, must be after start."`
+	Start         string `json:"start,omitempty" jsonschema:"description=Start time for the search (RFC3339 format or relative expression like now-1h). Defaults to one hour before end. If provided\\, must be before end."`
+	End           string `json:"end,omitempty" jsonschema:"description=End time for the search (RFC3339 format or relative expression like now). Defaults to now. If provided\\, must be after start."`
 }
 
 type GetTempoTraceQLDocsParams struct {
